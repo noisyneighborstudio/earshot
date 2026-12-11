@@ -133,6 +133,17 @@ struct CallCaptionsTests {
         ])
     }
 
+    /// Safari's shape, from a real Meet call: name and words are sibling groups.
+    @Test func readsFlatSiblingsInPairs() {
+        let group = { (s: String) in AXNode(role: "AXGroup", children: [self.text(s)]) }
+        let region = AXNode(role: "AXGroup", children: [
+            group("Haider Albassam"), group("nice to chat with you"), group("You"), group("fake it till you make it"), group("Haider Albassam"),
+        ])
+        #expect(CallCaptions.blocks(in: region) == [
+            CaptionBlock(name: "Haider Albassam", text: "nice to chat with you"), CaptionBlock(name: "You", text: "fake it till you make it"),
+        ])
+    }
+
     @Test func rejectsRegionsThatArentCaptions() {
         #expect(CallCaptions.blocks(in: AXNode(role: "AXGroup", children: [text("Meeting details")])) == nil)
         let sentence = AXNode(role: "AXGroup", children: [AXNode(role: "AXGroup", children: [

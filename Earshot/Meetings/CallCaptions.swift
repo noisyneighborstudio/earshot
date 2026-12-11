@@ -20,15 +20,18 @@ struct CaptionBlock: Equatable, Sendable {
     let text: String
 }
 
-/// Live captions in browser calls (Google Meet). The captions region holds one block per turn: the
-/// speaker's name, then their words. Matched by shape, not by label, so it works in any UI language.
+/// Live captions in browser calls (Google Meet). Each turn is the speaker's name, then their words. Matched by shape, not by label, so it works in any UI language.
 enum CallCaptions {
     /// The blocks in a landmark region, or nil when the region isn't shaped like captions.
     static func blocks(in region: AXNode) -> [CaptionBlock]? {
         var container = region
         while container.children.count == 1 { container = container.children[0] }
-        let blocks = container.children.compactMap { block -> CaptionBlock? in
-            let texts = block.texts
+        // Chrome nests each turn in one group; Safari lists name and words as flat siblings.
+        let groups = container.children.map(\.texts).filter { !$0.isEmpty }
+        let turns = groups.allSatisfy { $0.count == 1 }
+            ? stride(from: 0, to: groups.count - 1, by: 2).map { groups[$0] + groups[$0 + 1] }
+            : groups
+        let blocks = turns.compactMap { texts -> CaptionBlock? in
             guard texts.count >= 2, let name = SpeakerMarkers.clean(texts[0]),
                   name.split(separator: " ").count <= 5 else { return nil }
             return CaptionBlock(name: name, text: texts.dropFirst().joined(separator: " "))
