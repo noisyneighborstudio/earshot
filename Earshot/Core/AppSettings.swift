@@ -128,6 +128,8 @@ final class AppSettings {
     var noteIncludesComputerAudio: Bool {
         didSet { defaults.set(noteIncludesComputerAudio, forKey: "noteIncludesComputerAudio") }
     }
+    /// Turn on a browser call's live captions, which name who is talking.
+    var autoCaptions: Bool { didSet { defaults.set(autoCaptions, forKey: "autoCaptions") } }
     /// One term per line.
     var dictionaryText: String { didSet { defaults.set(dictionaryText, forKey: "dictionary") } }
     /// Which screen edge the floating recording pill snaps to.
@@ -144,12 +146,7 @@ final class AppSettings {
     @ObservationIgnored var onPillDockChange: ((PillDock) -> Void)?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
-    var dictionary: [String] {
-        dictionaryText
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
+    var vocabulary: Vocabulary { Vocabulary(dictionaryText) }
 
     init() {
         let defaults = UserDefaults.standard
@@ -158,6 +155,7 @@ final class AppSettings {
         localeIdentifier = defaults.string(forKey: "locale") ?? Locale.current.identifier
         playSounds = defaults.object(forKey: "playSounds") as? Bool ?? true
         noteIncludesComputerAudio = defaults.bool(forKey: "noteIncludesComputerAudio")
+        autoCaptions = defaults.object(forKey: "autoCaptions") as? Bool ?? true
         dictionaryText = defaults.string(forKey: "dictionary") ?? ""
         pillDock = defaults.string(forKey: "pillDock").flatMap(PillDock.init(rawValue:)) ?? .bottom
     }

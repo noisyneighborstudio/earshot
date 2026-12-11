@@ -96,13 +96,13 @@ final class SpeechEngine {
     /// nil until the model is ready.
     func makeSession(
         purpose: Purpose = .dictation,
-        contextualStrings: [String],
+        vocabulary: Vocabulary,
         onTranscript: @escaping @Sendable (TranscriptUpdate) -> Void,
         onSegment: (@Sendable (TranscriptSegment) -> Void)? = nil
     ) -> TranscriptionSession? {
         guard status == .ready, let locale, let format else { return nil }
         return TranscriptionSession(
-            locale: locale, purpose: purpose, format: format, contextualStrings: contextualStrings,
+            locale: locale, purpose: purpose, format: format, vocabulary: vocabulary,
             onTranscript: onTranscript, onSegment: onSegment)
     }
 

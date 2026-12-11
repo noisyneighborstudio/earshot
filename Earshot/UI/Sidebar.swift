@@ -224,6 +224,7 @@ struct AppSidebar: View {
         case .renameFolder: String(localized: "Rename Folder")
         case .addParticipant: String(localized: "Add Participant")
         case .renameParticipant: String(localized: "Rename Participant")
+        case .nameSpeaker: String(localized: "Who Was Speaking?")
         case .newFolder, nil: String(localized: "New Folder")
         }
     }
@@ -231,7 +232,7 @@ struct AppSidebar: View {
     private var promptPlaceholder: String {
         switch actions.prompt {
         case .renameMeeting: String(localized: "Meeting title")
-        case .addParticipant, .renameParticipant: String(localized: "Name")
+        case .addParticipant, .renameParticipant, .nameSpeaker: String(localized: "Name")
         default: String(localized: "Folder name")
         }
     }
@@ -240,6 +241,7 @@ struct AppSidebar: View {
         switch actions.prompt {
         case .newFolder: String(localized: "Create")
         case .addParticipant: String(localized: "Add")
+        case .nameSpeaker: String(localized: "Save")
         default: String(localized: "Rename")
         }
     }

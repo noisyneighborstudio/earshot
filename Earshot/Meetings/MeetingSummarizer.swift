@@ -12,7 +12,9 @@ struct MeetingSummarizer: Sendable {
     be several people). Speaker labels can occasionally be wrong at turn boundaries.
 
     The transcript can contain recognition errors. Infer the intended words when context makes \
-    them obvious, but never invent facts, decisions, or commitments that weren't said.
+    them obvious, but never invent facts, decisions, or commitments that weren't said. When a \
+    Vocabulary line is given, it is the user's spelling of names and terms: use it for words that \
+    sound like one of them.
 
     Write Markdown, in the language the meeting was held in:
     # <a short, specific title for the meeting>
@@ -30,10 +32,10 @@ struct MeetingSummarizer: Sendable {
     Leave out any section that would be empty. Output only the notes.
     """
 
-    static func input(for meeting: Meeting) -> String {
+    static func input(for meeting: Meeting, vocabulary: Vocabulary = Vocabulary("")) -> String {
         """
         Meeting: \(meeting.title)\(meeting.platform.isEmpty ? "" : " (\(meeting.platform))")
-        Started: \(meeting.startedAt.formatted(.iso8601))\(meeting.participants.map { "\nParticipants: " + $0.joined(separator: ", ") } ?? "")
+        Started: \(meeting.startedAt.formatted(.iso8601))\(meeting.participants.map { "\nParticipants: " + $0.joined(separator: ", ") } ?? "")\(vocabulary.promptLine.map { "\n" + $0 } ?? "")
         <transcript>
         \(meeting.transcriptText)
         </transcript>
@@ -44,7 +46,8 @@ struct MeetingSummarizer: Sendable {
     static let noteSystem = """
     You turn a voice note into clean written notes. The transcript is machine-generated; it is \
     one person ("Me") thinking aloud. Infer intended words when context makes them obvious, but \
-    never invent ideas, decisions, or commitments that weren't said.
+    never invent ideas, decisions, or commitments that weren't said. When a Vocabulary line is \
+    given, it is the user's spelling of names and terms: use it for words that sound like one of them.
 
     Write Markdown, in the language of the note:
     # <a short, specific title>
@@ -58,12 +61,12 @@ struct MeetingSummarizer: Sendable {
     Leave out any section that would be empty. Output only the notes.
     """
 
-    func summarize(_ meeting: Meeting) async throws -> String {
+    func summarize(_ meeting: Meeting, vocabulary: Vocabulary = Vocabulary("")) async throws -> String {
         try await cli.run(
             model: "claude-opus-5-5",
             effort: "medium",
             system: meeting.isNote ? Self.noteSystem : Self.system,
-            input: Self.input(for: meeting),
+            input: Self.input(for: meeting, vocabulary: vocabulary),
             timeout: .seconds(300)
         )
     }

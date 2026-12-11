@@ -76,6 +76,8 @@ final class MeetingActions {
         case renameFolder(String)
         case addParticipant(Meeting.ID)
         case renameParticipant(Meeting.ID, String)
+        /// A new person for the transcript turn at `line`, or for every unknown line when nil.
+        case nameSpeaker(Meeting.ID, line: Int?)
     }
 
     var prompt: Prompt?
@@ -101,6 +103,11 @@ final class MeetingActions {
     func beginAddParticipant(to id: Meeting.ID) {
         promptText = ""
         prompt = .addParticipant(id)
+    }
+
+    func beginNameSpeaker(in id: Meeting.ID, line: Int?) {
+        promptText = ""
+        prompt = .nameSpeaker(id, line: line)
     }
 
     func beginRenameParticipant(_ name: String, in id: Meeting.ID) {
@@ -130,6 +137,10 @@ final class MeetingActions {
             model.meetings.addParticipant(text, to: id)
         case .renameParticipant(let id, let old):
             model.meetings.renameParticipant(old, to: text, in: id)
+        case .nameSpeaker(let id, let line?):
+            model.meetings.setSpeaker(text, forTurnAt: line, in: id)
+        case .nameSpeaker(let id, nil):
+            model.meetings.nameUnknownSpeakers(text, in: id)
         }
     }
 
