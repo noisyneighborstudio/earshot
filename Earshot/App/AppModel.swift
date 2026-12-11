@@ -106,6 +106,7 @@ final class AppModel {
         permissions.startMonitoring()
         speech.prepare(localeIdentifier: settings.localeIdentifier)
         if settings.meetingMode != .off { detector.start() }
+        controller.greet()
     }
 
     /// Manual start: records the detected call if there is one, else a voice note (mic only,

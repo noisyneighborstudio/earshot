@@ -54,6 +54,18 @@ struct OverlayView: View {
     private static let command = Color(red: 0.78, green: 0.55, blue: 1)
 
     var body: some View {
+        Group {
+            if controller.isGreeting, controller.phase == .idle, controller.notice == nil {
+                SplashPill()
+            } else {
+                toast
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var toast: some View {
         HStack(spacing: 12) {
             content
         }
@@ -67,8 +79,6 @@ struct OverlayView: View {
         .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
         .shadow(color: .black.opacity(0.25), radius: 15, y: 8)
         .onHover { controller.hover($0) }
-        .environment(\.colorScheme, .dark)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private static func symbol(_ kind: DictationController.Notice.Kind) -> String {
