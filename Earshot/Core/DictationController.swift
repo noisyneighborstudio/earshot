@@ -37,6 +37,8 @@ final class DictationController {
     private(set) var isCommand = false
     var askingClaude: Bool { commands.askingClaude }
     private(set) var notice: Notice? { didSet { stateChanged() } }
+    /// The launch splash is playing in the toast's spot.
+    private(set) var isGreeting = false { didSet { stateChanged() } }
 
     @ObservationIgnored var onOverlayVisibilityChange: ((Bool) -> Void)?
     /// The overlay takes clicks only while it offers Undo; otherwise clicks pass through.
@@ -321,6 +323,15 @@ final class DictationController {
 
     // MARK: - Feedback
 
+    /// Announces that Earshot is running, once at launch.
+    func greet() {
+        isGreeting = true
+        Task {
+            try? await Task.sleep(for: SplashPill.duration)
+            isGreeting = false
+        }
+    }
+
     private func show(_ message: String, kind: Notice.Kind = .error, learned: VoiceCommands.Learned? = nil,
                       offer: VoiceCommands.Lesson? = nil, edit: URL? = nil, options: [String] = [],
                       for duration: Duration = .seconds(3)) {
@@ -346,7 +357,7 @@ final class DictationController {
     }
 
     private func stateChanged() {
-        onOverlayVisibilityChange?(phase != .idle || notice != nil)
+        onOverlayVisibilityChange?(phase != .idle || notice != nil || isGreeting)
         onOverlayInteractiveChange?(phase == .idle && notice?.isInteractive == true)
         onActiveChange?(phase != .idle)
     }
