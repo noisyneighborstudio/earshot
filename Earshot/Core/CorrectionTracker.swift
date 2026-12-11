@@ -60,7 +60,7 @@ final class CorrectionTracker {
         let words = Self.corrections(pasted: insert.text, current: region, startsSentence: Self.endsSentence(anchor))
         guard !words.isEmpty else { return }
         log.info("recorded \(words.count, privacy: .public) corrected word(s)")
-        suggestions.record(words, dictionary: settings.dictionary)
+        suggestions.record(words, dictionary: settings.vocabulary.terms)
     }
 
     // MARK: - Pure logic

@@ -126,6 +126,12 @@ struct Meeting: Codable, Identifiable, Sendable, Equatable {
         participants = (participants ?? []) + [name]
     }
 
+    /// People Claude named as owners join the participants. Calls without speaker labels (browser
+    /// calls) otherwise list nobody, and those owners couldn't be picked when reassigning.
+    mutating func adoptActionItemOwners() {
+        for owner in actionItems.compactMap(\.owner) where owner != "Unassigned" { addParticipant(owner) }
+    }
+
     mutating func removeParticipant(_ name: String) {
         participants?.removeAll { $0 == name }
         if participants?.isEmpty == true { participants = nil }
@@ -140,6 +146,32 @@ struct Meeting: Codable, Identifiable, Sendable, Equatable {
         participants = people.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         for index in lines.indices where lines[index].name == old { lines[index].name = new }
         for item in actionItems where item.owner == old { setOwner(atLine: item.line, to: new) }
+    }
+
+    /// The run of call-audio lines around `index` that share its label: one speaker's turn.
+    func turn(at index: Int) -> Range<Int> {
+        guard lines.indices.contains(index), lines[index].speaker == .others else { return index..<index }
+        let same = { (i: Int) in self.lines[i].speaker == .others && self.lines[i].name == self.lines[index].name }
+        var start = index, end = index + 1
+        while start > 0, same(start - 1) { start -= 1 }
+        while end < lines.count, same(end) { end += 1 }
+        return start..<end
+    }
+
+    /// Names the speaker of the turn at `index`, adding them as a participant.
+    mutating func setSpeaker(_ name: String, forTurnAt index: Int) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != "Me" else { return }
+        for i in turn(at: index) { lines[i].name = name }
+        addParticipant(name)
+    }
+
+    /// Names every call-audio line the call app couldn't attribute.
+    mutating func nameUnknownSpeakers(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != "Me" else { return }
+        for i in lines.indices where lines[i].speaker == .others && lines[i].name == nil { lines[i].name = name }
+        addParticipant(name)
     }
 
     var markdown: String {

@@ -136,7 +136,7 @@ struct MeetingNotesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            TranscriptPanel(meeting: meeting)
+            TranscriptPanel(meeting: meeting, model: model, isBusy: isBusy)
                 .frame(width: 330)
         }
     }
@@ -239,50 +239,87 @@ private struct MeetingMeta: View {
     }
 }
 
-/// The notes Markdown: section headings, bullets, checkable action items with owner chips.
-private struct NotesMarkdown: View {
-    let markdown: String
-    let participants: [String]
-    let assignees: [String]
-    let onToggle: (Int) -> Void
-    let onAssign: (Int, String) -> Void
+/// Notes Markdown split into sections, so each can be styled by what it holds.
+/// Entries keep their line index in the body, for checking off and reassigning action items.
+struct NotesOutline {
+    enum Kind { case summary, keyPoints, decisions, actions, questions, other }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(Array(markdown.components(separatedBy: "\n").enumerated()), id: \.offset) { index, raw in
-                row(index: index, line: raw.trimmingCharacters(in: .whitespaces))
-            }
-        }
-        .textSelection(.enabled)
+    enum Item: Equatable {
+        case text(String)
+        case topic(String, level: Int)
+        case bullet(String, level: Int)
+        case task(owner: String?, text: String, done: Bool)
     }
 
-    @ViewBuilder
-    private func row(index: Int, line: String) -> some View {
-        if line.hasPrefix("## ") || line.hasPrefix("# ") {
-            Text(verbatim: line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
-                .font(.caption.weight(.bold))
-                .textCase(.uppercase)
-                .kerning(0.6)
-                .foregroundStyle(.secondary)
-                .padding(.top, 10)
-        } else if line.hasPrefix("- [ ] ") || line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") {
-            let done = !line.hasPrefix("- [ ] ")
-            let (owner, task) = Self.split(String(line.dropFirst(6)))
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Toggle(isOn: Binding(get: { done }, set: { _ in onToggle(index) })) { EmptyView() }
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                OwnerMenu(owner: owner, assignees: assignees, participants: participants) { onAssign(index, $0) }
-                inline(task).strikethrough(done).foregroundStyle(done ? .secondary : .primary)
+    struct Entry: Equatable {
+        let line: Int
+        let item: Item
+    }
+
+    struct Section: Equatable {
+        var title: String?
+        var kind: Kind
+        var entries: [Entry] = []
+
+        var tasks: (done: Int, total: Int) {
+            entries.reduce(into: (0, 0)) { count, entry in
+                if case .task(_, _, let done) = entry.item { count = (count.0 + (done ? 1 : 0), count.1 + 1) }
             }
-        } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: "•").foregroundStyle(.secondary)
-                inline(String(line.dropFirst(2)))
-            }
-        } else if !line.isEmpty {
-            inline(line).lineSpacing(3)
         }
+    }
+
+    static func sections(in markdown: String) -> [Section] {
+        var sections: [Section] = []
+        for (index, raw) in markdown.components(separatedBy: "\n").enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            let hashes = line.prefix { $0 == "#" }.count
+            if hashes > 0, line.dropFirst(hashes).hasPrefix(" ") {
+                let title = line.dropFirst(hashes).trimmingCharacters(in: .whitespaces)
+                sections.append(Section(title: title, kind: kind(for: title)))
+                continue
+            }
+            guard let item = item(raw) else { continue }
+            if sections.isEmpty { sections.append(Section(kind: .other)) }
+            if case .task = item, sections[sections.count - 1].kind == .other { sections[sections.count - 1].kind = .actions }
+            sections[sections.count - 1].entries.append(Entry(line: index, item: item))
+        }
+        return sections.filter { !$0.entries.isEmpty }
+    }
+
+    /// Claude writes English headings for English meetings; other languages get the neutral style.
+    private static func kind(for title: String) -> Kind {
+        switch title.lowercased() {
+        case "summary": .summary
+        case "key points": .keyPoints
+        case "decisions": .decisions
+        case "action items": .actions
+        case "open questions": .questions
+        default: .other
+        }
+    }
+
+    private static func item(_ raw: String) -> Item? {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return nil }
+        let level = raw.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2
+        for (prefix, done) in [("- [ ] ", false), ("- [x] ", true), ("- [X] ", true)] where line.hasPrefix(prefix) {
+            let (owner, task) = split(String(line.dropFirst(prefix.count)))
+            return .task(owner: owner, text: task, done: done)
+        }
+        guard line.hasPrefix("- ") || line.hasPrefix("* ") else { return .text(line) }
+        let text = String(line.dropFirst(2))
+        return topic(text).map { .topic($0, level: level) } ?? .bullet(text, level: level)
+    }
+
+    /// A bullet that is only bold text, like "**Working groups:**", heads the bullets nested under it.
+    private static func topic(_ text: String) -> String? {
+        var t = Substring(text)
+        if t.hasSuffix(":") { t = t.dropLast() }
+        guard t.count > 4, t.hasPrefix("**"), t.hasSuffix("**") else { return nil }
+        var inner = t.dropFirst(2).dropLast(2)
+        guard !inner.contains("*") else { return nil }
+        if inner.hasSuffix(":") { inner = inner.dropLast() }
+        return String(inner)
     }
 
     /// "Owner: task" → owner chip + task, when the prefix looks like a name.
@@ -292,17 +329,149 @@ private struct NotesMarkdown: View {
         }
         return (String(item[..<colon.lowerBound]), String(item[colon.upperBound...]))
     }
+}
 
-    private func inline(_ text: String) -> Text {
+private extension NotesOutline.Kind {
+    var symbol: String {
+        switch self {
+        case .summary: "text.quote"
+        case .keyPoints: "list.bullet"
+        case .decisions: "checkmark.seal.fill"
+        case .actions: "checklist"
+        case .questions: "questionmark.bubble.fill"
+        case .other: "text.alignleft"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .summary: .accentColor
+        case .keyPoints: .indigo
+        case .decisions: .green
+        case .actions: .orange
+        case .questions: .purple
+        case .other: .secondary
+        }
+    }
+}
+
+/// The notes as cards: a highlighted summary, then one card per section with its own icon and tint.
+private struct NotesMarkdown: View {
+    let markdown: String
+    let participants: [String]
+    let assignees: [String]
+    let onToggle: (Int) -> Void
+    let onAssign: (Int, String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(NotesOutline.sections(in: markdown).enumerated()), id: \.offset) { _, section in
+                card(section)
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func card(_ section: NotesOutline.Section) -> some View {
+        let tint = section.kind.tint
+        let isSummary = section.kind == .summary
+        return VStack(alignment: .leading, spacing: 12) {
+            if let title = section.title {
+                header(title, kind: section.kind, tasks: section.tasks)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(section.entries.enumerated()), id: \.element.line) { position, entry in
+                    row(entry, kind: section.kind, isFirst: position == 0)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSummary ? AnyShapeStyle(tint.opacity(0.07)) : AnyShapeStyle(.quaternary.opacity(0.35)),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isSummary ? AnyShapeStyle(tint.opacity(0.25)) : AnyShapeStyle(.separator)))
+    }
+
+    private func header(_ title: String, kind: NotesOutline.Kind, tasks: (done: Int, total: Int)) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: kind.symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(kind.tint)
+                .frame(width: 22, height: 22)
+                .background(kind.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if tasks.total > 0 {
+                Text("\(tasks.done) of \(tasks.total) done")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ entry: NotesOutline.Entry, kind: NotesOutline.Kind, isFirst: Bool) -> some View {
+        switch entry.item {
+        case .text(let text):
+            inline(text, size: kind == .summary ? 15 : 14).lineSpacing(kind == .summary ? 4 : 3)
+        case .topic(let text, let level):
+            inline(text).bold()
+                .padding(.leading, indent(level))
+                .padding(.top, isFirst ? 0 : 6)
+        case .bullet(let text, let level):
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                marker(kind: kind, level: level)
+                inline(text).lineSpacing(2)
+            }
+            .padding(.leading, indent(level))
+        case .task(let owner, let task, let done):
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Toggle(isOn: Binding(get: { done }, set: { _ in onToggle(entry.line) })) { EmptyView() }
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                inline(task).lineSpacing(2).strikethrough(done).foregroundStyle(done ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Trailing, so every task's text starts at the same edge whatever the owner's name.
+                OwnerMenu(owner: owner, assignees: assignees, participants: participants) { onAssign(entry.line, $0) }
+            }
+        }
+    }
+
+    /// Decisions and questions get their own glyph; other bullets a tinted dot, nested ones a hollow one.
+    @ViewBuilder
+    private func marker(kind: NotesOutline.Kind, level: Int) -> some View {
+        switch (kind, level) {
+        case (.decisions, 0):
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(kind.tint)
+        case (.questions, 0):
+            Image(systemName: "questionmark.circle.fill").font(.system(size: 12)).foregroundStyle(kind.tint)
+        case (_, 0):
+            Text(verbatim: "•").font(.system(size: 14, weight: .heavy)).foregroundStyle(kind.tint)
+        default:
+            Text(verbatim: "◦").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func indent(_ level: Int) -> CGFloat { CGFloat(level) * 18 }
+
+    private func inline(_ text: String, size: CGFloat = 14) -> Text {
         let attributed = (try? AttributedString(
             markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
-        return Text(attributed).font(.system(size: 14))
+        return Text(attributed).font(.system(size: size))
     }
 }
 
 private struct TranscriptPanel: View {
     let meeting: Meeting
+    let model: AppModel
+    let isBusy: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -319,12 +488,14 @@ private struct TranscriptPanel: View {
                     if meeting.lines.isEmpty {
                         Text("Nothing was transcribed.").foregroundStyle(.secondary)
                     }
-                    ForEach(Array(meeting.lines.enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(meeting.lines.enumerated()), id: \.offset) { index, line in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(verbatim: line.label)
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(Theme.color(for: line, participants: meeting.participants ?? []))
+                                if line.speaker == .others {
+                                    SpeakerMenu(meeting: meeting, line: index, model: model).disabled(isBusy)
+                                } else {
+                                    SpeakerLabel(line: line, participants: meeting.participants ?? [])
+                                }
                                 Text(verbatim: Meeting.timestamp(line.start))
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
@@ -339,6 +510,65 @@ private struct TranscriptPanel: View {
             }
         }
         .background(.background.secondary)
+    }
+}
+
+private struct SpeakerLabel: View {
+    let line: Meeting.Line
+    let participants: [String]
+
+    var body: some View {
+        Text(verbatim: line.label)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Theme.color(for: line, participants: participants))
+    }
+}
+
+/// A call-audio speaker label; click to say who was talking in that turn, or name every unknown line.
+private struct SpeakerMenu: View {
+    let meeting: Meeting
+    let line: Int
+    let model: AppModel
+
+    private var participants: [String] { meeting.participants ?? [] }
+    private var isUnknown: Bool { meeting.lines[line].name == nil }
+
+    var body: some View {
+        Menu {
+            Section("This Turn") {
+                people { model.meetings.setSpeaker($0, forTurnAt: line, in: meeting.id) }
+                Button("New Person…") { model.meetingActions.beginNameSpeaker(in: meeting.id, line: line) }
+            }
+            if isUnknown {
+                Section("All Unknown Lines") {
+                    people { model.meetings.nameUnknownSpeakers($0, in: meeting.id) }
+                    Button("New Person…") { model.meetingActions.beginNameSpeaker(in: meeting.id, line: nil) }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                SpeakerLabel(line: meeting.lines[line], participants: participants)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Text(isUnknown ? "Name this speaker" : "Change who was speaking"))
+    }
+
+    private func people(_ pick: @escaping (String) -> Void) -> some View {
+        ForEach(participants, id: \.self) { name in
+            Button {
+                pick(name)
+            } label: {
+                if name == meeting.lines[line].name { Label(name, systemImage: "checkmark") } else { Text(verbatim: name) }
+            }
+        }
     }
 }
 

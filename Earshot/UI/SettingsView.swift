@@ -49,6 +49,10 @@ struct SettingsView: View {
                 Picker("When a call starts", selection: $settings.meetingMode) {
                     ForEach(MeetingMode.allCases) { Text(verbatim: $0.label).tag($0) }
                 }
+                Toggle(isOn: $settings.autoCaptions) {
+                    Text("Turn on captions in browser calls")
+                    Text("Google Meet's captions show who is talking, so transcripts get names. Only you see them.")
+                }
             } header: {
                 Text("Meetings")
             } footer: {
@@ -76,7 +80,7 @@ struct SettingsView: View {
                     .font(.body.monospaced())
                     .frame(minHeight: 360)
             } footer: {
-                Text("One word or phrase per line: names, jargon, product terms. Used for recognition and spelling.")
+                Text("One word or phrase per line: names, jargon, product terms. Used for recognition and spelling. To fix a word that keeps coming out wrong, write “Basha -> Basia”.")
             }
         }
         .formStyle(.grouped)

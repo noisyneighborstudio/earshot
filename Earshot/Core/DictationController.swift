@@ -125,7 +125,7 @@ final class DictationController {
     private func begin(at: ContinuousClock.Instant) {
         generation += 1
         let current = generation
-        guard let transcription = speech.makeSession(contextualStrings: settings.dictionary, onTranscript: { [weak self] text in
+        guard let transcription = speech.makeSession(vocabulary: settings.vocabulary, onTranscript: { [weak self] text in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.generation == current else { return }

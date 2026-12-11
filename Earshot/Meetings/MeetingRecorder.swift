@@ -80,8 +80,8 @@ final class MeetingRecorder {
         pending = [:]
         speakingNow = []
 
-        let dictionary = settings.dictionary
-        guard let me = speech.makeSession(purpose: .meeting, contextualStrings: dictionary, onTranscript: { [weak self] in
+        let vocabulary = settings.vocabulary
+        guard let me = speech.makeSession(purpose: .meeting, vocabulary: vocabulary, onTranscript: { [weak self] in
                   self?.update($0, from: .me)
               }, onSegment: { [weak self] in
                   self?.receive($0, from: .me)
@@ -92,7 +92,7 @@ final class MeetingRecorder {
         }
         var others: TranscriptionSession?
         if computerAudio {
-            others = speech.makeSession(purpose: .meeting, contextualStrings: dictionary, onTranscript: { [weak self] in
+            others = speech.makeSession(purpose: .meeting, vocabulary: vocabulary, onTranscript: { [weak self] in
                 self?.update($0, from: .others)
             }, onSegment: { [weak self] in
                 self?.receive($0, from: .others)
@@ -140,7 +140,7 @@ final class MeetingRecorder {
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
         capture = Capture(mic: mic, tap: tap, me: me, others: others)
-        speakers = call.map { SpeakerPoller(pids: pids, platform: $0.platform, startedAt: .now) }
+        speakers = call.map { SpeakerPoller(pids: pids, platform: $0.platform, startedAt: .now, enableCaptions: settings.autoCaptions) }
         self.call = call
         state = .recording
 
@@ -221,6 +221,9 @@ final class MeetingRecorder {
         state = .summarizing
         current = meeting
         Task {
+            // Corrections added since recording apply to the transcript too.
+            let vocabulary = settings.vocabulary
+            for index in meeting.lines.indices { meeting.lines[index].text = vocabulary.apply(meeting.lines[index].text) }
             await summarize(&meeting, problems: [])
             store.save(meeting)
             current = nil
@@ -235,8 +238,9 @@ final class MeetingRecorder {
             problems.append(String(localized: "Nothing was transcribed."))
         } else if let cli = ClaudeCLI.locate() {
             do {
-                let notes = try await MeetingSummarizer(cli: cli).summarize(meeting)
+                let notes = try await MeetingSummarizer(cli: cli).summarize(meeting, vocabulary: settings.vocabulary)
                 meeting.summary = notes
+                meeting.adoptActionItemOwners()
                 if let title = MeetingTitler.fromNotes(notes) { meeting.title = title }
             } catch {
                 problems.append(error.localizedDescription)

@@ -36,7 +36,7 @@ struct DictionaryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Dictionary").font(.system(size: 22, weight: .bold))
-                    Text("Names, jargon and product terms. Earshot listens for them and Claude spells them exactly as written here.")
+                    Text("Names, jargon and product terms. Earshot listens for them and Claude spells them exactly as written here. To fix a word that keeps coming out wrong, add “Basha -> Basia”.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

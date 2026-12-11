@@ -59,7 +59,7 @@ struct OnDeviceTranscriptionTests {
         }
         #expect(engine.status == .ready)
 
-        let made = engine.makeSession(contextualStrings: [], onTranscript: { _ in })
+        let made = engine.makeSession(vocabulary: Vocabulary(""), onTranscript: { _ in })
         let session = try #require(made)
         let file = try AVAudioFile(forReading: url)
         let converter = try #require(AVAudioConverter(from: file.processingFormat, to: session.format))
@@ -177,7 +177,7 @@ struct MeetingIntegrationTests {
             if case .failed = engine.status { break }
             try await Task.sleep(for: .milliseconds(200))
         }
-        let made = engine.makeSession(contextualStrings: [], onTranscript: { _ in })
+        let made = engine.makeSession(vocabulary: Vocabulary(""), onTranscript: { _ in })
         let session = try #require(made)
         let tap = SystemAudioTap()
         try tap.start(processes: [], format: session.format) { session.append($0) }

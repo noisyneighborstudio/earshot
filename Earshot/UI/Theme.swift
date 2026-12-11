@@ -25,6 +25,7 @@ enum Theme {
     /// Stable per meeting: participants are sorted, so the same person keeps the same colour.
     static func color(forName name: String, participants: [String]) -> Color {
         if name == "Me" { return me }
+        if name == "Unassigned" { return unknown }
         let index = participants.firstIndex(of: name) ?? abs(name.hashValue)
         return palette[index % palette.count]
     }
@@ -75,7 +76,9 @@ struct OwnerMenu: View {
             Chip(text: owner ?? String(localized: "Assign"),
                  color: owner.map { Theme.color(forName: $0, participants: participants) } ?? Theme.unknown, bold: true)
         }
-        .menuStyle(.borderlessButton)
+        // .button + .plain keeps the chip's capsule; .borderlessButton strips it to bare text.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(Text("Change who this is assigned to"))

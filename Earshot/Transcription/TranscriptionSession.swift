@@ -34,9 +34,10 @@ final class TranscriptionSession: Sendable {
     private let collector: Task<Transcript, Error>
     private let contextualStrings: [String]
 
-    /// `onTranscript` gets each running update; `onSegment` each finalized segment.
+    /// `onTranscript` gets each running update; `onSegment` each finalized segment. The vocabulary's
+    /// terms bias recognition and its corrections are applied to everything emitted.
     init(
-        locale: Locale, purpose: SpeechEngine.Purpose, format: AVAudioFormat, contextualStrings: [String],
+        locale: Locale, purpose: SpeechEngine.Purpose, format: AVAudioFormat, vocabulary: Vocabulary,
         onTranscript: @escaping @Sendable (TranscriptUpdate) -> Void,
         onSegment: (@Sendable (TranscriptSegment) -> Void)? = nil
     ) {
@@ -46,6 +47,7 @@ final class TranscriptionSession: Sendable {
         self.format = format
         self.analyzer = analyzer
         self.input = input
+        let contextualStrings = vocabulary.terms
         self.contextualStrings = contextualStrings
 
         starter = Task {
@@ -60,7 +62,7 @@ final class TranscriptionSession: Sendable {
             var finals = ""
             var segments: [TranscriptSegment] = []
             for try await result in module.results {
-                let text = String(result.text.characters)
+                let text = vocabulary.apply(String(result.text.characters))
                 if result.isFinal {
                     finals += Spacing.join(before: finals, insert: text)
                     onTranscript(TranscriptUpdate(finals: finals, volatile: ""))
