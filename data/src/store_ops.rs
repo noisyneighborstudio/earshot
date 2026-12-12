@@ -326,7 +326,7 @@ impl EarshotStore {
 
     pub(crate) fn op_combine_meetings(&mut self, a: &str, b: &str) -> ActionReplyData {
         if self.recorder.state != RecorderState::Idle {
-            return ActionReplyData::err("Cannot combine while recording.");
+            return ActionReplyData::err("Cannot combine while recording or writing notes.");
         }
         let mut ids: Vec<UpperUuid> = a
             .split(',')
@@ -355,8 +355,7 @@ impl EarshotStore {
             self.delete_meeting_internal(later.id);
         }
         let kept_id = merged.id;
-        self.summarize_meeting_inline(&mut merged);
-        self.save_meeting_in_list(merged);
+        self.start_or_run_summarize(merged);
         ActionReplyData::ok_id(kept_id.as_upper_string())
     }
 

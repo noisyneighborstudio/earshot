@@ -276,6 +276,70 @@ impl EarshotData {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn drain_summarize_job(
+        store_arc: &Arc<Mutex<Option<EarshotStore>>>,
+        changed_arc: &Arc<Mutex<Vec<Changed>>>,
+    ) {
+        let job = store_arc
+            .lock()
+            .ok()
+            .and_then(|mut g| g.as_mut()?.pending_summarize.take());
+        let Some(job) = job else {
+            return;
+        };
+        let job_id = job.meeting.id;
+        let original_title = job.meeting.title.clone();
+        let store_bg = Arc::clone(store_arc);
+        let changed_bg = Arc::clone(changed_arc);
+        let spawned = std::thread::Builder::new()
+            .name("studio.noisyneighbor.earshot.summarize".into())
+            .spawn(move || {
+                let result = EarshotStore::run_claude_summarize(&job.meeting, &job.vocab);
+                if let Ok(mut g) = store_bg.lock() {
+                    if let Some(st) = g.as_mut() {
+                        if let Some(mut latest) =
+                            st.meetings.iter().find(|m| m.id == job_id).cloned()
+                        {
+                            EarshotStore::apply_summary_result(
+                                &mut latest,
+                                &original_title,
+                                result,
+                            );
+                            st.save_meeting_in_list(latest);
+                        }
+                        if st.recorder.state == store::RecorderState::Summarizing
+                            && st.recorder.current.as_ref().map(|m| m.id) == Some(job_id)
+                        {
+                            st.recorder.state = store::RecorderState::Idle;
+                            st.recorder.current = None;
+                        }
+                        st.sync_native_panels();
+                    }
+                }
+                Self::notify_changed(&changed_bg);
+            });
+        if let Err(err) = spawned {
+            if let Ok(mut g) = store_arc.lock() {
+                if let Some(st) = g.as_mut() {
+                    if let Some(mut latest) = st.meetings.iter().find(|m| m.id == job_id).cloned() {
+                        latest.summary_error =
+                            Some(format!("Could not start note generation: {err}"));
+                        st.save_meeting_in_list(latest);
+                    }
+                    if st.recorder.state == store::RecorderState::Summarizing
+                        && st.recorder.current.as_ref().map(|m| m.id) == Some(job_id)
+                    {
+                        st.recorder.state = store::RecorderState::Idle;
+                        st.recorder.current = None;
+                    }
+                    st.sync_native_panels();
+                }
+            }
+            Self::notify_changed(changed_arc);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn spawn_refresh_agents(
         store_arc: Arc<Mutex<Option<EarshotStore>>>,
         changed_arc: Arc<Mutex<Vec<Changed>>>,
@@ -459,6 +523,7 @@ impl EarshotData {
                     }
                 }
                 Self::drain_speech_cmd(&store_hk, &changed_hk);
+                Self::drain_summarize_job(&store_hk, &changed_hk);
                 Self::notify_changed(&changed_hk);
             }),
         );
@@ -594,6 +659,7 @@ impl EarshotData {
                                 }
                             }
                             Self::drain_speech_cmd(&store_det, &changed_det);
+                            Self::drain_summarize_job(&store_det, &changed_det);
                         }
                     }
                     if woke {
@@ -720,7 +786,10 @@ impl EarshotData {
                 let reply = st.dispatch_action(op, a, b, c, now_ms);
                 drop(guard);
                 #[cfg(not(target_arch = "wasm32"))]
-                Self::drain_speech_cmd(&self.store, &self.changed);
+                {
+                    Self::drain_speech_cmd(&self.store, &self.changed);
+                    Self::drain_summarize_job(&self.store, &self.changed);
+                }
                 Self::notify_changed(&self.changed);
                 Ok(snapshot::to_action_reply(reply).to_value())
             }

@@ -300,7 +300,7 @@ component HomeView
                 aria-hidden=true
               text flex=1 font-size=12 color="-exact-label"
                 text snap.needsNotesTitle font-weight=600
-                text " was saved without notes."
+                text (snap.recorderState == "summarizing" ? " — Claude is writing notes…" : " was saved without notes.")
               button press=onResummarize(snap.needsNotesId)
                 disabled=(snap.recorderState != "idle")
                 appearance="none"
@@ -313,7 +313,7 @@ component HomeView
                 testId="home-write-notes"
                 :hover
                   background-color="surface.hover"
-                text "Write Notes" font-size=11 font-weight=600 color="-exact-label"
+                text (snap.recorderState == "summarizing" ? "Writing Notes…" : "Write Notes") font-size=11 font-weight=600 color="-exact-label"
 
           // Primary two-column workspace: aligned headers + unified grouped list chrome
           row gap=18 align-items="flex-start" flex-wrap="wrap"

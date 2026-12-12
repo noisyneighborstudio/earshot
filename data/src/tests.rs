@@ -1116,3 +1116,52 @@ fn hud_animation_curves_match_splash_presence_bars_and_pulse() {
     assert!((pulse_dot_opacity(0.9) - 0.45).abs() < 0.001);
     assert!((pulse_dot_opacity(1.8) - 1.0).abs() < 0.001);
 }
+
+#[test]
+fn apply_summary_result_preserves_manual_title_and_handles_errors() {
+    let now = CfDate::from_unix_secs(1_770_000_000.0);
+    let mut m = Meeting::new("Zoom call", "Zoom", now);
+    m.ended_at = Some(now.add_secs(120.0));
+    m.summary_error = Some("Recording was interrupted.".into());
+
+    // Unrenamed meeting adopts Claude's generated heading title and clears summary_error.
+    EarshotStore::apply_summary_result(
+        &mut m,
+        "Zoom call",
+        Ok("# Q3 Launch Plan\n\n## Summary\nAligned on launch dates.\n\n## Action items\n- [ ] Maya: Ship notes".into()),
+    );
+    assert_eq!(m.title, "Q3 Launch Plan");
+    assert!(m.summary_error.is_none());
+    assert!(m.summary.as_deref().unwrap_or("").contains("Aligned on launch dates."));
+    assert!(m.participants.as_ref().is_some_and(|p| p.contains(&"Maya".to_string())));
+
+    // Manually renamed meeting keeps the user's title when notes finish asynchronously.
+    m.title = "Custom User Title".into();
+    EarshotStore::apply_summary_result(
+        &mut m,
+        "Q3 Launch Plan",
+        Ok("# Another Title\n\n## Summary\nUpdated.".into()),
+    );
+    assert_eq!(m.title, "Custom User Title");
+
+    // Errors surface without clobbering existing title.
+    EarshotStore::apply_summary_result(&mut m, "Custom User Title", Err("Claude timed out".into()));
+    assert_eq!(m.summary_error.as_deref(), Some("Claude timed out"));
+}
+
+#[cfg(unix)]
+#[test]
+fn run_subprocess_handles_large_stdin_without_pipe_deadlock() {
+    let payload = vec![b'a'; 256 * 1024]; // 256 KB > 64 KB macOS pipe buffer
+    let out = crate::agents_cli::run_subprocess(
+        std::path::Path::new("/bin/cat"),
+        &[],
+        None,
+        None,
+        &payload,
+        10,
+    )
+    .expect("cat should complete without deadlocking on 256KB pipe");
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout.len(), payload.len());
+}

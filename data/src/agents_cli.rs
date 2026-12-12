@@ -351,6 +351,34 @@ impl ClaudeCLI {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let mut envs: Vec<(String, String)> = std::env::vars().collect();
+            // GUI apps launched from Finder inherit a minimal PATH; ensure common CLI dirs are present.
+            let home = std::env::var("HOME").unwrap_or_default();
+            let mut extra_paths = vec![
+                "/opt/homebrew/bin".to_string(),
+                "/usr/local/bin".to_string(),
+            ];
+            if !home.is_empty() {
+                extra_paths.insert(0, format!("{home}/.local/bin"));
+                extra_paths.insert(1, format!("{home}/.claude/local"));
+            }
+            if let Some((_, path_val)) = envs.iter_mut().find(|(k, _)| k == "PATH") {
+                for dir in extra_paths {
+                    if !path_val.split(':').any(|p| p == dir) {
+                        if !path_val.is_empty() {
+                            path_val.push(':');
+                        }
+                        path_val.push_str(&dir);
+                    }
+                }
+            } else {
+                extra_paths.extend([
+                    "/usr/bin".to_string(),
+                    "/bin".to_string(),
+                    "/usr/sbin".to_string(),
+                    "/sbin".to_string(),
+                ]);
+                envs.push(("PATH".into(), extra_paths.join(":")));
+            }
             envs.push(("CLAUDE_CODE_DISABLE_CLAUDE_MDS".into(), "1".into()));
             envs.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
             let out = run_subprocess(
@@ -437,22 +465,32 @@ pub fn run_subprocess(
     }
 
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(input);
-    }
     let mut stdout_pipe = child.stdout.take().unwrap();
     let mut stderr_pipe = child.stderr.take().unwrap();
 
-    let out_handle = std::thread::spawn(move || {
+    // Drain stdout and stderr concurrently BEFORE writing stdin so large inputs (>64KB pipe
+    // buffer) can never deadlock, and use bounded channels so an inherited grandchild FD can
+    // never hang after the child exits.
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stdout_pipe.read_to_end(&mut buf);
-        buf
+        let _ = out_tx.send(buf);
     });
-    let err_handle = std::thread::spawn(move || {
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stderr_pipe.read_to_end(&mut buf);
-        buf
+        let _ = err_tx.send(buf);
     });
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let payload = input.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+            drop(stdin);
+        });
+    }
 
     let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let status = loop {
@@ -469,8 +507,12 @@ pub fn run_subprocess(
         }
     };
 
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
+    let stdout = out_rx
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap_or_default();
+    let stderr = err_rx
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap_or_default();
     Ok(SubprocessOutput {
         status,
         stdout,
