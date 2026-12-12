@@ -1,0 +1,146 @@
+forma earshot
+
+theme
+  speaker.me = light-dark(#0b4fb3, #8ab8ff)
+  speaker.me.bg = light-dark(rgb(11 79 179 / 0.14), rgb(138 184 255 / 0.14))
+  speaker.me.avatar = light-dark(rgb(11 79 179 / 0.16), rgb(138 184 255 / 0.16))
+
+  speaker.c0 = light-dark(#8a3e00, #ffb27a)
+  speaker.c0.bg = light-dark(rgb(138 62 0 / 0.14), rgb(255 178 122 / 0.14))
+  speaker.c0.speaking = light-dark(rgb(138 62 0 / 0.10), rgb(255 178 122 / 0.10))
+  speaker.c0.ring = light-dark(rgb(138 62 0 / 0.60), rgb(255 178 122 / 0.60))
+  speaker.c0.avatar = light-dark(rgb(138 62 0 / 0.16), rgb(255 178 122 / 0.16))
+
+  speaker.c1 = light-dark(#1c6b35, #7fd99a)
+  speaker.c1.bg = light-dark(rgb(28 107 53 / 0.14), rgb(127 217 154 / 0.14))
+  speaker.c1.speaking = light-dark(rgb(28 107 53 / 0.10), rgb(127 217 154 / 0.10))
+  speaker.c1.ring = light-dark(rgb(28 107 53 / 0.60), rgb(127 217 154 / 0.60))
+  speaker.c1.avatar = light-dark(rgb(28 107 53 / 0.16), rgb(127 217 154 / 0.16))
+
+  speaker.c2 = light-dark(#5b2c9e, #c3a6f2)
+  speaker.c2.bg = light-dark(rgb(91 44 158 / 0.14), rgb(195 166 242 / 0.14))
+  speaker.c2.speaking = light-dark(rgb(91 44 158 / 0.10), rgb(195 166 242 / 0.10))
+  speaker.c2.ring = light-dark(rgb(91 44 158 / 0.60), rgb(195 166 242 / 0.60))
+  speaker.c2.avatar = light-dark(rgb(91 44 158 / 0.16), rgb(195 166 242 / 0.16))
+
+  speaker.c3 = light-dark(#0e6262, #7fd6d6)
+  speaker.c3.bg = light-dark(rgb(14 98 98 / 0.14), rgb(127 214 214 / 0.14))
+  speaker.c3.speaking = light-dark(rgb(14 98 98 / 0.10), rgb(127 214 214 / 0.10))
+  speaker.c3.ring = light-dark(rgb(14 98 98 / 0.60), rgb(127 214 214 / 0.60))
+  speaker.c3.avatar = light-dark(rgb(14 98 98 / 0.16), rgb(127 214 214 / 0.16))
+
+  speaker.c4 = light-dark(#9b1e52, #f59bc0)
+  speaker.c4.bg = light-dark(rgb(155 30 82 / 0.14), rgb(245 155 192 / 0.14))
+  speaker.c4.speaking = light-dark(rgb(155 30 82 / 0.10), rgb(245 155 192 / 0.10))
+  speaker.c4.ring = light-dark(rgb(155 30 82 / 0.60), rgb(245 155 192 / 0.60))
+  speaker.c4.avatar = light-dark(rgb(155 30 82 / 0.16), rgb(245 155 192 / 0.16))
+
+  speaker.unknown = -exact-secondary-label
+  speaker.unknown.bg = light-dark(rgb(120 120 128 / 0.14), rgb(152 152 157 / 0.18))
+
+  status.recording = -exact-system-red
+  status.recording.bg = light-dark(rgb(255 59 48 / 0.14), rgb(255 69 58 / 0.16))
+  status.recording.soft = light-dark(rgb(255 59 48 / 0.12), rgb(255 69 58 / 0.14))
+  status.recording.glow = light-dark(rgb(255 59 48 / 0.40), rgb(255 69 58 / 0.50))
+
+  status.detected = -exact-system-green
+  status.detected.bg = light-dark(rgb(52 199 89 / 0.14), rgb(48 209 88 / 0.16))
+  status.detected.glow = light-dark(rgb(52 199 89 / 0.40), rgb(48 209 88 / 0.50))
+
+  status.accent.bg = light-dark(rgb(0 122 255 / 0.14), rgb(10 132 255 / 0.16))
+  status.warning = -exact-system-orange
+  status.warning.bg = light-dark(rgb(255 149 0 / 0.12), rgb(255 159 10 / 0.15))
+  status.star = -exact-system-yellow
+  status.star.muted = light-dark(rgb(120 120 128 / 0.40), rgb(152 152 157 / 0.40))
+
+  notes.summary.fg = AccentColor
+  notes.summary.bg = light-dark(rgb(0 122 255 / 0.07), rgb(10 132 255 / 0.10))
+  notes.summary.border = light-dark(rgb(0 122 255 / 0.25), rgb(10 132 255 / 0.30))
+  notes.summary.icon = light-dark(rgb(0 122 255 / 0.15), rgb(10 132 255 / 0.18))
+
+  notes.keypoints.fg = -exact-system-indigo
+  notes.keypoints.icon = light-dark(rgb(88 86 214 / 0.15), rgb(94 92 230 / 0.18))
+
+  notes.decisions.fg = -exact-system-green
+  notes.decisions.icon = light-dark(rgb(52 199 89 / 0.15), rgb(48 209 88 / 0.18))
+
+  notes.actions.fg = -exact-system-orange
+  notes.actions.icon = light-dark(rgb(255 149 0 / 0.15), rgb(255 159 10 / 0.18))
+
+  notes.questions.fg = -exact-system-purple
+  notes.questions.icon = light-dark(rgb(175 82 222 / 0.15), rgb(191 90 242 / 0.18))
+
+  notes.other.fg = -exact-secondary-label
+  notes.other.icon = light-dark(rgb(120 120 128 / 0.15), rgb(152 152 157 / 0.18))
+  notes.card.bg = light-dark(rgb(0 0 0 / 0.03), rgb(255 255 255 / 0.04))
+
+  surface.sidebar = light-dark(#f4f4f6, #1e1e20)
+  surface.sidebar.selected = light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.11))
+  surface.stat = light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06))
+  surface.keycap = light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.10))
+  surface.hover = light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08))
+  surface.tray = light-dark(#f5f5f7, #1c1c1e)
+  surface.tray.card = light-dark(#ffffff, rgb(255 255 255 / 0.06))
+  surface.tray.strip = light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.035))
+  surface.tray.footer = light-dark(rgb(0 0 0 / 0.025), rgb(255 255 255 / 0.025))
+  border.subtle = light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.12))
+  border.hairline = light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.08))
+  text.detail = light-dark(rgb(0 0 0 / 0.80), rgb(255 255 255 / 0.80))
+  text.tertiary = light-dark(rgb(0 0 0 / 0.36), rgb(255 255 255 / 0.36))
+
+  pill.bg = rgb(28 28 28 / 0.88)  scheme=fixed
+  pill.overlay.bg = rgb(28 28 28 / 0.86)  scheme=fixed
+  pill.border = rgb(255 255 255 / 0.14)  scheme=fixed
+  pill.fg = #ffffff  scheme=fixed
+  pill.fg.muted = rgb(255 255 255 / 0.82)  scheme=fixed
+  pill.fg.sub = rgb(255 255 255 / 0.70)  scheme=fixed
+  pill.fg.dim = rgb(255 255 255 / 0.75)  scheme=fixed
+  pill.grip = rgb(255 255 255 / 0.35)  scheme=fixed
+  pill.btn = rgb(255 255 255 / 0.16)  scheme=fixed
+  pill.btn.soft = rgb(255 255 255 / 0.10)  scheme=fixed
+  pill.btn.active = rgb(255 255 255 / 0.28)  scheme=fixed
+  pill.key = rgb(255 255 255 / 0.20)  scheme=fixed
+  pill.live = #59c7fa  scheme=fixed
+  pill.live.glow = rgb(89 199 250 / 0.50)  scheme=fixed
+  pill.command = #c78cff  scheme=fixed
+  pill.command.bg = rgb(199 140 255 / 0.30)  scheme=fixed
+  pill.error = #ff6961  scheme=fixed
+  pill.preview.bg = rgb(255 255 255 / 0.12)  scheme=fixed
+  pill.preview.border = rgb(255 255 255 / 0.55)  scheme=fixed
+  pill.shadow = rgb(0 0 0 / 0.25)  scheme=fixed
+
+icons
+  icon.arrow-down-circle = icon(sf "arrow.down.circle", svg "icons/arrow-down-circle.svg")
+  icon.arrow-down-circle-fill = icon(sf "arrow.down.circle.fill", svg "icons/arrow-down-circle-fill.svg")
+  icon.character-book-closed = icon(sf "character.book.closed", svg "icons/character-book-closed.svg")
+  icon.checklist = icon(sf "checklist", svg "icons/checklist.svg")
+  icon.checkmark-seal-fill = icon(sf "checkmark.seal.fill", svg "icons/checkmark-seal-fill.svg")
+  icon.chevron-down = icon(sf "chevron.down", svg "icons/chevron-down.svg")
+  icon.command = icon(sf "command", svg "icons/command.svg")
+  icon.doc-on-clipboard = icon(sf "doc.on.clipboard", svg "icons/doc-on-clipboard.svg")
+  icon.exclamationmark-circle = icon(sf "exclamationmark.circle", svg "icons/exclamationmark-circle.svg")
+  icon.exclamationmark-triangle-fill = icon(sf "exclamationmark.triangle.fill", svg "icons/exclamationmark-triangle-fill.svg")
+  icon.folder = icon(sf "folder", svg "icons/folder.svg")
+  icon.list-bullet = icon(sf "list.bullet", svg "icons/list-bullet.svg")
+  icon.lock-fill = icon(sf "lock.fill", svg "icons/lock-fill.svg")
+  icon.macwindow = icon(sf "macwindow", svg "icons/macwindow.svg")
+  icon.mic-fill = icon(sf "mic.fill", svg "icons/mic-fill.svg")
+  icon.person-2-wave-2 = icon(sf "person.2.wave.2", svg "icons/person-2-wave-2.svg")
+  icon.phone-fill = icon(sf "phone.fill", svg "icons/phone-fill.svg")
+  icon.point-3-connected-trianglepath-dotted = icon(sf "point.3.connected.trianglepath.dotted", svg "icons/point-3-connected-trianglepath-dotted.svg")
+  icon.power = icon(sf "power", svg "icons/power.svg")
+  icon.questionmark-bubble-fill = icon(sf "questionmark.bubble.fill", svg "icons/questionmark-bubble-fill.svg")
+  icon.questionmark-circle-fill = icon(sf "questionmark.circle.fill", svg "icons/questionmark-circle-fill.svg")
+  icon.record-circle = icon(sf "record.circle", svg "icons/record-circle.svg")
+  icon.record-circle-fill = icon(sf "record.circle.fill", svg "icons/record-circle-fill.svg")
+  icon.rectangle-bottomthird-inset-filled = icon(sf "rectangle.bottomthird.inset.filled", svg "icons/rectangle-bottomthird-inset-filled.svg")
+  icon.rectangle-leadingthird-inset-filled = icon(sf "rectangle.leadingthird.inset.filled", svg "icons/rectangle-leadingthird-inset-filled.svg")
+  icon.rectangle-topthird-inset-filled = icon(sf "rectangle.topthird.inset.filled", svg "icons/rectangle-topthird-inset-filled.svg")
+  icon.rectangle-trailingthird-inset-filled = icon(sf "rectangle.trailingthird.inset.filled", svg "icons/rectangle-trailingthird-inset-filled.svg")
+  icon.terminal = icon(sf "terminal", svg "icons/terminal.svg")
+  icon.text-alignleft = icon(sf "text.alignleft", svg "icons/text-alignleft.svg")
+  icon.text-quote = icon(sf "text.quote", svg "icons/text-quote.svg")
+  icon.tray = icon(sf "tray", svg "icons/tray.svg")
+  menubar.idle = icon(svg "MenuBarIdle.svg")
+  menubar.dictating = icon(svg "MenuBarDictating.svg")
+  menubar.recording = icon(svg "MenuBarRecording.svg")

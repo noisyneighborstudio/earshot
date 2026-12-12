@@ -1,0 +1,615 @@
+use LivePendingLineView, MeetingDetailView, MeetingRowView, NotesEntryView, NotesSectionView, ParticipantChipView, TranscriptLineView, speakerAvatar, speakerBg, speakerFg, speakerRing, speakerSpeakingBg from "./shapes.contract"
+use Chip from "./home.contract"
+use LevelMeter from "./pills.contract"
+
+component MeetingRow
+  props
+    meeting: MeetingRowView
+  view
+    column gap=3 padding="3px 0px" align-items="flex-start"
+      row gap=6 align-items="center"
+        if meeting.isRecording
+          box width=8 height=8 border-radius=999 background-color="status.recording"
+        text meeting.title font-size=13 font-weight=500 color="-exact-label"
+        if meeting.isStarred and not meeting.isRecording
+          image "symbol:star-fill" width=10 height=10 color="status.star" aria-label="Starred"
+      if meeting.isRecording
+        text (meeting.platform != "" ? `Recording · ${meeting.platform} · ${meeting.durationText}` : `Recording ${meeting.durationText}`)
+          font-size=11
+          color="status.recording"
+          font-variant-numeric="tabular-nums"
+      else
+        row gap=4 align-items="center" flex-wrap="wrap"
+          text meeting.meta font-size=11 color="-exact-secondary-label"
+          if meeting.isSummarizing
+            text "· writing notes" font-size=11 color="-exact-secondary-label"
+          else if meeting.flag != ""
+            text `· ${meeting.flag}` font-size=11 color="status.warning"
+
+fn sectionSymbol(kind: string): string = (
+  kind == "summary"
+  ? "symbol:icon.text-quote"
+  : kind == "keyPoints"
+  ? "symbol:icon.list-bullet"
+  : kind == "decisions"
+  ? "symbol:icon.checkmark-seal-fill"
+  : kind == "actions"
+  ? "symbol:icon.checklist"
+  : kind == "questions"
+  ? "symbol:icon.questionmark-bubble-fill"
+  : "symbol:icon.text-alignleft"
+)
+
+fn sectionFg(kind: string): string = (
+  kind == "summary"
+  ? "notes.summary.fg"
+  : kind == "keyPoints"
+  ? "notes.keypoints.fg"
+  : kind == "decisions"
+  ? "notes.decisions.fg"
+  : kind == "actions"
+  ? "notes.actions.fg"
+  : kind == "questions"
+  ? "notes.questions.fg"
+  : "notes.other.fg"
+)
+
+fn sectionIconBg(kind: string): string = (
+  kind == "summary"
+  ? "notes.summary.icon"
+  : kind == "keyPoints"
+  ? "notes.keypoints.icon"
+  : kind == "decisions"
+  ? "notes.decisions.icon"
+  : kind == "actions"
+  ? "notes.actions.icon"
+  : kind == "questions"
+  ? "notes.questions.icon"
+  : "notes.other.icon"
+)
+
+component NotesEntryRow
+  props
+    meetingId: string
+    sectionKind: string
+    entry: NotesEntryView
+    isFirst: bool
+    assignees: string[]
+    onToggleTask: action
+    onAimOwner: action
+  derive indentPx = entry.level * 18
+  derive ownerChipText = entry.ownerLabel == "" ? (entry.owner == "" ? "Assign" : entry.owner) : entry.ownerLabel
+  view
+    if entry.entryKind == "text"
+      text entry.text font-size=(sectionKind == "summary" ? 15 : 14)
+        line-height=(sectionKind == "summary" ? 1.45 : 1.4)
+        color="-exact-label"
+    else if entry.entryKind == "topic"
+      text entry.text font-size=14
+        font-weight=700
+        padding-left=indentPx
+        padding-top=(isFirst ? 0 : 6)
+        color="-exact-label"
+    else if entry.entryKind == "bullet"
+      row gap=9 padding-left=indentPx align-items="flex-start"
+        if sectionKind == "decisions" and entry.level == 0
+          image "symbol:select-fill" width=13
+            height=13
+            margin-top=3
+            color="notes.decisions.fg"
+            aria-hidden=true
+        else if sectionKind == "questions" and entry.level == 0
+          image "symbol:icon.questionmark-circle-fill" width=13
+            height=13
+            margin-top=3
+            color="notes.questions.fg"
+            aria-hidden=true
+        else if entry.level == 0
+          text "•" font-size=14 font-weight=800 color=sectionFg(sectionKind)
+        else
+          text "◦" font-size=14 font-weight=700 color="-exact-secondary-label"
+        text entry.text font-size=14 line-height=1.35 color="-exact-label" flex=1
+    else
+      row gap=10 align-items="flex-start"
+        input type="checkbox"
+          checked=entry.done
+          change=onToggleTask(meetingId, `${entry.line}`)
+          aria-label=entry.text
+          testId=`notes-task-check-${entry.line}`
+        text entry.text font-size=14
+          line-height=1.35
+          flex=1
+          color=(entry.done ? "-exact-secondary-label" : "-exact-label")
+          text-decoration-line=(entry.done ? "line-through" : "none")
+          testId=`notes-task-text-${entry.line}`
+        button press=onAimOwner(meetingId, `${entry.line}`, entry.owner, assignees)
+          popovertarget="owner-assign-menu"
+          appearance="none"
+          title="Change who this is assigned to"
+          testId=`notes-task-owner-${entry.line}`
+          Chip(
+            label=ownerChipText,
+            fg=speakerFg(entry.ownerColorSlot),
+            bg=speakerBg(entry.ownerColorSlot),
+            bold=true
+          )
+
+component NotesSectionCard
+  props
+    meetingId: string
+    sec: NotesSectionView
+    assignees: string[]
+    onToggleTask: action
+    onAimOwner: action
+  derive isSummary = sec.kind == "summary"
+  view
+    column padding=16
+      gap=12
+      border-radius=12
+      background-color=(isSummary ? "notes.summary.bg" : "notes.card.bg")
+      border-width=1
+      border-style="solid"
+      border-color=(isSummary ? "notes.summary.border" : "-exact-separator")
+      testId=`notes-section-${sec.kind}`
+      if sec.title != ""
+        row gap=9 align-items="center"
+          row width=22
+            height=22
+            border-radius=6
+            background-color=sectionIconBg(sec.kind)
+            align-items="center"
+            justify-content="center"
+            image sectionSymbol(sec.kind) width=12
+              height=12
+              color=sectionFg(sec.kind)
+              aria-hidden=true
+          text sec.title font-size=13 font-weight=600 color="-exact-label" flex=1
+          if sec.totalTasks > 0
+            text `${sec.doneCount} of ${sec.totalTasks} done` font-size=11
+              color="-exact-secondary-label"
+              font-variant-numeric="tabular-nums"
+              testId="notes-tasks-progress"
+      column gap=8
+        for entry, pos in sec.entries key=entry.id
+          NotesEntryRow(
+            meetingId=meetingId,
+            sectionKind=sec.kind,
+            entry=entry,
+            isFirst=(pos == 0),
+            assignees=assignees,
+            onToggleTask=onToggleTask,
+            onAimOwner=onAimOwner
+          )
+
+component ParticipantMetaChip
+  props
+    meetingId: string
+    participant: ParticipantChipView
+    isBusy: bool
+    onAimParticipant: action
+  view
+    button press=onAimParticipant(meetingId, participant.name)
+      contextmenu=onAimParticipant(meetingId, participant.name)
+      popovertarget="participant-menu"
+      contextPopover="participant-menu"
+      disabled=isBusy
+      appearance="none"
+      testId=`participant-chip-${participant.name}`
+      Chip(
+        label=participant.name,
+        fg=speakerFg(participant.colorSlot),
+        bg=speakerBg(participant.colorSlot),
+        bold=false
+      )
+
+component TranscriptTurnRow
+  props
+    meetingId: string
+    line: TranscriptLineView
+    participants: ParticipantChipView[]
+    isBusy: bool
+    onAimSpeaker: action
+  view
+    column gap=3 testId=`transcript-turn-${line.index}`
+      row gap=8 align-items="baseline"
+        if line.speaker == "others"
+          button press=onAimSpeaker(meetingId, `${line.index}`, line.label, line.isUnknown, participants)
+            popovertarget="speaker-assign-menu"
+            disabled=isBusy
+            appearance="none"
+            title=(line.isUnknown ? "Name this speaker" : "Change who was speaking")
+            testId=`speaker-menu-btn-${line.index}`
+            row gap=3 align-items="center"
+              text line.label font-size=11 font-weight=700 color=speakerFg(line.colorSlot)
+              image "symbol:icon.chevron-down" width=8
+                height=8
+                color="-exact-secondary-label"
+                aria-hidden=true
+        else
+          text line.label font-size=11 font-weight=700 color=speakerFg(line.colorSlot)
+        text line.timestamp font-size=10
+          color="-exact-secondary-label"
+          font-variant-numeric="tabular-nums"
+      text line.text font-size=13 line-height=1.35 color="-exact-label"
+
+component MeetingNotesView
+  props
+    detail: MeetingDetailView
+    onBeginRenameMeeting: action
+    onToggleStar: action
+    onShareMeeting: action
+    onCopyNotes: action
+    onAimMeetingDetail: action
+    onAimParticipant: action
+    onBeginAddParticipant: action
+    onToggleTask: action
+    onAimOwner: action
+    onAimSpeaker: action
+  view
+    row flex=1
+      min-width=0
+      height="100%"
+      background-color="-exact-background"
+      testId="meeting-notes-view"
+      scroll flex=1 min-height=0
+        column padding="26px 32px" max-width="45rem" gap=18
+          column gap=8
+            row gap=6 align-items="center"
+              text detail.title font-size=24
+                font-weight=700
+                color="-exact-label"
+                testId="meeting-detail-title"
+              button press=onBeginRenameMeeting(detail.id, detail.title)
+                disabled=detail.isBusy
+                appearance="none"
+                padding=4
+                color="-exact-secondary-label"
+                aria-label="Rename meeting"
+                title="Rename meeting"
+                testId="meeting-rename-btn"
+                image "symbol:pencil" width=14 height=14
+              box flex=1 min-width=12
+              row gap=2 align-items="center"
+                button press=onToggleStar(detail.id)
+                  disabled=detail.isBusy
+                  appearance="none"
+                  width=30
+                  height=28
+                  border-radius=6
+                  display="flex"
+                  align-items="center"
+                  justify-content="center"
+                  aria-label=(detail.isStarred ? "Unstar" : "Star")
+                  title=(detail.isStarred ? "Unstar" : "Star")
+                  testId="meeting-star-btn"
+                  image (detail.isStarred ? "symbol:star-fill" : "symbol:star") width=15
+                    height=15
+                    color=(detail.isStarred ? "status.star" : "-exact-secondary-label")
+                button press=onShareMeeting(detail.title, detail.markdown)
+                  appearance="none"
+                  width=30
+                  height=28
+                  border-radius=6
+                  display="flex"
+                  align-items="center"
+                  justify-content="center"
+                  color="-exact-secondary-label"
+                  aria-label="Share"
+                  title="Share notes and transcript"
+                  testId="meeting-share-btn"
+                  image "symbol:share" width=15 height=15
+                button press=onCopyNotes(detail.markdown)
+                  appearance="none"
+                  width=30
+                  height=28
+                  border-radius=6
+                  display="flex"
+                  align-items="center"
+                  justify-content="center"
+                  color="-exact-secondary-label"
+                  aria-label="Copy Notes"
+                  title="Copy notes and transcript as Markdown"
+                  testId="meeting-copy-btn"
+                  image "symbol:copy" width=15 height=15
+                button press=onAimMeetingDetail(detail.id, detail.combineCandidates)
+                  popovertarget="meeting-context-menu"
+                  appearance="none"
+                  width=30
+                  height=28
+                  border-radius=6
+                  display="flex"
+                  align-items="center"
+                  justify-content="center"
+                  color="-exact-secondary-label"
+                  aria-label="More actions"
+                  title="More actions"
+                  testId="meeting-more-btn"
+                  image "symbol:more" width=15 height=15
+
+            row gap=8 align-items="center" flex-wrap="wrap" testId="meeting-meta"
+              if detail.whenLabel != ""
+                text detail.whenLabel font-size=11 color="-exact-secondary-label"
+              if detail.folder != ""
+                Chip(label=detail.folder, fg="speaker.unknown", bg="speaker.unknown.bg", bold=false)
+              Chip(label="Me", fg="speaker.me", bg="speaker.me.bg", bold=false)
+              for p in detail.participants key=p.name
+                ParticipantMetaChip(
+                  meetingId=detail.id,
+                  participant=p,
+                  isBusy=detail.isBusy,
+                  onAimParticipant=onAimParticipant
+                )
+              if not detail.isNote
+                button press=onBeginAddParticipant(detail.id)
+                  disabled=detail.isBusy
+                  appearance="none"
+                  padding=2
+                  color="-exact-secondary-label"
+                  aria-label="Add Participant"
+                  title="Add a participant"
+                  testId="add-participant-btn"
+                  image "symbol:follow" width=14 height=14
+
+          if detail.summaryError != "" and not detail.isSummarizing
+            row gap=6 align-items="center" testId="meeting-summary-error"
+              image "symbol:icon.exclamationmark-triangle-fill" width=14
+                height=14
+                color="status.warning"
+                aria-hidden=true
+              text detail.summaryError font-size=13 color="status.warning"
+
+          if detail.isSummarizing
+            row gap=6 align-items="center" testId="meeting-summarizing"
+              image "symbol:sparkles" width=14
+                height=14
+                color="-exact-secondary-label"
+                aria-hidden=true
+              text "Claude is writing notes…" font-size=13 color="-exact-secondary-label"
+          else if detail.sections.length > 0
+            column gap=14 testId="notes-markdown"
+              for sec in detail.sections key=sec.id
+                NotesSectionCard(
+                  meetingId=detail.id,
+                  sec=sec,
+                  assignees=detail.assignees,
+                  onToggleTask=onToggleTask,
+                  onAimOwner=onAimOwner
+                )
+
+          text "Transcribed on this Mac · Notes written by Claude"
+            font-size=10
+            color="-exact-secondary-label"
+            padding-top=8
+
+      column width="20.625rem"
+        height="100%"
+        background-color="-exact-secondary-background"
+        border-left="1px solid -exact-separator"
+        testId="transcript-panel"
+        row padding="16px 18px 10px 18px" align-items="center"
+          text "Transcript" font-size=13 font-weight=700 color="-exact-label" flex=1
+          text `${detail.transcriptLines.length} ${detail.transcriptLines.length == 1 ? "line" : "lines"}` font-size=11
+            color="-exact-secondary-label"
+            testId="transcript-count"
+        scroll flex=1 min-height=0 padding="0px 18px 18px 18px"
+          column gap=14
+            if detail.transcriptLines.length == 0
+              text "Nothing was transcribed." font-size=13
+                color="-exact-secondary-label"
+                testId="transcript-empty"
+            for line in detail.transcriptLines key=line.index
+              TranscriptTurnRow(
+                meetingId=detail.id,
+                line=line,
+                participants=detail.participants,
+                isBusy=detail.isBusy,
+                onAimSpeaker=onAimSpeaker
+              )
+
+component ParticipantAvatarChip
+  props
+    name: string
+    initials: string
+    slot: string
+    speaking: bool
+  view
+    row gap=8
+      padding="5px 12px 5px 6px"
+      border-radius=999
+      background-color=(speaking ? speakerSpeakingBg(slot) : "surface.keycap")
+      border-width=2
+      border-style="solid"
+      border-color=(speaking ? speakerRing(slot) : "transparent")
+      align-items="center"
+      transition="border-color 200ms ease-in-out"
+      row width=26
+        height=26
+        border-radius=999
+        background-color=speakerAvatar(slot)
+        align-items="center"
+        justify-content="center"
+        text initials font-size=10 font-weight=700 color=speakerFg(slot)
+      text name font-size=13 font-weight=(speaking ? 600 : 400) color="-exact-label"
+      if speaking
+        LevelMeter(b0=0.4, b1=0.7, b2=0.95, b3=0.65, b4=0.35, tint=speakerFg(slot), compact=true)
+
+component LiveTranscriptLine
+  props
+    line: TranscriptLineView
+  view
+    row gap=12 align-items="baseline"
+      text line.timestamp width="3.25rem"
+        font-size=11
+        color="-exact-secondary-label"
+        font-variant-numeric="tabular-nums"
+      text line.label width="6.875rem" font-size=13 font-weight=700 color=speakerFg(line.colorSlot)
+      text line.text flex=1 font-size=14 line-height=1.35 color="-exact-label"
+
+component LivePendingRow
+  props
+    pending: LivePendingLineView
+  view
+    row gap=12 align-items="baseline"
+      text "" width="3.25rem" font-size=11
+      text pending.name width="6.875rem"
+        font-size=13
+        font-weight=700
+        color=speakerFg(pending.colorSlot)
+      text flex=1 font-size=14 line-height=1.35 color="-exact-secondary-label"
+        text pending.text
+        text " ▍" color=speakerFg(pending.colorSlot)
+
+component LiveMeetingView
+  props
+    detail: MeetingDetailView
+    onRecordStop: action
+  derive subText = (
+    detail.liveSubtitle == ""
+    ? (detail.platform != ""
+      ? `${detail.platform} · Your mic and call audio, transcribed on this Mac`
+      : "Your mic and call audio, transcribed on this Mac")
+    : detail.liveSubtitle
+  )
+  view
+    column flex=1
+      min-width=0
+      height="100%"
+      background-color="-exact-background"
+      testId="live-meeting-view"
+      row padding="12px 28px" gap=12 align-items="center" border-bottom="1px solid -exact-separator"
+        row gap=8
+          padding="4px 10px"
+          border-radius=999
+          background-color="status.recording.soft"
+          align-items="center"
+          testId="live-recording-badge"
+          box width=8 height=8 border-radius=999 background-color="status.recording"
+          text `Recording ${detail.recordingElapsed}` font-size=11
+            font-weight=600
+            color="status.recording"
+            font-variant-numeric="tabular-nums"
+        text subText font-size=13 color="-exact-secondary-label" flex=1
+        button press=onRecordStop
+          appearance="none"
+          padding="6px 12px"
+          border-radius=7
+          background-color="status.recording"
+          color="pill.fg"
+          testId="live-stop-btn"
+          row gap=6 align-items="center"
+            image "symbol:stop-fill" width=11 height=11 color="pill.fg" aria-hidden=true
+            text "Stop & Write Notes" font-size=13 font-weight=600
+
+      column padding="18px 32px" gap=14 border-bottom="1px solid -exact-separator"
+        text detail.title font-size=24
+          font-weight=700
+          color="-exact-label"
+          testId="live-meeting-title"
+        row gap=10 align-items="center" flex-wrap="wrap" testId="live-participants"
+          ParticipantAvatarChip(name="Me", initials="Me", slot="me", speaking=false)
+          for p in detail.participants key=p.name
+            ParticipantAvatarChip(
+              name=p.name,
+              initials=p.initials,
+              slot=p.colorSlot,
+              speaking=p.speaking
+            )
+
+      scroll flex=1 min-height=0 padding="18px 32px" testId="live-transcript"
+        column gap=16
+          if detail.transcriptLines.length == 0 and detail.pendingLines.length == 0
+            text "Listening…" font-size=13 color="-exact-secondary-label" testId="live-listening"
+          for line in detail.transcriptLines key=line.index
+            LiveTranscriptLine(line=line)
+          for pl in detail.pendingLines key=pl.name
+            LivePendingRow(pending=pl)
+
+      row padding="10px 32px" border-top="1px solid -exact-separator"
+        text "Names come from the call app's active-speaker label; lines it couldn't match say \"Others\". Claude writes notes when you stop."
+          font-size=10
+          color="-exact-secondary-label"
+
+component DetailPopovers
+  props
+    aimedOwnerMeetingId: string
+    aimedOwnerLine: string
+    aimedOwnerCurrent: string
+    aimedOwnerAssignees: string[]
+    aimedParticipantMeetingId: string
+    aimedParticipantName: string
+    aimedSpeakerMeetingId: string
+    aimedSpeakerLine: string
+    aimedSpeakerCurrent: string
+    aimedSpeakerIsUnknown: bool
+    aimedSpeakerParticipants: ParticipantChipView[]
+    onAssignOwner: action
+    onBeginRenameParticipant: action
+    onRemoveParticipant: action
+    onSetSpeakerTurn: action
+    onNameUnknownSpeakers: action
+    onBeginNameSpeakerTurn: action
+    onBeginNameAllSpeakers: action
+  view
+    box
+      column id="owner-assign-menu" popover="auto" role="menu" aria-label="Assign To"
+        for name in aimedOwnerAssignees key=name
+          button role="menuitemradio"
+            aria-checked=(name == aimedOwnerCurrent or (aimedOwnerCurrent == "" and name == "Unassigned"))
+            press=onAssignOwner(aimedOwnerMeetingId, aimedOwnerLine, name)
+            popovertarget="owner-assign-menu"
+            popovertargetaction="hide"
+            testId=`owner-pick-${name}`
+            text name
+
+      column id="participant-menu" popover="auto" role="menu"
+        button press=onBeginRenameParticipant(aimedParticipantMeetingId, aimedParticipantName)
+          popovertarget="participant-menu"
+          popovertargetaction="hide"
+          testId="participant-menu-rename"
+          text "Rename…"
+        button press=onRemoveParticipant(aimedParticipantMeetingId, aimedParticipantName)
+          destructive=true
+          popovertarget="participant-menu"
+          popovertargetaction="hide"
+          testId="participant-menu-remove"
+          text "Remove"
+
+      column id="speaker-assign-menu" popover="auto" role="menu"
+        column role="group" aria-labelledby="speaker-group-turn"
+          text "This Turn" id="speaker-group-turn"
+            font-size=11
+            font-weight=600
+            color="-exact-secondary-label"
+            padding="4px 10px"
+          for p in aimedSpeakerParticipants key=p.name
+            button role="menuitemradio"
+              aria-checked=(p.name == aimedSpeakerCurrent)
+              press=onSetSpeakerTurn(aimedSpeakerMeetingId, aimedSpeakerLine, p.name)
+              popovertarget="speaker-assign-menu"
+              popovertargetaction="hide"
+              testId=`speaker-turn-${p.name}`
+              text p.name
+          button press=onBeginNameSpeakerTurn(aimedSpeakerMeetingId, aimedSpeakerLine)
+            popovertarget="speaker-assign-menu"
+            popovertargetaction="hide"
+            testId="speaker-turn-new"
+            text "New Person…"
+        if aimedSpeakerIsUnknown
+          hr
+          column role="group" aria-labelledby="speaker-group-all"
+            text "All Unknown Lines" id="speaker-group-all"
+              font-size=11
+              font-weight=600
+              color="-exact-secondary-label"
+              padding="4px 10px"
+            for p in aimedSpeakerParticipants key=p.name
+              button press=onNameUnknownSpeakers(aimedSpeakerMeetingId, p.name)
+                popovertarget="speaker-assign-menu"
+                popovertargetaction="hide"
+                testId=`speaker-all-${p.name}`
+                text p.name
+            button press=onBeginNameAllSpeakers(aimedSpeakerMeetingId)
+              popovertarget="speaker-assign-menu"
+              popovertargetaction="hide"
+              testId="speaker-all-new"
+              text "New Person…"

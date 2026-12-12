@@ -1,48 +1,50 @@
 # Earshot
 
-Menu-bar dictation for macOS. Hold a key, talk, release: your words are transcribed on-device and pasted at the cursor. Meeting notes are summarized by Claude.
+Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (Contract UI + Rust, zero Swift). Hold a key, talk, release: your words are transcribed on-device and pasted at the cursor. Meeting notes are summarized by Claude.
 
 ## Run
 
 ```sh
-brew install xcodegen
-xcodegen generate
-open Earshot.xcodeproj   # or: xcodebuild -scheme Earshot -derivedDataPath build build
+bun exact.mjs mac --variant dev --run   # build and launch NN Earshot Dev (separate TCC grants)
+bun exact.mjs dev --mac --variant dev   # live-reload Contract edits in place
+bun exact.mjs test macos                # end-to-end AppKit UI test suite
+bun exact.mjs verify                    # light/dark, two widths, accessibility & largest text size
 ```
 
 First launch: grant Microphone, Accessibility and Input Monitoring from the menu. The on-device speech model downloads automatically. Meeting notes and titles use the Claude Code CLI (`claude`) with your existing login; no API key.
 
-Debug builds are **NN Earshot Dev** (`studio.noisyneighbor.earshot.dev`): their own privacy grants and settings, so they don't disturb an installed release. They read the same notes in `~/Library/Application Support/Earshot`.
+Development builds use the `dev` variant (**NN Earshot Dev**, `studio.noisyneighbor.earshot.dev`) so macOS TCC privacy grants and settings stay separate from an installed release of **NN Earshot** (`studio.noisyneighbor.earshot`), while reading the same notes in `~/Library/Application Support/Earshot`. Automated test and agent runs isolate storage automatically so live notes are never touched.
 
 ## Use
 
 - **Hold fn** (configurable): dictate; release to insert.
 - **Double-tap fn**: hands-free; press again to finish.
+- **Hold fn + ^**: voice command (menu items in the frontmost app, opening apps/URLs, custom workflows, or natural-language routing).
 - **Esc**: cancel.
 
 If fn opens the emoji picker, set System Settings › Keyboard › "Press 🌐 key to" → "Do Nothing".
 
 ## Use your notes from any agent
 
-Earshot ships a read-only MCP server, `earshot-mcp`, inside the app. Agents (Claude Code, Codex, Cursor, VS Code, Claude Desktop, …) can then search your meeting notes, transcripts, action items and dictations. It runs locally over stdio, reads `~/Library/Application Support/Earshot`, and never writes there.
+Earshot ships a read-only MCP server, `earshot-mcp`, inside the app. Agents (Claude Code, Codex, Cursor, VS Code, Claude Desktop, …) can search your meeting notes, transcripts, action items and dictations. It runs locally over stdio, reads `~/Library/Application Support/Earshot`, and never writes there.
 
-**One click:** Settings › Connect to Agents. Each agent gets an Install button and shows whether it's connected. Move NN Earshot to Applications first, because agents launch the helper from that path.
+**One click:** Settings › Agents. Each agent gets an Install button and shows whether it's connected. Move NN Earshot to Applications first, because agents launch the helper from that path.
 
-**By hand** (the helper is at `/Applications/NN Earshot.app/Contents/MacOS/earshot-mcp`):
+**By hand** (the helper is at `/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp`):
 
 | Agent | Install |
 |---|---|
-| Claude Code | `claude mcp add --scope user earshot -- "/Applications/NN Earshot.app/Contents/MacOS/earshot-mcp"` |
-| Codex | `codex mcp add earshot -- "/Applications/NN Earshot.app/Contents/MacOS/earshot-mcp"` |
-| Cursor | Settings › Connect to Agents › Install (opens Cursor's install link), or add the JSON below to `~/.cursor/mcp.json` |
-| VS Code | Settings › Connect to Agents › Install (opens `vscode:mcp/install`), or run **MCP: Add Server…** with the command above |
-| Claude Desktop | Settings › Connect to Agents › Install: Earshot opens its bundled `NN Earshot.mcpb` (Developer ID-signed in releases) in Claude Desktop, which asks you to confirm. The extension runs the helper from `NN Earshot.app` in `~/Applications` or `/Applications`. (Custom connectors take remote URLs only.) Or add the JSON below to `claude_desktop_config.json` and restart Claude |
+| Claude Code | `claude mcp add --scope user earshot -- "/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp"` |
+| Codex | `codex mcp add earshot -- "/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp"` |
+| Cursor | Settings › Agents › Install (opens Cursor's install link), or add the JSON below to `~/.cursor/mcp.json` |
+| VS Code | Settings › Agents › Install (opens `vscode:mcp/install`), or run **MCP: Add Server…** with the command above |
+| Claude Desktop | Settings › Agents › Install: Earshot opens its bundled `NN Earshot.mcpb` (Developer ID-signed in releases) in Claude Desktop, which asks you to confirm. The extension runs the helper from `NN Earshot.app` in `~/Applications` or `/Applications`. Or add the JSON below to `claude_desktop_config.json` and restart Claude |
 
 ```json
 {
   "mcpServers": {
     "earshot": {
-      "command": "/Applications/NN Earshot.app/Contents/MacOS/earshot-mcp"
+      "command": "/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp"
     }
   }
 }
@@ -71,22 +73,22 @@ A meeting with status `recording` is still being recorded, or Earshot quit durin
 
 | Stage | File |
 |---|---|
-| Global hotkey (CGEventTap on its own run-loop thread) | `Earshot/Input/HotkeyMonitor.swift` |
-| Mic → speech-model audio format | `Earshot/Audio/AudioCapture.swift` |
-| On-device transcription (Apple SpeechAnalyzer) | `Earshot/Transcription/` |
-| Focused app + text before the cursor (Accessibility) | `Earshot/Context/` |
-| Paste with clipboard restore | `Earshot/Insertion/` |
-| Meeting notes + titles (Claude via `claude -p`) | `Earshot/Meetings/` |
-| State machine | `Earshot/Core/DictationController.swift` |
+| Views, navigation, menu-bar popover, floating pills & settings | `app.contract`, `tray.contract`, `sidebar.contract`, `home.contract`, `meetings.contract`, `meeting_views.contract`, `screens.contract`, `settings.contract`, `pills.contract`, `app.forma` |
+| On-device transcription (Apple SpeechAnalyzer via Exact) | `@exact/speech-recognition`, `@exact/media-capture` |
+| Global hotkey (`CGEventTap` on its own run-loop thread) | `data/src/macos_ffi.rs` |
+| Focused app, menu bar & call captions (Accessibility) + paste with clipboard restore | `data/src/macos_ffi.rs`, `data/src/model_dictation.rs`, `data/src/model_audio.rs` |
+| System call-audio process tap (`CATapDescription`) & borderless HUD chrome | `data/src/macos_audio_ui.rs` |
+| Voice command matching, workflow runner & learning | `data/src/voice_actions.rs`, `data/src/voice_router.rs` |
+| Meeting notes, titles, action-item tracking & store | `data/src/model.rs`, `data/src/store.rs`, `data/src/store_ops.rs` |
+| Hybrid BM25 + `NLEmbedding` index & stdio MCP server (`earshot-mcp`) | `data/src/notes_index.rs`, `data/src/bin/earshot_mcp.rs` |
+| Exact gap analysis & upstreaming roadmap | `UPSTREAMING.md` |
 
 ## Releases
 
-Earshot updates itself with Sparkle 2. Every push to `main` runs `.github/workflows/release.yml`: tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `!` major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
+Every push to `main` runs `.github/workflows/release.yml`: Rust + AppKit Contract tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `!` major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
 
-- `scripts/release-prepare.sh` archives a Developer ID build, notarizes and staples it when the notary secrets exist, and zips it.
-- `scripts/publish-appcast.sh` signs the zip with the Sparkle EdDSA key, checks it against the app's `SUPublicEDKey`, uploads it and then `appcast.xml` to the Cloudflare R2 bucket `earshot-releases` (custom domain `https://earshot-updates.noisyneighbor.studio/appcast.xml`), and links the download from the GitHub release.
-
-Only Release builds check for updates (`EARSHOT_FEED_URL` in `project.yml`). The Sparkle key is login-keychain account `earshot` (`generate_keys --account earshot`).
+- `scripts/release-prepare.sh` builds the release `earshot-mcp` helper, signs `NN Earshot.mcpb`, builds `NN Earshot.app` via `bun exact.mjs mac`, Developer ID-signs, notarizes and staples it when the notary secrets exist, and zips it.
+- `scripts/publish-appcast.sh` signs the zip with the Sparkle EdDSA key, verifies it against `SUPublicEDKey`, uploads it and `appcast.xml` to the Cloudflare R2 bucket `earshot-releases` (`https://earshot-updates.noisyneighbor.studio/appcast.xml`), and links the download from the GitHub release.
 
 | Secret | What |
 | ------ | ---- |

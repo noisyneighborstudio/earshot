@@ -25,23 +25,21 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - uses: oven-sh/setup-bun@v2
       - name: Test
         run: |
           set -euo pipefail
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --quiet
-          # GitHub release downloads (Sparkle's binary) intermittently answer 504; retry only that.
-          for attempt in 1 2 3 4 5 6; do
-            xcodebuild -resolvePackageDependencies -project Earshot.xcodeproj -scheme Earshot \
-              -clonedSourcePackagesDirPath build/SourcePackages && break
-            [ "$attempt" -lt 6 ] || exit 1
-            sleep $((attempt * 30))
-          done
-          # Ad-hoc signing: CI has no development certificate. Hardened runtime off so the
-          # ad-hoc test host can load the ad-hoc Sparkle framework.
-          xcodebuild test -quiet -project Earshot.xcodeproj -scheme Earshot -destination 'platform=macOS' \
-            -clonedSourcePackagesDirPath build/SourcePackages \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO
+          export PATH="$HOME/.cargo/bin:$PATH"
+          bun exact.mjs --help >/dev/null
+          bun install --frozen-lockfile
+          bun exact.mjs contract build app.contract --json
+          mkdir -p bundle-macos bundle-resources
+          bun exact.mjs mac
+          cargo test --manifest-path .exact/shells/Cargo.toml -p earshot-data
+          cargo build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp
+          install -m 755 target/debug/earshot-mcp bundle-macos/earshot-mcp
+          scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" "0.0.0-ci"
+          bun exact.mjs test macos
       - name: Import Developer ID certificate
         if: github.event_name == 'push'
         env:
@@ -84,11 +82,11 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8 }}
         run: |
           set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
           for name in EARSHOT_SIGN_IDENTITY SPARKLE_PRIVATE_KEY CLOUDFLARE_API_TOKEN; do
             [ -n "${!name}" ] || { echo "::error::secret for $name is not set"; exit 1; }
           done
-          npm ci --no-audit --no-fund
-          npx semantic-release
+          bunx semantic-release
       - name: Remove temporary credentials
         if: always() && github.event_name == 'push'
         run: |

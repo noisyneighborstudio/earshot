@@ -1,0 +1,5 @@
+{
+  "purpose.microphone": "Earshot listens while you hold the hotkey so it can turn your voice into text.",
+  "purpose.speechRecognition": "Earshot transcribes your voice and call audio on this Mac.",
+  "purpose.notifications": "Earshot notifies you when Claude finishes writing your meeting notes."
+}

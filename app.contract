@@ -1,0 +1,1189 @@
+use getUserMedia, microphoneStatus, stopTrack, MediaStream, MediaStreamTrack, MicrophoneStatus from "@exact/media-capture"
+use startSpeechRecognition, stopSpeechRecognition, speechRecognitionState, SpeechRecognitionInfo, SpeechRecognitionState from "@exact/speech-recognition"
+use ActionReply, AppSnapshot, CombineCandidateView, MeetingDetailView, MeetingRowView, PageInfo, ParticipantChipView, PhraseItemView, StepItemView, TimeInfo, VoiceCommandView from "./shapes.contract"
+use HomeView from "./home.contract"
+use DetailPopovers, LiveMeetingView, MeetingNotesView from "./meeting_views.contract"
+use MeetingsListScreen from "./meetings.contract"
+use OverlayWindow, PillWindow from "./pills.contract"
+use ActionItemsScreen, DictationsScreen, DictionaryScreen, ScreensDialogs from "./screens.contract"
+use EditorPhraseLine, EditorStepLine, SettingsModals, SettingsWindow, buildVoiceActionJson from "./settings.contract"
+use AppSidebar, SidebarMenusAndModals from "./sidebar.contract"
+use TrayBar from "./tray.contract"
+
+routes nav
+  home "/"
+  meetings "/meetings"
+  meeting "/meetings/:id"
+  actions "/actions"
+  dictations "/dictations"
+  dictionary "/dictionary"
+  settings "/settings"
+  overlay "/overlay"
+  pill "/pill"
+  notfound
+
+fn zeroMeeting(): MeetingRowView = MeetingRowView(
+  id="",
+  title="",
+  platform="",
+  folder="",
+  isStarred=false,
+  isRecording=false,
+  isSummarizing=false,
+  needsNotes=false,
+  flag="",
+  meta="",
+  durationText="",
+  startedMs=0,
+  searchBlob="",
+  summaryLine="",
+  hasLines=false,
+  isEnded=true
+)
+
+fn zeroCommand(): VoiceCommandView = VoiceCommandView(
+  file="",
+  fileName="",
+  name="",
+  appBundleId="",
+  appName="",
+  urlGlob="",
+  phrasesYours=[],
+  phrasesLearned=[],
+  phrasesSummary="",
+  stepsSummary="",
+  collisions=[],
+  caption="",
+  isProposal=false,
+  builtInPhrase="",
+  phrases=[],
+  steps=[],
+  searchBlob=""
+)
+
+fn sectionForRoute(name: string): string = (
+  name == "meetings" or name == "meeting"
+  ? "meetings"
+  : name == "actions"
+  ? "actions"
+  : name == "dictations"
+  ? "dictations"
+  : name == "dictionary"
+  ? "dictionary"
+  : "home"
+)
+
+component App
+  state clockTick = 0
+  state activeFilter = "all"
+  state searchQuery = ""
+  state selectedMeetingIds: string[] = []
+  state copiedLastDictation = false
+  state copiedTrayId = ""
+
+  // Action Items, Dictations & Dictionary view states
+  state actionsFilter = "mine"
+  state actionsGrouping = "meeting"
+  state dictationsQuery = ""
+  state rawDictationIds: string[] = []
+  state newDictionaryTerm = ""
+
+  // Settings window states
+  state settingsTab = "general"
+  state dictDraft = ""
+  state dictDraftDirty = false
+  state commandsSearch = ""
+  state aimedCommand: VoiceCommandView = zeroCommand()
+
+  // ActionEditor modal states
+  state editorFile = ""
+  state editorName = ""
+  state editorBuiltIn = ""
+  state editorPhrases: EditorPhraseLine[] = []
+  state editorApp = ""
+  state editorPagesOnly = false
+  state editorUrl = ""
+  state editorSteps: EditorStepLine[] = []
+  state editorNextId = 100
+  state editorError = ""
+
+  // Context menu & prompt modal states
+  state aimedFolder = ""
+  state aimedMeetingId = ""
+  state detailCombineCandidates: CombineCandidateView[] = []
+  state aimedOwnerMeetingId = ""
+  state aimedOwnerLine = ""
+  state aimedOwnerCurrent = ""
+  state aimedOwnerAssignees: string[] = []
+  state aimedParticipantMeetingId = ""
+  state aimedParticipantName = ""
+  state aimedSpeakerMeetingId = ""
+  state aimedSpeakerLine = ""
+  state aimedSpeakerCurrent = ""
+  state aimedSpeakerIsUnknown = false
+  state aimedSpeakerParticipants: ParticipantChipView[] = []
+
+  state promptKind = ""
+  state promptTargetA = ""
+  state promptTargetB = ""
+  state promptText = ""
+
+  // On-device SpeechAnalyzer / MediaCapture handles
+  state trackId = ""
+  state recognitionId = ""
+  state pushedFinalCount = 0
+
+  resource time = exactTime() as shape TimeInfo
+  resource page = exactPage() as shape PageInfo else empty()
+  resource micStatus = microphoneStatus() as shape MicrophoneStatus else empty()
+  resource snap = loadSnapshot() with time.epochAtZero + clockTick as shape AppSnapshot else empty()
+  derive topEntry = top(nav)
+  derive routeMeetingId = topEntry.name == "meeting" ? topEntry.params.id : ""
+  derive detailTargetId = routeMeetingId != "" ? routeMeetingId : aimedMeetingId
+  resource detail = loadMeetingDetail(detailTargetId) with time.epochAtZero + clockTick when detailTargetId != "" as shape MeetingDetailView else empty()
+  resource heard = speechRecognitionState(recognition=recognitionId) when recognitionId != "" as shape SpeechRecognitionState else empty()
+
+  mutation act as shape ActionReply queue refreshes snap, detail then afterAct
+  mutation clearEditAct as shape ActionReply queue
+  mutation micOpened as shape MediaStream then onMicOpened
+  mutation micStopped as shape MediaStreamTrack
+  mutation speechStarted as shape SpeechRecognitionInfo then onSpeechStarted
+  mutation speechStopped as shape SpeechRecognitionInfo
+
+  derive activeSection = sectionForRoute(topEntry.name)
+  derive urlScenario = searchParam(topEntry, "scenario")
+  derive urlFilter = searchParam(topEntry, "filter")
+  derive urlQuery = searchParam(topEntry, "q")
+  derive effectiveFilter = urlFilter != "" ? urlFilter : activeFilter
+  derive effectiveQuery = searchQuery != "" ? searchQuery : urlQuery
+  derive recentFilter = effectiveFilter.startsWith("folder:") ? "all" : effectiveFilter
+  derive effectiveDictDraft = dictDraftDirty ? dictDraft : snap.dictionaryText
+  derive aimedMeeting = match snap.meetings.filter(m => m.id == aimedMeetingId).at(0) {
+    case some(m) => m,
+    case none => zeroMeeting()
+  }
+  derive combineCandidatesForAimed = (
+    detail.id == aimedMeetingId and detail.combineCandidates.length > 0
+    ? detail.combineCandidates
+    : snap.meetings
+    .filter(m => m.id != aimedMeetingId and m.id != snap.currentRecordingId and m.hasLines and m.isEnded)
+    .slice(0, 8)
+    .map(m => CombineCandidateView(id=m.id, label=`${m.title} · ${m.meta}`))
+  )
+
+  derive promptTitle = (
+    promptKind == "renameMeeting"
+    ? "Rename Meeting"
+    : promptKind == "renameFolder"
+    ? "Rename Folder"
+    : promptKind == "addParticipant"
+    ? "Add Participant"
+    : promptKind == "renameParticipant"
+    ? "Rename Participant"
+    : promptKind == "nameSpeakerTurn" or promptKind == "nameSpeakerAll"
+    ? "Who Was Speaking?"
+    : "New Folder"
+  )
+
+  derive promptPlaceholder = (
+    promptKind == "renameMeeting"
+    ? "Meeting title"
+    : promptKind == "addParticipant" or promptKind == "renameParticipant" or promptKind == "nameSpeakerTurn" or promptKind == "nameSpeakerAll"
+    ? "Name"
+    : "Folder name"
+  )
+
+  derive promptActionLabel = (
+    promptKind == "newFolder"
+    ? "Create"
+    : promptKind == "addParticipant"
+    ? "Add"
+    : promptKind == "nameSpeakerTurn" or promptKind == "nameSpeakerAll"
+    ? "Save"
+    : "Rename"
+  )
+
+  derive hasDeletedBanner = match snap.deletedBanner { case some(_) => true, case none => false }
+  derive deletedBannerId = match snap.deletedBanner { case some(b) => b.id, case none => "" }
+  derive interimHeard = match heard.interim {
+    case some(i) => i.alternatives.slice(0, 1).map(a => a.transcript).join(""),
+    case none => ""
+  }
+
+  task liveTimer when snap.recorderState == "recording" and (page.name == "main" or page.name == "pill" or page.name == "")
+    every(1000, tickClock)
+
+  task splashDoneTimer when topEntry.name == "overlay" and snap.overlay.isGreeting and (snap.overlay.phase == "idle" or snap.overlay.phase == "") and snap.overlay.noticeKind == ""
+    after(2400, finishSplash)
+
+  task undoExpireTimer when hasDeletedBanner and (page.name == "main" or page.name == "") key=deletedBannerId
+    after(6000, expireDeletedBanner)
+
+  task applyUrlScenario when urlScenario != "" key=urlScenario
+    change(runUrlScenario)
+
+  task syncEditRequest when snap.editRequestFile != "" key=snap.editRequestFile
+    change(openRequestedCommand)
+
+  task syncTrayDismiss when snap.trayDismissNonce > 0 key=snap.trayDismissNonce
+    change(hideTrayPopover)
+
+  task clearTrayCopiedTimer when copiedTrayId != "" key=copiedTrayId
+    after(1800, clearTrayCopied)
+
+  task forwardInterimSpeech when recognitionId != "" and interimHeard != "" key=interimHeard
+    change(sendInterimChunk)
+
+  task forwardFinalSpeech when recognitionId != "" and heard.finalCount > 0 key=heard.finalCount
+    change(sendFinalChunk)
+
+  action tickClock
+    clockTick = round(performanceNow())
+
+  action navigate(url: string)
+    nav = go(nav, url)
+
+  action afterAct
+    match act
+      case some(r)
+        if not r.ok and r.error != "" and editorName != ""
+          editorError = r.error
+      case none
+        editorError = editorError
+
+  // Navigation actions
+  action selectSection(sec: string)
+    selectedMeetingIds = []
+    if sec == "home"
+      nav = replace(nav, "/")
+    else if sec == "meetings"
+      if activeFilter.startsWith("folder:")
+        activeFilter = "all"
+      nav = replace(nav, "/meetings")
+    else if sec == "actions"
+      nav = replace(nav, "/actions")
+    else if sec == "dictations"
+      nav = replace(nav, "/dictations")
+    else if sec == "dictionary"
+      nav = replace(nav, "/dictionary")
+
+  action openMeeting(id: string)
+    if id != ""
+      selectedMeetingIds = []
+      nav = replace(nav, path("meeting", id))
+
+  action openMeetingAndFocus(id: string)
+    focus()
+    if id != ""
+      selectedMeetingIds = []
+      nav = replace(nav, path("meeting", id))
+
+  action openHomeFromTray
+    hidePopover("tray-popover")
+    focus()
+    selectedMeetingIds = []
+    nav = replace(nav, "/")
+
+  action openMeetingsFromTray
+    hidePopover("tray-popover")
+    focus()
+    selectedMeetingIds = []
+    nav = replace(nav, "/meetings")
+
+  action openDictationsFromTray
+    hidePopover("tray-popover")
+    focus()
+    selectedMeetingIds = []
+    nav = replace(nav, "/dictations")
+
+  action hideTrayPopover
+    hidePopover("tray-popover")
+
+  action onTrayToggle(e: ToggleEvent)
+    if e.newState != "open"
+      copiedTrayId = ""
+    send act = dispatchAction("tray_open_state", e.newState == "open" ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
+
+  action toggleTray
+    togglePopover("tray-popover", source="status-item")
+
+  action quitApp
+    hidePopover("tray-popover")
+    send act = dispatchAction("quit_app", "", "", "", time.epochAtZero + round(performanceNow()))
+    close()
+
+  action onSearchInput(q: string)
+    searchQuery = q
+    if q.trim() != ""
+      selectedMeetingIds = []
+      if topEntry.name != "meetings"
+        nav = replace(nav, path("meetings") + `?q=${encodeURIComponent(q.trim())}`)
+
+  action setRecentFilter(f: string)
+    activeFilter = f
+    selectedMeetingIds = []
+    nav = replace(nav, f == "all" ? path("meetings") : path("meetings") + `?filter=${encodeURIComponent(f)}`)
+
+  action selectFolder(name: string)
+    let f = `folder:${name}`
+    activeFilter = f
+    selectedMeetingIds = []
+    nav = replace(nav, path("meetings") + `?filter=${encodeURIComponent(f)}`)
+
+  action showAllMeetings
+    activeFilter = "all"
+    searchQuery = ""
+    selectedMeetingIds = []
+    nav = replace(nav, "/meetings")
+
+  // Recording & SpeechAnalyzer actions
+  action startRecording
+    let now = time.epochAtZero + round(performanceNow())
+    send act = dispatchAction("record_start", "", "", "", now)
+    if micStatus.state == "granted" and trackId == ""
+      send micOpened = getUserMedia(audio=true)
+
+  action onMicOpened
+    match micOpened
+      case some(stream)
+        let tid = match stream.tracks.at(0) { case some(t) => t.id, case none => "" }
+        trackId = tid
+        if tid != ""
+          pushedFinalCount = 0
+          send speechStarted = startSpeechRecognition(
+            track=tid,
+            lang=(snap.localeIdentifier == "" ? "en-US" : snap.localeIdentifier.replaceAll("_", "-")),
+            continuous=true,
+            interimResults=true,
+            processLocally=true
+          )
+      case none
+        trackId = ""
+
+  action onSpeechStarted
+    match speechStarted
+      case some(info)
+        recognitionId = info.id
+      case none
+        recognitionId = ""
+
+  action sendInterimChunk
+    if interimHeard != ""
+      send act = dispatchAction("transcript_chunk", "me", interimHeard, "interim", time.epochAtZero + round(performanceNow()))
+
+  action sendFinalChunk
+    if heard.finalCount > pushedFinalCount
+      let latest = heard.results.at(heard.finalCount - 1)
+      pushedFinalCount = heard.finalCount
+      match latest
+        case some(res)
+          let txt = res.alternatives.slice(0, 1).map(a => a.transcript).join("")
+          let s = match res.start { case some(v) => round(v * 1000), case none => 0 }
+          let e = match res.end { case some(v) => round(v * 1000), case none => s + 1000 }
+          if txt != ""
+            send act = dispatchAction("transcript_chunk", "me", txt, `final:${s}:${e}`, time.epochAtZero + round(performanceNow()))
+        case none
+          pushedFinalCount = heard.finalCount
+
+  action stopRecording
+    if recognitionId != ""
+      send speechStopped = stopSpeechRecognition(recognition=recognitionId)
+      recognitionId = ""
+    if trackId != ""
+      send micStopped = stopTrack(track=trackId)
+      trackId = ""
+    send act = dispatchAction("record_stop", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action resummarize(id: string)
+    send act = dispatchAction("resummarize", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action dismissCallPrompt
+    send act = dispatchAction("dismiss_call_prompt", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  // Overlay actions
+  action finishSplash
+    send act = dispatchAction("splash_done", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action onOverlayHover(inside: bool)
+    send act = dispatchAction("overlay_hover", inside ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
+
+  action overlayRemember
+    send act = dispatchAction("overlay_remember", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action overlayEdit
+    send act = dispatchAction("overlay_edit", "", "", "", time.epochAtZero + round(performanceNow()))
+    settingsTab = "commands"
+    nav = replace(nav, "/settings")
+
+  action overlayUndo
+    send act = dispatchAction("overlay_undo_learned", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action overlayChoose(idxStr: string)
+    send act = dispatchAction("overlay_choose", idxStr, "", "", time.epochAtZero + round(performanceNow()))
+
+  action overlayDismissQuestion
+    send act = dispatchAction("overlay_dismiss_question", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  // Meetings, Folders, Tasks, Participants, Speakers
+  action aimFolder(name: string)
+    aimedFolder = name
+
+  action aimMeeting(id: string)
+    aimedMeetingId = id
+
+  action aimMeetingDetail(id: string, cands: CombineCandidateView[])
+    aimedMeetingId = id
+    detailCombineCandidates = cands
+
+  action toggleSelectMeeting(id: string)
+    let next = (
+      selectedMeetingIds.includes(id)
+      ? selectedMeetingIds.filter(x => x != id)
+      : selectedMeetingIds.concat([id])
+    )
+    selectedMeetingIds = next
+    if next.length > 1 and topEntry.name != "meetings"
+      nav = replace(nav, "/meetings")
+
+  action clearMeetingSelection
+    selectedMeetingIds = []
+
+  action combineSelectedMeetings
+    if selectedMeetingIds.length > 1
+      let joined = selectedMeetingIds.join(",")
+      let earliest = match sortBy(
+        snap.meetings.filter(m => selectedMeetingIds.includes(m.id)),
+        m => m.startedMs
+      ).at(0) {
+        case some(m) => m.id,
+        case none => ""
+      }
+      selectedMeetingIds = []
+      send act = dispatchAction("combine_meetings", joined, "", "", time.epochAtZero + round(performanceNow()))
+      if earliest != ""
+        nav = replace(nav, path("meeting", earliest))
+
+  action combineMeetingPair(idA: string, idB: string)
+    if idA != "" and idB != ""
+      selectedMeetingIds = []
+      send act = dispatchAction("combine_meetings", `${idA},${idB}`, "", "", time.epochAtZero + round(performanceNow()))
+
+  action toggleStar(id: string)
+    send act = dispatchAction("toggle_star", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action deleteMeeting(id: string)
+    if routeMeetingId == id
+      nav = replace(nav, "/meetings")
+    send act = dispatchAction("delete_meeting", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action undoDelete
+    let restoredId = deletedBannerId
+    send act = dispatchAction("undo_delete", "", "", "", time.epochAtZero + round(performanceNow()))
+    if restoredId != ""
+      nav = replace(nav, path("meeting", restoredId))
+
+  action expireDeletedBanner
+    send act = dispatchAction("clear_deleted_banner", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action deleteFolder(name: string)
+    if activeFilter == `folder:${name}`
+      activeFilter = "all"
+    send act = dispatchAction("delete_folder", name, "", "", time.epochAtZero + round(performanceNow()))
+
+  action moveToFolder(id: string, folder: string)
+    send act = dispatchAction("move_to_folder", id, folder, "", time.epochAtZero + round(performanceNow()))
+
+  action exportMarkdown(id: string)
+    send act = dispatchAction("export_markdown", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action showInFinder(id: string)
+    send act = dispatchAction("show_in_finder", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action shareMeeting(title: string, md: string)
+    share(title=title, text=(md == "" ? title : md))
+
+  action copyNotesText(md: string)
+    if md != ""
+      copyText(md)
+
+  action copyAimedMeetingNotes(id: string)
+    if detail.id == id and detail.markdown != ""
+      copyText(detail.markdown)
+    else
+      let fallback = match snap.meetings.filter(m => m.id == id).at(0) {
+        case some(m) => (m.summaryLine != "" ? `# ${m.title}\n\n${m.summaryLine}` : m.title),
+        case none => ""
+      }
+      if fallback != ""
+        copyText(fallback)
+
+  action toggleTask(meetingId: string, lineStr: string, _checked: bool)
+    send act = dispatchAction("toggle_task", meetingId, lineStr, "", time.epochAtZero + round(performanceNow()))
+
+  action aimOwner(meetingId: string, lineStr: string, currentOwner: string, assignees: string[])
+    aimedOwnerMeetingId = meetingId
+    aimedOwnerLine = lineStr
+    aimedOwnerCurrent = currentOwner
+    aimedOwnerAssignees = assignees.length > 0 ? assignees : ["Me", "Unassigned"]
+
+  action assignOwner(meetingId: string, lineStr: string, owner: string)
+    send act = dispatchAction("assign_task", meetingId, lineStr, owner, time.epochAtZero + round(performanceNow()))
+
+  action aimParticipant(meetingId: string, name: string)
+    aimedParticipantMeetingId = meetingId
+    aimedParticipantName = name
+
+  action removeParticipant(meetingId: string, name: string)
+    send act = dispatchAction("remove_participant", meetingId, name, "", time.epochAtZero + round(performanceNow()))
+
+  action aimSpeaker(meetingId: string, lineStr: string, currentLabel: string, isUnknown: bool, participants: ParticipantChipView[])
+    aimedSpeakerMeetingId = meetingId
+    aimedSpeakerLine = lineStr
+    aimedSpeakerCurrent = currentLabel
+    aimedSpeakerIsUnknown = isUnknown
+    aimedSpeakerParticipants = participants
+
+  action setSpeakerTurn(meetingId: string, lineStr: string, name: string)
+    send act = dispatchAction("set_speaker_turn", meetingId, lineStr, name, time.epochAtZero + round(performanceNow()))
+
+  action nameUnknownSpeakers(meetingId: string, name: string)
+    send act = dispatchAction("name_unknown_speakers", meetingId, name, "", time.epochAtZero + round(performanceNow()))
+
+  // Prompt modal openers & commit
+  action beginNewFolder
+    promptKind = "newFolder"
+    promptTargetA = ""
+    promptTargetB = ""
+    promptText = ""
+    showModal("prompt-dialog")
+
+  action beginNewFolderForMeeting(meetingId: string)
+    promptKind = "newFolder"
+    promptTargetA = meetingId
+    promptTargetB = ""
+    promptText = ""
+    showModal("prompt-dialog")
+
+  action beginRenameFolder(oldName: string)
+    promptKind = "renameFolder"
+    promptTargetA = oldName
+    promptTargetB = ""
+    promptText = oldName
+    showModal("prompt-dialog")
+
+  action beginRenameMeeting(id: string, currentTitle: string)
+    promptKind = "renameMeeting"
+    promptTargetA = id
+    promptTargetB = ""
+    promptText = currentTitle
+    showModal("prompt-dialog")
+
+  action beginAddParticipant(meetingId: string)
+    promptKind = "addParticipant"
+    promptTargetA = meetingId
+    promptTargetB = ""
+    promptText = ""
+    showModal("prompt-dialog")
+
+  action beginRenameParticipant(meetingId: string, oldName: string)
+    promptKind = "renameParticipant"
+    promptTargetA = meetingId
+    promptTargetB = oldName
+    promptText = oldName
+    showModal("prompt-dialog")
+
+  action beginNameSpeakerTurn(meetingId: string, lineStr: string)
+    promptKind = "nameSpeakerTurn"
+    promptTargetA = meetingId
+    promptTargetB = lineStr
+    promptText = ""
+    showModal("prompt-dialog")
+
+  action beginNameAllSpeakers(meetingId: string)
+    promptKind = "nameSpeakerAll"
+    promptTargetA = meetingId
+    promptTargetB = ""
+    promptText = ""
+    showModal("prompt-dialog")
+
+  action onPromptInput(v: string)
+    promptText = v
+
+  action commitPrompt
+    let val = promptText.trim()
+    let now = time.epochAtZero + round(performanceNow())
+    if val != ""
+      close("prompt-dialog")
+      if promptKind == "newFolder"
+        send act = dispatchAction("create_folder", val, promptTargetA, "", now)
+      else if promptKind == "renameFolder"
+        if activeFilter == `folder:${promptTargetA}`
+          activeFilter = `folder:${val}`
+        send act = dispatchAction("rename_folder", promptTargetA, val, "", now)
+      else if promptKind == "renameMeeting"
+        send act = dispatchAction("rename_meeting", promptTargetA, val, "", now)
+      else if promptKind == "addParticipant"
+        send act = dispatchAction("add_participant", promptTargetA, val, "", now)
+      else if promptKind == "renameParticipant"
+        send act = dispatchAction("rename_participant", promptTargetA, promptTargetB, val, now)
+      else if promptKind == "nameSpeakerTurn"
+        send act = dispatchAction("set_speaker_turn", promptTargetA, promptTargetB, val, now)
+      else if promptKind == "nameSpeakerAll"
+        send act = dispatchAction("name_unknown_speakers", promptTargetA, val, "", now)
+
+  // Clipboard, Dictations & Dictionary actions
+  action copyToClipboard(txt: string)
+    if txt != ""
+      copyText(txt)
+
+  action copyLastDictation(txt: string)
+    if txt != ""
+      copyText(txt)
+      copiedLastDictation = true
+
+  action copyFromTray(id: string, txt: string)
+    if txt != ""
+      copyText(txt)
+      copiedTrayId = id
+
+  action clearTrayCopied
+    copiedTrayId = ""
+
+  action setActionsFilter(f: string)
+    actionsFilter = f
+
+  action setActionsGrouping(g: string)
+    actionsGrouping = g
+
+  action setDictationsQuery(q: string)
+    dictationsQuery = q
+
+  action toggleRawDictation(id: string)
+    rawDictationIds = (
+      rawDictationIds.includes(id)
+      ? rawDictationIds.filter(x => x != id)
+      : rawDictationIds.concat([id])
+    )
+
+  action deleteDictation(id: string)
+    send act = dispatchAction("delete_dictation", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action clearDictations
+    send act = dispatchAction("clear_dictations", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action onNewTermInput(v: string)
+    newDictionaryTerm = v
+
+  action addDictionaryTerm
+    let term = newDictionaryTerm.trim()
+    if term != ""
+      newDictionaryTerm = ""
+      dictDraftDirty = false
+      send act = dispatchAction("add_dictionary_term", term, "", "", time.epochAtZero + round(performanceNow()))
+
+  action removeDictionaryTerm(term: string)
+    dictDraftDirty = false
+    send act = dispatchAction("remove_dictionary_term", term, "", "", time.epochAtZero + round(performanceNow()))
+
+  action acceptSuggestion(id: string)
+    dictDraftDirty = false
+    send act = dispatchAction("accept_suggestion", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  action dismissSuggestion(id: string)
+    send act = dispatchAction("dismiss_suggestion", id, "", "", time.epochAtZero + round(performanceNow()))
+
+  // Settings & Permissions actions
+  action requestPerm(kind: string)
+    send act = dispatchAction("request_permission", kind, "", "", time.epochAtZero + round(performanceNow()))
+
+  action toggleComputerAudio(on: bool)
+    send act = dispatchAction("set_setting", "noteIncludesComputerAudio", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
+  action setHotkey(v: string)
+    send act = dispatchAction("set_setting", "hotkey", v, "", time.epochAtZero + round(performanceNow()))
+
+  action setLocaleSetting(v: string)
+    send act = dispatchAction("set_setting", "locale", v, "", time.epochAtZero + round(performanceNow()))
+
+  action setPlaySounds(on: bool)
+    send act = dispatchAction("set_setting", "playSounds", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
+  action setMeetingMode(v: string)
+    send act = dispatchAction("set_setting", "meetingMode", v, "", time.epochAtZero + round(performanceNow()))
+
+  action setAutoCaptions(on: bool)
+    send act = dispatchAction("set_setting", "autoCaptions", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
+  action setPillDock(edge: string)
+    send act = dispatchAction("set_setting", "pillDock", edge, "", time.epochAtZero + round(performanceNow()))
+
+  action checkUpdates
+    send act = dispatchAction("check_updates", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action selectSettingsTab(t: string)
+    settingsTab = t
+    if t == "dictionary"
+      dictDraft = snap.dictionaryText
+      dictDraftDirty = false
+    else if t == "commands"
+      send act = dispatchAction("mark_learned_seen", "", "", "", time.epochAtZero + round(performanceNow()))
+    else if t == "agents"
+      send act = dispatchAction("refresh_agents", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action onDictTextInput(v: string)
+    dictDraft = v
+    dictDraftDirty = true
+    send act = dispatchAction("set_dictionary_text", v, "", "", time.epochAtZero + round(performanceNow()))
+
+  action onDictTextCommit(v: string)
+    dictDraft = v
+    dictDraftDirty = false
+    send act = dispatchAction("set_dictionary_text", v, "", "", time.epochAtZero + round(performanceNow()))
+
+  // Voice Commands & ActionEditor actions
+  action onCmdSearchInput(v: string)
+    commandsSearch = v
+
+  action aimCommand(cmd: VoiceCommandView)
+    aimedCommand = cmd
+
+  action loadEditorFromCommand(cmd: VoiceCommandView)
+    editorFile = cmd.file
+    editorName = cmd.name
+    editorBuiltIn = cmd.builtInPhrase
+    let rawPhrases = (
+      cmd.phrases.length > 0
+      ? cmd.phrases
+      : cmd.phrasesYours.map(p => PhraseItemView(text=p, learned=false))
+      .concat(cmd.phrasesLearned.map(p => PhraseItemView(text=p, learned=true)))
+    )
+    editorPhrases = rawPhrases.map((p, i) => EditorPhraseLine(id=i + 1, text=p.text, learned=p.learned))
+    editorApp = cmd.appBundleId
+    editorPagesOnly = cmd.urlGlob != ""
+    editorUrl = cmd.urlGlob
+    let rawSteps = cmd.steps.length > 0 ? cmd.steps : [StepItemView(kind="keystroke", value="", displayValue="")]
+    editorSteps = rawSteps.map((s, i) => EditorStepLine(id=i + 50, kind=s.kind, value=s.value))
+    editorNextId = 100 + rawPhrases.length + rawSteps.length
+    editorError = ""
+    showModal("action-editor-dialog")
+
+  action openNewCommandEditor
+    editorFile = ""
+    editorName = ""
+    editorBuiltIn = ""
+    editorPhrases = [EditorPhraseLine(id=1, text="", learned=false)]
+    editorApp = ""
+    editorPagesOnly = false
+    editorUrl = ""
+    editorSteps = [EditorStepLine(id=2, kind="keystroke", value="")]
+    editorNextId = 10
+    editorError = ""
+    showModal("action-editor-dialog")
+
+  action openRequestedCommand
+    let reqFile = snap.editRequestFile
+    if reqFile != ""
+      settingsTab = "commands"
+      let allCmds = snap.commandGroups.map(g => g.entries).flat().concat(snap.proposals)
+      match allCmds.filter(c => c.file == reqFile).at(0)
+        case some(found)
+          loadEditorFromCommand(found)
+        case none
+          editorFile = editorFile
+      send clearEditAct = dispatchAction("clear_edit_request", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action onEditorNameInput(v: string)
+    editorName = v
+
+  action onEditorEditPhrase(lineId: number, v: string)
+    editorPhrases = editorPhrases.map(p => p.id == lineId ? EditorPhraseLine(id=p.id, text=v, learned=false) : p)
+
+  action onEditorRemovePhrase(lineId: number)
+    editorPhrases = editorPhrases.filter(p => p.id != lineId)
+
+  action onEditorAddPhrase
+    let nid = editorNextId + 1
+    editorNextId = nid
+    editorPhrases = editorPhrases.concat([EditorPhraseLine(id=nid, text="", learned=false)])
+
+  action onEditorSetApp(v: string)
+    editorApp = v
+
+  action onEditorSetPagesOnly(on: bool)
+    editorPagesOnly = on
+
+  action onEditorSetUrl(v: string)
+    editorUrl = v
+
+  action onEditorSetStepKind(lineId: number, k: string)
+    editorSteps = editorSteps.map(s => s.id == lineId ? EditorStepLine(id=s.id, kind=k, value="") : s)
+
+  action onEditorSetStepValue(lineId: number, v: string)
+    editorSteps = editorSteps.map(s => s.id == lineId ? EditorStepLine(id=s.id, kind=s.kind, value=v) : s)
+
+  action onEditorRemoveStep(lineId: number)
+    editorSteps = editorSteps.filter(s => s.id != lineId)
+
+  action onEditorAddStep
+    let nid = editorNextId + 1
+    editorNextId = nid
+    editorSteps = editorSteps.concat([EditorStepLine(id=nid, kind="keystroke", value="")])
+
+  action onEditorCancel
+    close("action-editor-dialog")
+
+  action onEditorDelete
+    let f = editorFile
+    close("action-editor-dialog")
+    if f != ""
+      send act = dispatchAction("delete_command", f, "", "", time.epochAtZero + round(performanceNow()))
+
+  action onEditorSave
+    let cleanPhrases = editorPhrases.filter(p => p.text.trim() != "")
+    let cleanSteps = editorSteps.filter(s => s.value.trim() != "")
+    if editorName.trim() == ""
+      editorError = "`name` is empty."
+    else if cleanPhrases.length == 0
+      editorError = "`say` needs at least one phrase."
+    else if cleanSteps.length == 0
+      editorError = "`steps` needs at least one step."
+    else
+      let payload = buildVoiceActionJson(editorName, editorPhrases, editorApp, editorPagesOnly, editorUrl, editorSteps)
+      editorError = ""
+      close("action-editor-dialog")
+      send act = dispatchAction("save_command", editorFile, payload, "", time.epochAtZero + round(performanceNow()))
+
+  action approveProposal(file: string)
+    send act = dispatchAction("approve_proposal", file, "", "", time.epochAtZero + round(performanceNow()))
+
+  action deleteCommand(file: string)
+    send act = dispatchAction("delete_command", file, "", "", time.epochAtZero + round(performanceNow()))
+
+  action openCommandJson(file: string)
+    send act = dispatchAction("open_command_json", file, "", "", time.epochAtZero + round(performanceNow()))
+
+  action revealCommandFile(file: string)
+    send act = dispatchAction("reveal_command_file", file, "", "", time.epochAtZero + round(performanceNow()))
+
+  action openActionsFolder
+    send act = dispatchAction("open_actions_folder", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  // Agents & Test Seeding actions
+  action installAgent(agentId: string)
+    send act = dispatchAction("install_agent", agentId, "", "", time.epochAtZero + round(performanceNow()))
+
+  action removeAgent(agentId: string)
+    send act = dispatchAction("remove_agent", agentId, "", "", time.epochAtZero + round(performanceNow()))
+
+  action refreshAgents
+    send act = dispatchAction("refresh_agents", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action setRemoteMcpEnabled(on: bool)
+    send act = dispatchAction("set_setting", "remoteMcpEnabled", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
+  action setRemoteMcpUseCustomUrl(on: bool)
+    send act = dispatchAction("set_setting", "remoteMcpUseCustomUrl", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
+  action claimRemoteMcpSubdomain(slug: string)
+    send act = dispatchAction("claim_remote_mcp_subdomain", slug, "", "", time.epochAtZero + round(performanceNow()))
+
+  action setRemoteMcpPublicUrl(v: string)
+    send act = dispatchAction("set_setting", "remoteMcpPublicUrl", v, "", time.epochAtZero + round(performanceNow()))
+
+  action setRemoteMcpPort(v: string)
+    send act = dispatchAction("set_setting", "remoteMcpPort", v, "", time.epochAtZero + round(performanceNow()))
+
+  action regenerateRemoteMcpCode
+    send act = dispatchAction("regenerate_remote_mcp_code", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action revokeRemoteMcpTokens
+    send act = dispatchAction("revoke_remote_mcp_tokens", "", "", "", time.epochAtZero + round(performanceNow()))
+
+  action runUrlScenario
+    if urlScenario != ""
+      focus()
+      copiedLastDictation = false
+      selectedMeetingIds = []
+      send act = dispatchAction("seed_scenario", urlScenario, "", "", time.epochAtZero + round(performanceNow()))
+
+  action seedScenario(name: string)
+    copiedLastDictation = false
+    selectedMeetingIds = []
+    send act = dispatchAction("seed_scenario", name, "", "", time.epochAtZero + round(performanceNow()))
+
+  action triggerHotkey(ev: string)
+    send act = dispatchAction("hotkey_event", ev, "", "", time.epochAtZero + round(performanceNow()))
+
+  view
+    main navigationKey=`${topEntry.id}`
+      navigate=navigate
+      -exact-menu-remove="show-tab-bar close-all"
+      width="100%"
+      height="100%"
+      testId="app"
+      if snap.updaterEnabled
+        button "Check for Updates…" -exact-menu="about" press=checkUpdates
+      for e in stack(nav) key=e.id
+        if e.name == "settings"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+            head title="Settings"
+            SettingsWindow(
+              snap=snap,
+              tab=settingsTab,
+              dictDraft=effectiveDictDraft,
+              cmdSearch=commandsSearch,
+              onSelectTab=selectSettingsTab,
+              onSetHotkey=setHotkey,
+              onSetLocale=setLocaleSetting,
+              onSetPlaySounds=setPlaySounds,
+              onSetMeetingMode=setMeetingMode,
+              onSetAutoCaptions=setAutoCaptions,
+              onCheckUpdates=checkUpdates,
+              onDictTextInput=onDictTextInput,
+              onDictTextCommit=onDictTextCommit,
+              onCmdSearchInput=onCmdSearchInput,
+              onNewCommand=openNewCommandEditor,
+              onEditCommand=loadEditorFromCommand,
+              onAimCommand=aimCommand,
+              onApproveProposal=approveProposal,
+              onDeleteCommand=deleteCommand,
+              onOpenActionsFolder=openActionsFolder,
+              onInstallAgent=installAgent,
+              onRemoveAgent=removeAgent,
+              onRefreshAgents=refreshAgents,
+              onSetRemoteMcpEnabled=setRemoteMcpEnabled,
+              onSetRemoteMcpUseCustomUrl=setRemoteMcpUseCustomUrl,
+              onClaimRemoteMcpSubdomain=claimRemoteMcpSubdomain,
+              onSetRemoteMcpPublicUrl=setRemoteMcpPublicUrl,
+              onSetRemoteMcpPort=setRemoteMcpPort,
+              onRegenerateRemoteMcpCode=regenerateRemoteMcpCode,
+              onRevokeRemoteMcpTokens=revokeRemoteMcpTokens,
+              onCopy=copyToClipboard
+            )
+        else if e.name == "overlay"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+            head title=none
+            OverlayWindow(
+              ov=snap.overlay,
+              onHoverEnter=onOverlayHover,
+              onOverlayRemember=overlayRemember,
+              onOverlayEdit=overlayEdit,
+              onOverlayUndo=overlayUndo,
+              onOverlayChoose=overlayChoose,
+              onOverlayDismissQuestion=overlayDismissQuestion
+            )
+        else if e.name == "pill"
+          column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+            head title=none
+            PillWindow(
+              snap=snap,
+              onRecordStart=startRecording,
+              onRecordStop=stopRecording,
+              onDismissCallPrompt=dismissCallPrompt,
+              onOpenMeeting=openMeetingAndFocus,
+              onSetPillDock=setPillDock
+            )
+        else
+          row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+            head title="NN Earshot"
+            AppSidebar(
+              snap=snap,
+              activeSection=sectionForRoute(e.name),
+              activeMeetingId=(e.name == "meeting" ? e.params.id : ""),
+              activeFilter=effectiveFilter,
+              searchQuery=effectiveQuery,
+              selectedMeetingIds=selectedMeetingIds,
+              onSearchInput=onSearchInput,
+              onSelectSection=selectSection,
+              onOpenMeeting=openMeeting,
+              onSetRecentFilter=setRecentFilter,
+              onSelectFolder=selectFolder,
+              onBeginNewFolder=beginNewFolder,
+              onAimFolder=aimFolder,
+              onAimMeeting=aimMeeting,
+              onRecordStart=startRecording,
+              onRecordStop=stopRecording,
+              onToggleComputerAudio=toggleComputerAudio,
+              onUndoDelete=undoDelete
+            )
+            if e.name == "meetings"
+              MeetingsListScreen(
+                snap=snap,
+                activeFilter=effectiveFilter,
+                searchQuery=effectiveQuery,
+                selectedMeetingIds=selectedMeetingIds,
+                onShowAll=showAllMeetings,
+                onOpenMeeting=openMeeting,
+                onToggleStar=toggleStar,
+                onAimMeeting=aimMeeting,
+                onToggleSelectMeeting=toggleSelectMeeting,
+                onCombineSelected=combineSelectedMeetings,
+                onClearSelection=clearMeetingSelection
+              )
+            else if e.name == "meeting"
+              if detail.isRecording or (snap.recorderState == "recording" and snap.currentRecordingId == e.params.id)
+                LiveMeetingView(detail=detail, onRecordStop=stopRecording)
+              else
+                MeetingNotesView(
+                  detail=detail,
+                  onBeginRenameMeeting=beginRenameMeeting,
+                  onToggleStar=toggleStar,
+                  onShareMeeting=shareMeeting,
+                  onCopyNotes=copyNotesText,
+                  onAimMeetingDetail=aimMeetingDetail,
+                  onAimParticipant=aimParticipant,
+                  onBeginAddParticipant=beginAddParticipant,
+                  onToggleTask=toggleTask,
+                  onAimOwner=aimOwner,
+                  onAimSpeaker=aimSpeaker
+                )
+            else if e.name == "actions"
+              ActionItemsScreen(
+                snap=snap,
+                filter=actionsFilter,
+                grouping=actionsGrouping,
+                onSetFilter=setActionsFilter,
+                onSetGrouping=setActionsGrouping,
+                onToggleTask=toggleTask,
+                onOpenMeeting=openMeeting,
+                onAimOwner=aimOwner
+              )
+            else if e.name == "dictations"
+              DictationsScreen(
+                snap=snap,
+                query=dictationsQuery,
+                rawShownIds=rawDictationIds,
+                onQueryInput=setDictationsQuery,
+                onToggleRaw=toggleRawDictation,
+                onCopy=copyToClipboard,
+                onDeleteDictation=deleteDictation
+              )
+            else if e.name == "dictionary"
+              DictionaryScreen(
+                snap=snap,
+                newTerm=newDictionaryTerm,
+                onNewTermInput=onNewTermInput,
+                onAddTerm=addDictionaryTerm,
+                onRemoveTerm=removeDictionaryTerm,
+                onAcceptSuggestion=acceptSuggestion,
+                onDismissSuggestion=dismissSuggestion
+              )
+            else
+              HomeView(
+                snap=snap,
+                copiedLastDictation=copiedLastDictation,
+                onGrant=requestPerm,
+                onToggleTask=toggleTask,
+                onOpenMeeting=openMeeting,
+                onViewAllActions=selectSection("actions"),
+                onViewAllMeetings=selectSection("meetings"),
+                onResummarize=resummarize,
+                onCopyLastDictation=copyLastDictation,
+                onAcceptSuggestion=acceptSuggestion,
+                onDismissSuggestion=dismissSuggestion
+              )
+
+      if page.name == "main" or page.name == ""
+        TrayBar(
+          snap=snap,
+          copiedHistoryId=copiedTrayId,
+          onGrant=requestPerm,
+          onRecordStart=startRecording,
+          onRecordStop=stopRecording,
+          onToggleComputerAudio=toggleComputerAudio,
+          onCopy=copyFromTray,
+          onCheckUpdates=checkUpdates,
+          onOpenHome=openHomeFromTray,
+          onOpenMeetings=openMeetingsFromTray,
+          onOpenDictations=openDictationsFromTray,
+          onHideTray=hideTrayPopover,
+          onToggleTray=toggleTray,
+          onTrayToggle=onTrayToggle,
+          onQuit=quitApp
+        )
+
+      SidebarMenusAndModals(
+        snap=snap,
+        recentFilter=recentFilter,
+        aimedFolder=aimedFolder,
+        aimedMeeting=aimedMeeting,
+        combineCandidates=(detailCombineCandidates.length > 0 ? detailCombineCandidates : combineCandidatesForAimed),
+        selectedMeetingIds=selectedMeetingIds,
+        promptTitle=promptTitle,
+        promptPlaceholder=promptPlaceholder,
+        promptActionLabel=promptActionLabel,
+        promptText=promptText,
+        onSetRecentFilter=setRecentFilter,
+        onBeginRenameFolder=beginRenameFolder,
+        onDeleteFolder=deleteFolder,
+        onToggleSelectMeeting=toggleSelectMeeting,
+        onCombineSelected=combineSelectedMeetings,
+        onBeginRenameMeeting=beginRenameMeeting,
+        onToggleStar=toggleStar,
+        onCopyMeetingNotes=copyAimedMeetingNotes,
+        onExportMarkdown=exportMarkdown,
+        onShareMeeting=shareMeeting,
+        onResummarize=resummarize,
+        onCombinePair=combineMeetingPair,
+        onMoveToFolder=moveToFolder,
+        onBeginNewFolderForMeeting=beginNewFolderForMeeting,
+        onShowInFinder=showInFinder,
+        onDeleteMeeting=deleteMeeting,
+        onPromptInput=onPromptInput,
+        onCommitPrompt=commitPrompt
+      )
+
+      DetailPopovers(
+        aimedOwnerMeetingId=aimedOwnerMeetingId,
+        aimedOwnerLine=aimedOwnerLine,
+        aimedOwnerCurrent=aimedOwnerCurrent,
+        aimedOwnerAssignees=aimedOwnerAssignees,
+        aimedParticipantMeetingId=aimedParticipantMeetingId,
+        aimedParticipantName=aimedParticipantName,
+        aimedSpeakerMeetingId=aimedSpeakerMeetingId,
+        aimedSpeakerLine=aimedSpeakerLine,
+        aimedSpeakerCurrent=aimedSpeakerCurrent,
+        aimedSpeakerIsUnknown=aimedSpeakerIsUnknown,
+        aimedSpeakerParticipants=aimedSpeakerParticipants,
+        onAssignOwner=assignOwner,
+        onBeginRenameParticipant=beginRenameParticipant,
+        onRemoveParticipant=removeParticipant,
+        onSetSpeakerTurn=setSpeakerTurn,
+        onNameUnknownSpeakers=nameUnknownSpeakers,
+        onBeginNameSpeakerTurn=beginNameSpeakerTurn,
+        onBeginNameAllSpeakers=beginNameAllSpeakers
+      )
+
+      ScreensDialogs(onClearDictations=clearDictations)
+
+      SettingsModals(
+        snap=snap,
+        aimedCommand=aimedCommand,
+        editorFile=editorFile,
+        editorName=editorName,
+        editorBuiltIn=editorBuiltIn,
+        editorPhrases=editorPhrases,
+        editorApp=editorApp,
+        editorPagesOnly=editorPagesOnly,
+        editorUrl=editorUrl,
+        editorSteps=editorSteps,
+        editorError=editorError,
+        onEditCommand=loadEditorFromCommand,
+        onOpenCommandJson=openCommandJson,
+        onRevealCommandFile=revealCommandFile,
+        onDeleteCommand=deleteCommand,
+        onEditorNameInput=onEditorNameInput,
+        onEditorEditPhrase=onEditorEditPhrase,
+        onEditorRemovePhrase=onEditorRemovePhrase,
+        onEditorAddPhrase=onEditorAddPhrase,
+        onEditorSetApp=onEditorSetApp,
+        onEditorSetPagesOnly=onEditorSetPagesOnly,
+        onEditorSetUrl=onEditorSetUrl,
+        onEditorSetStepKind=onEditorSetStepKind,
+        onEditorSetStepValue=onEditorSetStepValue,
+        onEditorRemoveStep=onEditorRemoveStep,
+        onEditorAddStep=onEditorAddStep,
+        onEditorDelete=onEditorDelete,
+        onEditorCancel=onEditorCancel,
+        onEditorSave=onEditorSave
+      )

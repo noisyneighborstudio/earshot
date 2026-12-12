@@ -1,0 +1,207 @@
+use EmptyState from "exact:content"
+use AppSnapshot, MeetingRowView from "./shapes.contract"
+use Chip from "./home.contract"
+use MeetingRow from "./meeting_views.contract"
+
+fn filterHeading(filter: string): string = (
+  filter == "starred"
+  ? "Starred"
+  : filter == "needsNotes"
+  ? "Needs Notes"
+  : filter.startsWith("folder:")
+  ? filter.slice(7)
+  : "All Meetings"
+)
+
+fn meetingPassesFilter(m: MeetingRowView, filter: string): bool = (
+  filter == "starred"
+  ? m.isStarred
+  : filter == "needsNotes"
+  ? m.needsNotes
+  : filter.startsWith("folder:")
+  ? m.folder == filter.slice(7)
+  : true
+)
+
+fn meetingMatchesQuery(m: MeetingRowView, q: string): bool = (
+  q == ""
+  ? true
+  : m.searchBlob.toLowerCase().includes(q)
+  or m.title.toLowerCase().includes(q)
+  or m.platform.toLowerCase().includes(q)
+  or m.folder.toLowerCase().includes(q)
+  or m.summaryLine.toLowerCase().includes(q)
+)
+
+component MeetingListItem
+  props
+    meeting: MeetingRowView
+    showDivider: bool
+    onOpenMeeting: action
+    onToggleStar: action
+    onAimMeeting: action
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator" margin="0px 12px"
+      row padding="8px 12px"
+        gap=10
+        align-items="flex-start"
+        border-radius=8
+        contextmenu=onAimMeeting(meeting.id)
+        contextPopover="meeting-context-menu"
+        :hover
+          background-color="surface.hover"
+        button press=onToggleStar(meeting.id)
+          appearance="none"
+          padding-top=4
+          aria-label=(meeting.isStarred ? "Unstar" : "Star")
+          testId=`list-star-${meeting.id}`
+          image (meeting.isStarred ? "symbol:star-fill" : "symbol:star") width=12
+            height=12
+            color=(meeting.isStarred ? "status.star" : "status.star.muted")
+        button press=onOpenMeeting(meeting.id)
+          appearance="none"
+          flex=1
+          min-width=0
+          text-align="left"
+          testId=`meeting-row-${meeting.id}`
+          MeetingRow(meeting=meeting)
+        if meeting.folder != ""
+          Chip(label=meeting.folder, fg="speaker.unknown", bg="speaker.unknown.bg", bold=false)
+        button press=onAimMeeting(meeting.id)
+          popovertarget="meeting-context-menu"
+          appearance="none"
+          padding="2px 4px"
+          color="-exact-secondary-label"
+          aria-label=`More actions for ${meeting.title}`
+          testId=`meeting-row-more-${meeting.id}`
+          image "symbol:ellipsis" width=13 height=13
+
+component MeetingSelectionView
+  props
+    snap: AppSnapshot
+    selectedMeetingIds: string[]
+    onToggleSelectMeeting: action
+    onCombineSelected: action
+    onClearSelection: action
+  derive selectedMeetings = sortBy(
+    snap.meetings.filter(m => selectedMeetingIds.includes(m.id)),
+    m => m.startedMs
+  )
+  view
+    column flex=1
+      min-width=0
+      height="100%"
+      padding=28
+      gap=16
+      background-color="-exact-background"
+      testId="meeting-selection-view"
+      text `${selectedMeetings.length} meetings selected` font-size=24
+        font-weight=700
+        color="-exact-label"
+        testId="selection-heading"
+      column gap=8
+        for m in selectedMeetings key=m.id
+          row gap=10 align-items="center"
+            MeetingRow(meeting=m)
+            box flex=1
+            button press=onToggleSelectMeeting(m.id)
+              appearance="none"
+              padding=4
+              color="-exact-secondary-label"
+              aria-label=`Deselect ${m.title}`
+              testId=`selection-remove-${m.id}`
+              image "symbol:close" width=12 height=12
+      row gap=10 align-items="center"
+        button press=onCombineSelected
+          buttonStyle="filled"
+          disabled=(snap.recorderState != "idle" or selectedMeetings.length < 2)
+          testId="combine-selected-btn"
+          text `Combine ${selectedMeetings.length} Meetings`
+        button press=onClearSelection buttonStyle="bordered" testId="clear-selection-btn"
+          text "Clear Selection"
+      text "Transcripts are joined in time order into the earliest meeting, the others are removed, and the notes are rewritten."
+        font-size=13
+        color="-exact-secondary-label"
+
+component MeetingsListScreen
+  props
+    snap: AppSnapshot
+    activeFilter: string
+    searchQuery: string
+    selectedMeetingIds: string[]
+    onShowAll: action
+    onOpenMeeting: action
+    onToggleStar: action
+    onAimMeeting: action
+    onToggleSelectMeeting: action
+    onCombineSelected: action
+    onClearSelection: action
+  derive normQuery = searchQuery.trim().toLowerCase()
+  derive filtered = snap.meetings.filter(m => meetingPassesFilter(m, activeFilter) and meetingMatchesQuery(m, normQuery))
+  view
+    if selectedMeetingIds.length > 1
+      MeetingSelectionView(
+        snap=snap,
+        selectedMeetingIds=selectedMeetingIds,
+        onToggleSelectMeeting=onToggleSelectMeeting,
+        onCombineSelected=onCombineSelected,
+        onClearSelection=onClearSelection
+      )
+    else
+      column flex=1
+        min-width=0
+        min-height=0
+        height="100%"
+        background-color="-exact-background"
+        testId="meetings-list-screen"
+        row padding="26px 28px 12px 28px" gap=10 align-items="baseline"
+          text filterHeading(activeFilter) font-size=24
+            font-weight=700
+            color="-exact-label"
+            testId="meetings-title"
+          text `${filtered.length} ${filtered.length == 1 ? "meeting" : "meetings"}` font-size=13
+            color="-exact-secondary-label"
+            flex=1
+            testId="meetings-count"
+          if activeFilter != "all" or normQuery != ""
+            button press=onShowAll buttonStyle="bordered" testId="meetings-show-all"
+              text "Show All"
+
+        if filtered.length == 0
+          column flex=1
+            min-height=0
+            align-items="center"
+            justify-content="center"
+            padding=32
+            testId="meetings-empty"
+            if normQuery != ""
+              EmptyState(
+                symbol="symbol:search",
+                title=`No Results for “${searchQuery.trim()}”`,
+                message="Check the spelling or try a new search."
+              )
+            else if snap.meetings.length == 0
+              EmptyState(
+                symbol="symbol:icon.person-2-wave-2",
+                title="No meetings yet",
+                message="Earshot offers to take notes when it detects a call."
+              )
+            else
+              EmptyState(
+                symbol="symbol:icon.tray",
+                title="Nothing here",
+                message="No meetings match this filter."
+              )
+        else
+          scroll flex=1 min-height=0 padding="0px 16px 20px 16px"
+            column
+              for m, idx in filtered key=m.id
+                MeetingListItem(
+                  meeting=m,
+                  showDivider=(idx > 0),
+                  onOpenMeeting=onOpenMeeting,
+                  onToggleStar=onToggleStar,
+                  onAimMeeting=onAimMeeting
+                )

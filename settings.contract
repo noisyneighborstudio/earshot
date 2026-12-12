@@ -1,0 +1,1023 @@
+use AgentRowView, AppSnapshot, InstalledAppView, InvalidActionFileView, LocaleOptionView, PhraseItemView, StepItemView, VoiceCommandGroupView, VoiceCommandView from "./shapes.contract"
+
+shape EditorPhraseLine
+  id: number
+  text: string
+  learned: bool
+
+shape EditorStepLine
+  id: number
+  kind: string
+  value: string
+
+fn jsonQuote(s: string): string = (
+  `"${s.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"").replaceAll("\n", "\\n").replaceAll("\t", "\\t")}"`
+)
+
+fn canonicalStepKind(k: string): string = (
+  k == "openApp" or k == "open_app"
+  ? "open_app"
+  : k == "openURL" or k == "open_url"
+  ? "open_url"
+  : k == "keystroke"
+  ? "keystroke"
+  : k == "shortcut"
+  ? "shortcut"
+  : "menu"
+)
+
+fn stepJson(st: EditorStepLine): string = (
+  canonicalStepKind(st.kind) == "menu"
+  ? `{"menu":[${st.value.split("›").map(p => p.trim()).filter(p => p != "").map(p => jsonQuote(p)).join(",")}]}`
+  : `{${jsonQuote(canonicalStepKind(st.kind))}:${jsonQuote(st.value.trim())}}`
+)
+
+fn learnedJsonSuffix(phrases: EditorPhraseLine[]): string = (
+  phrases.filter(p => p.learned and p.text.trim() != "").length > 0
+  ? `,"learned":[${phrases.filter(p => p.learned and p.text.trim() != "").map(p => jsonQuote(p.text.trim())).join(",")}]`
+  : ""
+)
+
+fn whenJsonSuffix(app: string, pagesOnly: bool, url: string): string = (
+  app != "" and pagesOnly and url.trim() != ""
+  ? `,"when":{"app":${jsonQuote(app)},"url":${jsonQuote(url.trim())}}`
+  : app != ""
+  ? `,"when":{"app":${jsonQuote(app)}}`
+  : pagesOnly and url.trim() != ""
+  ? `,"when":{"url":${jsonQuote(url.trim())}}`
+  : ""
+)
+
+fn buildVoiceActionJson(
+  name: string,
+  phrases: EditorPhraseLine[],
+  app: string,
+  pagesOnly: bool,
+  url: string,
+  steps: EditorStepLine[]
+): string = (
+  `{"name":${jsonQuote(name.trim())},"say":[${phrases.filter(p => not p.learned and p.text.trim() != "").map(p => jsonQuote(p.text.trim())).join(",")}]${learnedJsonSuffix(phrases)}${whenJsonSuffix(app, pagesOnly, url)},"steps":[${steps.filter(s => s.value.trim() != "").map(s => stepJson(s)).join(",")}]}`
+)
+
+fn commandMatchesQuery(cmd: VoiceCommandView, q: string): bool = (
+  q == ""
+  ? true
+  : cmd.searchBlob.toLowerCase().includes(q)
+  or cmd.name.toLowerCase().includes(q)
+  or cmd.phrasesSummary.toLowerCase().includes(q)
+  or cmd.appName.toLowerCase().includes(q)
+)
+
+fn stepPrompt(kind: string): string = (
+  canonicalStepKind(kind) == "menu"
+  ? "File › Export as PDF…"
+  : canonicalStepKind(kind) == "open_url"
+  ? "https://news.ycombinator.com/search?q={query}"
+  : canonicalStepKind(kind) == "shortcut"
+  ? "Shortcut name"
+  : canonicalStepKind(kind) == "open_app"
+  ? "Safari"
+  : "cmd+shift+d"
+)
+
+component SettingsTabBtn
+  props
+    label: string
+    icon: string
+    panelId: string
+    selected: bool
+    badgeCount: number
+    press: action
+    tabTestId: string
+  view
+    button role="tab"
+      aria-selected=selected
+      aria-controls=panelId
+      press=press
+      appearance="none"
+      padding="6px 12px"
+      border-radius=8
+      background-color=(selected ? "surface.sidebar.selected" : "transparent")
+      testId=tabTestId
+      :hover
+        background-color="surface.hover"
+      column gap=3 align-items="center"
+        row gap=4 align-items="center"
+          image icon width=16
+            height=16
+            color=(selected ? "AccentColor" : "-exact-secondary-label")
+            aria-hidden=true
+          if badgeCount > 0
+            row min-width=16
+              height=16
+              padding="0px 4px"
+              border-radius=999
+              background-color="status.recording"
+              align-items="center"
+              justify-content="center"
+              testId=`${tabTestId}-badge`
+              text `${badgeCount}` font-size=10 font-weight=700 color="pill.fg"
+        text label font-size=11
+          font-weight=(selected ? 600 : 500)
+          color=(selected ? "AccentColor" : "-exact-secondary-label")
+
+component CommandRowSummary
+  props
+    cmd: VoiceCommandView
+  view
+    column gap=3 flex=1 min-width=0 align-items="flex-start"
+      text cmd.name font-size=13 font-weight=600 color="-exact-label"
+      if cmd.phrases.length > 0
+        row gap=0 flex-wrap="wrap"
+          for ph, pIdx in cmd.phrases key=`${ph.learned}-${ph.text}`
+            text `${pIdx > 0 ? ", " : ""}“${ph.text}”` font-size=12
+              color=(ph.learned ? "-exact-secondary-label" : "-exact-label")
+      else if cmd.phrasesSummary != ""
+        text cmd.phrasesSummary font-size=12 color="-exact-label"
+      if cmd.stepsSummary != ""
+        text cmd.stepsSummary font-size=11 color="-exact-tertiary-label"
+      if cmd.collisions.length > 0
+        row gap=5 align-items="center"
+          image "symbol:icon.exclamationmark-triangle-fill" width=11
+            height=11
+            color="status.warning"
+            aria-hidden=true
+          text `Same phrase as: ${cmd.collisions.join(", ")}` font-size=11 color="status.warning"
+
+component ProposalEntryRow
+  props
+    proposal: VoiceCommandView
+    showDivider: bool
+    onEdit: action
+    onDiscard: action
+    onApprove: action
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator"
+      row padding="10px 12px" gap=10 align-items="center" testId=`proposal-${proposal.fileName}`
+        CommandRowSummary(cmd=proposal)
+        row gap=6 align-items="center"
+          button press=onEdit(proposal)
+            buttonStyle="bordered"
+            testId=`proposal-edit-${proposal.fileName}`
+            text "Edit…"
+          button press=onDiscard(proposal.file)
+            buttonStyle="bordered"
+            testId=`proposal-discard-${proposal.fileName}`
+            text "Discard"
+          button press=onApprove(proposal.file)
+            buttonStyle="filled"
+            testId=`proposal-approve-${proposal.fileName}`
+            text "Approve"
+
+component CommandGroupEntryRow
+  props
+    entry: VoiceCommandView
+    showDivider: bool
+    onEdit: action
+    onAimCommand: action
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator"
+      row padding="10px 12px"
+        gap=10
+        align-items="center"
+        contextmenu=onAimCommand(entry)
+        contextPopover="command-context-menu"
+        button press=onEdit(entry)
+          appearance="none"
+          flex=1
+          min-width=0
+          text-align="left"
+          testId=`cmd-row-${entry.fileName}`
+          CommandRowSummary(cmd=entry)
+        text (entry.caption == "" ? "Yours" : entry.caption) font-size=11
+          color="-exact-secondary-label"
+
+component CommandGroupBlock
+  props
+    group: VoiceCommandGroupView
+    normQuery: string
+    onEdit: action
+    onAimCommand: action
+  derive shownEntries = group.entries.filter(c => commandMatchesQuery(c, normQuery))
+  view
+    if shownEntries.length > 0
+      column gap=6 testId=`cmd-group-${group.isEverywhere ? "everywhere" : group.appBundleId}`
+        row gap=6 align-items="center"
+          if group.isEverywhere
+            image "symbol:globe" width=13 height=13 color="-exact-secondary-label" aria-hidden=true
+          text (group.isEverywhere ? "Everywhere" : group.appName)
+            font-size=12
+            font-weight=600
+            color="-exact-secondary-label"
+        column border-radius=10
+          background-color="-exact-secondary-grouped-background"
+          border-width=1
+          border-style="solid"
+          border-color="-exact-separator"
+          for entry, idx in shownEntries key=entry.file
+            CommandGroupEntryRow(
+              entry=entry,
+              showDivider=(idx > 0),
+              onEdit=onEdit,
+              onAimCommand=onAimCommand
+            )
+
+component InvalidActionRow
+  props
+    inv: InvalidActionFileView
+    showDivider: bool
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator"
+      row padding="8px 12px" gap=8 align-items="center"
+        text inv.fileName font-size=13 color="-exact-label"
+        text inv.problem font-size=12 color="-exact-system-red" flex=1 text-align="right"
+
+component AgentItemRow
+  props
+    agent: AgentRowView
+    showDivider: bool
+    onInstall: action
+    onRemove: action
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator"
+      row padding="10px 14px" gap=10 align-items="center" testId=`agent-row-${agent.id}`
+        column flex=1 min-width=0 gap=2
+          text agent.name font-size=13 font-weight=500 color="-exact-label"
+          text agent.statusLabel font-size=11
+            color="-exact-secondary-label"
+            testId=`agent-status-${agent.id}`
+        row gap=6 align-items="center"
+          if agent.canRemove
+            button press=onRemove(agent.id) buttonStyle="bordered" testId=`agent-remove-${agent.id}`
+              text "Remove"
+          if agent.canInstall
+            button press=onInstall(agent.id)
+              buttonStyle="bordered"
+              testId=`agent-install-${agent.id}`
+              text (agent.installLabel == "" ? "Install" : agent.installLabel)
+
+component EditorPhraseRow
+  props
+    phrase: EditorPhraseLine
+    onEditPhrase: action
+    onRemovePhrase: action
+  view
+    row gap=8 align-items="center"
+      input value=phrase.text
+        input=onEditPhrase(phrase.id)
+        placeholder="search hacker news for {query}"
+        aria-label="Phrase"
+        flex=1
+        min-width=0
+        testId=`editor-phrase-${phrase.id}`
+      if phrase.learned
+        text "learned" font-size=11 color="-exact-secondary-label"
+      button press=onRemovePhrase(phrase.id)
+        appearance="none"
+        padding=4
+        color="-exact-secondary-label"
+        aria-label="Remove"
+        testId=`editor-remove-phrase-${phrase.id}`
+        image "symbol:minus-circle" width=14 height=14
+
+component EditorStepRow
+  props
+    step: EditorStepLine
+    onSetStepKind: action
+    onSetStepValue: action
+    onRemoveStep: action
+  derive kind = canonicalStepKind(step.kind)
+  view
+    row gap=8 align-items="center"
+      select value=kind
+        change=onSetStepKind(step.id)
+        aria-label="Step kind"
+        testId=`editor-step-kind-${step.id}`
+        option "Choose menu item" value="menu"
+        option "Press keys" value="keystroke"
+        option "Open app" value="open_app"
+        option "Open link" value="open_url"
+        option "Run shortcut" value="shortcut"
+      input value=step.value
+        input=onSetStepValue(step.id)
+        placeholder=stepPrompt(kind)
+        aria-label="Step value"
+        flex=1
+        min-width=0
+        testId=`editor-step-val-${step.id}`
+      button press=onRemoveStep(step.id)
+        appearance="none"
+        padding=4
+        color="-exact-secondary-label"
+        aria-label="Remove"
+        testId=`editor-remove-step-${step.id}`
+        image "symbol:minus-circle" width=14 height=14
+
+component SettingsWindow
+  props
+    snap: AppSnapshot
+    tab: string
+    dictDraft: string
+    cmdSearch: string
+    onSelectTab: action
+    onSetHotkey: action
+    onSetLocale: action
+    onSetPlaySounds: action
+    onSetMeetingMode: action
+    onSetAutoCaptions: action
+    onCheckUpdates: action
+    onDictTextInput: action
+    onDictTextCommit: action
+    onCmdSearchInput: action
+    onNewCommand: action
+    onEditCommand: action
+    onAimCommand: action
+    onApproveProposal: action
+    onDeleteCommand: action
+    onOpenActionsFolder: action
+    onInstallAgent: action
+    onRemoveAgent: action
+    onRefreshAgents: action
+    onSetRemoteMcpEnabled: action
+    onSetRemoteMcpUseCustomUrl: action
+    onClaimRemoteMcpSubdomain: action
+    onSetRemoteMcpPublicUrl: action
+    onSetRemoteMcpPort: action
+    onRegenerateRemoteMcpCode: action
+    onRevokeRemoteMcpTokens: action
+    onCopy: action
+  state remoteSlugEdited: bool = false
+  state remoteSlugInput: string = ""
+  state remoteSlugLastSynced: string = ""
+  action onRemoteSlugInput(v: string)
+    remoteSlugEdited = true
+    remoteSlugInput = v
+    remoteSlugLastSynced = snap.remoteMcpTunnelSlug
+  action onSubmitRemoteSlug
+    let slug = remoteSlugDraft
+    remoteSlugLastSynced = snap.remoteMcpTunnelSlug
+    onClaimRemoteMcpSubdomain(slug)
+  derive remoteSlugDraft = (
+    remoteSlugEdited and remoteSlugLastSynced == snap.remoteMcpTunnelSlug
+    ? remoteSlugInput
+    : snap.remoteMcpTunnelSlug
+  )
+  derive remoteIsClaiming = snap.remoteMcpTunnelState == "claiming"
+  derive remoteIsConnected = (
+    snap.remoteMcpEnabled
+    and not remoteIsClaiming
+    and (snap.remoteMcpUseCustomUrl ? snap.remoteMcpRunning : snap.remoteMcpTunnelState == "connected")
+  )
+  derive remoteIsError = (
+    snap.remoteMcpEnabled
+    and not remoteIsClaiming
+    and (
+      snap.remoteMcpUseCustomUrl
+      ? (not snap.remoteMcpRunning and snap.remoteMcpError != "")
+      : (snap.remoteMcpTunnelState == "error" or snap.remoteMcpTunnelState == "stopped")
+    )
+  )
+  derive remoteStatusLabel = (
+    remoteIsClaiming
+    ? "Claiming…"
+    : not snap.remoteMcpEnabled
+    ? "Off"
+    : snap.remoteMcpUseCustomUrl
+    ? (snap.remoteMcpRunning ? `Listening :${snap.remoteMcpPort}` : (snap.remoteMcpError != "" ? "Error" : "Starting…"))
+    : snap.remoteMcpTunnelState == "connected"
+    ? "Connected"
+    : snap.remoteMcpTunnelState == "reconnecting"
+    ? "Reconnecting…"
+    : snap.remoteMcpTunnelState == "error"
+    ? "Disconnected"
+    : snap.remoteMcpTunnelState == "stopped"
+    ? "Offline"
+    : "Connecting…"
+  )
+  derive remoteStatusColor = (
+    remoteIsConnected
+    ? "status.detected"
+    : remoteIsError
+    ? "-exact-system-red"
+    : (snap.remoteMcpEnabled or remoteIsClaiming)
+    ? "status.warning"
+    : "-exact-secondary-label"
+  )
+  derive normCmdQuery = cmdSearch.trim().toLowerCase()
+  derive matchingGroupCount = snap.commandGroups.filter(
+    g => g.entries.filter(c => commandMatchesQuery(c, normCmdQuery)).length > 0
+  ).length
+  derive keyShort = snap.hotkeyShort == "" ? "fn" : snap.hotkeyShort
+  view
+    column width="100%"
+      height="100%"
+      min-width=540
+      min-height=560
+      background-color="-exact-grouped-background"
+      testId="settings-window"
+      row role="tablist"
+        aria-label="Settings"
+        padding="10px 16px"
+        gap=8
+        justify-content="center"
+        background-color="surface.sidebar"
+        border-bottom="1px solid -exact-separator"
+        testId="settings-tablist"
+        SettingsTabBtn(
+          label="General",
+          icon="symbol:settings",
+          panelId="settings-panel-general",
+          selected=(tab == "general"),
+          badgeCount=0,
+          press=onSelectTab("general"),
+          tabTestId="settings-tab-general"
+        )
+        SettingsTabBtn(
+          label="Dictionary",
+          icon="symbol:icon.character-book-closed",
+          panelId="settings-panel-dictionary",
+          selected=(tab == "dictionary"),
+          badgeCount=0,
+          press=onSelectTab("dictionary"),
+          tabTestId="settings-tab-dictionary"
+        )
+        SettingsTabBtn(
+          label="Voice Commands",
+          icon="symbol:icon.command",
+          panelId="settings-panel-commands",
+          selected=(tab == "commands"),
+          badgeCount=(tab == "commands" ? 0 : snap.unseenLearnedCount),
+          press=onSelectTab("commands"),
+          tabTestId="settings-tab-commands"
+        )
+        SettingsTabBtn(
+          label="Agents",
+          icon="symbol:icon.point-3-connected-trianglepath-dotted",
+          panelId="settings-panel-agents",
+          selected=(tab == "agents"),
+          badgeCount=0,
+          press=onSelectTab("agents"),
+          tabTestId="settings-tab-agents"
+        )
+
+      if tab == "general"
+        column role="tabpanel"
+          id="settings-panel-general"
+          flex=1
+          min-height=0
+          testId="settings-pane-general"
+          list appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+            section
+              header
+                text "Dictation"
+              row
+                text "Hotkey"
+                select value=(snap.hotkey == "" ? "fn" : snap.hotkey)
+                  change=onSetHotkey
+                  aria-label="Hotkey"
+                  testId="settings-hotkey"
+                  option "fn (Globe)" value="fn"
+                  option "Right Option" value="rightOption"
+                  option "Right Command" value="rightCommand"
+              row
+                text "Language"
+                select value=(snap.localeIdentifier == "" ? "en_US" : snap.localeIdentifier)
+                  change=onSetLocale
+                  aria-label="Language"
+                  testId="settings-locale"
+                  if snap.locales.length == 0
+                    option "English (United States)" value=(snap.localeIdentifier == "" ? "en_US" : snap.localeIdentifier)
+                  for loc in snap.locales key=loc.id
+                    option loc.label value=loc.id
+              row
+                text "Play sounds"
+                input type="checkbox" switch
+                  checked=snap.playSounds
+                  change=onSetPlaySounds
+                  aria-label="Play sounds"
+                  testId="settings-play-sounds"
+              footer
+                text `${snap.speechStatusText == "" ? "Speech model ready" : snap.speechStatusText}\nDictation runs entirely on this Mac. If pressing fn opens the emoji picker or starts macOS dictation, set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”.` white-space="pre-line"
+            section
+              header
+                text "Meetings"
+              row
+                text "When a call starts"
+                select value=(snap.meetingMode == "" ? "ask" : snap.meetingMode)
+                  change=onSetMeetingMode
+                  aria-label="When a call starts"
+                  testId="settings-meeting-mode"
+                  option "Don't detect calls" value="off"
+                  option "Ask to take notes" value="ask"
+                  option "Take notes automatically" value="automatic"
+              row gap=12 align-items="center"
+                column flex=1 min-width=0 gap=2
+                  text "Turn on captions in browser calls"
+                  text "Google Meet's captions show who is talking, so transcripts get names. Only you see them."
+                    font-size=11
+                    color="-exact-secondary-label"
+                input type="checkbox" switch
+                  checked=snap.autoCaptions
+                  change=onSetAutoCaptions
+                  aria-label="Turn on captions in browser calls"
+                  testId="settings-auto-captions"
+              footer
+                text "Earshot detects calls in Zoom, Teams, FaceTime, Slack, Google Meet and others. Your mic and the call audio are transcribed on this Mac; Claude writes the notes. Recording laws vary — tell participants you're taking notes."
+            if snap.updaterEnabled
+              section
+                header
+                  text "Updates"
+                row
+                  text "Version" flex=1
+                  text snap.version color="-exact-secondary-label" testId="settings-version"
+                button press=onCheckUpdates testId="settings-check-updates"
+                  text "Check for Updates…"
+
+      else if tab == "dictionary"
+        column role="tabpanel"
+          id="settings-panel-dictionary"
+          flex=1
+          min-height=0
+          testId="settings-pane-dictionary"
+          scroll flex=1 min-height=0 padding=20
+            column gap=10
+              textarea value=dictDraft
+                input=onDictTextInput
+                change=onDictTextCommit
+                rows=16
+                min-height=360
+                font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                font-size=13
+                aria-label="Dictionary terms"
+                testId="settings-dictionary-editor"
+              text "One word or phrase per line: names, jargon, product terms. Used for recognition and spelling. To fix a word that keeps coming out wrong, write “Basha -> Basia”."
+                font-size=11
+                line-height=1.4
+                color="-exact-secondary-label"
+
+      else if tab == "commands"
+        column role="tabpanel"
+          id="settings-panel-commands"
+          flex=1
+          min-height=0
+          testId="settings-pane-commands"
+          scroll flex=1 min-height=0 padding=20
+            column gap=16
+              row gap=8 align-items="center"
+                input type="search"
+                  value=cmdSearch
+                  input=onCmdSearchInput
+                  placeholder="Search commands and phrases"
+                  aria-label="Search commands and phrases"
+                  flex=1
+                  min-width=0
+                  testId="commands-search"
+                button press=onNewCommand buttonStyle="bordered" testId="commands-new-btn"
+                  text "New Command…"
+
+              if snap.proposals.length > 0
+                column gap=6 testId="commands-proposals"
+                  text `${snap.proposals.length} to review` font-size=12
+                    font-weight=600
+                    color="-exact-secondary-label"
+                  column border-radius=10
+                    background-color="-exact-secondary-grouped-background"
+                    border-width=1
+                    border-style="solid"
+                    border-color="-exact-separator"
+                    for prop, idx in snap.proposals key=prop.file
+                      ProposalEntryRow(
+                        proposal=prop,
+                        showDivider=(idx > 0),
+                        onEdit=onEditCommand,
+                        onDiscard=onDeleteCommand,
+                        onApprove=onApproveProposal
+                      )
+                  text "Proposed by connected agents. They don't run until approved."
+                    font-size=11
+                    color="-exact-secondary-label"
+
+              for grp in snap.commandGroups key=`${grp.isEverywhere}-${grp.appBundleId}`
+                CommandGroupBlock(
+                  group=grp,
+                  normQuery=normCmdQuery,
+                  onEdit=onEditCommand,
+                  onAimCommand=onAimCommand
+                )
+
+              if snap.invalidActionFiles.length > 0
+                column border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  testId="commands-invalid-files"
+                  for inv, idx in snap.invalidActionFiles key=inv.fileName
+                    InvalidActionRow(inv=inv, showDivider=(idx > 0))
+
+              if snap.commandGroups.length == 0 and snap.invalidActionFiles.length == 0
+                text "No commands yet. Say “make an action …”, or tap Remember after Claude figures one out."
+                  font-size=13
+                  color="-exact-secondary-label"
+                  testId="commands-empty"
+              else if matchingGroupCount == 0 and normCmdQuery != ""
+                text `No commands match “${cmdSearch}”.` font-size=13
+                  color="-exact-secondary-label"
+                  testId="commands-search-empty"
+
+              row
+                button press=onOpenActionsFolder buttonStyle="bordered" testId="open-actions-folder"
+                  text "Open Actions Folder"
+
+              text `Hold ${keyShort} + ⌃ and say a command. Menu items in the frontmost app (“save”, “add bookmark”), “open Safari” and “go to example.com” work without setup. When Claude works out what you meant, tap Remember to keep the phrase; saying it a second time keeps it too.`
+                font-size=11
+                line-height=1.4
+                color="-exact-secondary-label"
+
+      else
+        column role="tabpanel"
+          id="settings-panel-agents"
+          flex=1
+          min-height=0
+          testId="settings-pane-agents"
+          scroll flex=1 min-height=0 padding=20
+            column gap=12
+              text "Connect to Agents" font-size=12 font-weight=600 color="-exact-secondary-label"
+              if snap.agentPlacement == "" or snap.agentPlacement == "ok"
+                column border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  testId="agents-list"
+                  for ag, idx in snap.agents key=ag.id
+                    AgentItemRow(
+                      agent=ag,
+                      showDivider=(idx > 0),
+                      onInstall=onInstallAgent,
+                      onRemove=onRemoveAgent
+                    )
+                row gap=8 align-items="center" flex-wrap="wrap"
+                  button press=onCopy(snap.agentJsonConfig)
+                    buttonStyle="bordered"
+                    testId="agents-copy-json"
+                    text "Copy JSON Config"
+                  button press=onCopy(snap.agentCliCommand)
+                    buttonStyle="bordered"
+                    testId="agents-copy-cmd"
+                    text "Copy Command"
+                  box flex=1
+                  button press=onRefreshAgents buttonStyle="bordered" testId="agents-check-again"
+                    text "Check Again"
+                if snap.agentError != ""
+                  text snap.agentError font-size=12
+                    font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                    color="-exact-system-red"
+                    testId="agents-error"
+              else
+                column padding=14
+                  border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  testId="agents-placement-warning"
+                  text (snap.agentPlacement == "translocated"
+                    ? "macOS is running Earshot from a temporary location. Move NN Earshot to your Applications folder and reopen it before connecting agents."
+                    : "Move NN Earshot to your Applications folder before connecting agents; agents launch it from its current location.")
+                    font-size=13
+                    color="-exact-secondary-label"
+
+              text "Agents like Claude Code can search your meeting notes, transcripts, action items, and dictations. Read-only, on this Mac. Claude Desktop installs Earshot as an extension; confirm it there."
+                font-size=11
+                line-height=1.4
+                color="-exact-secondary-label"
+
+              column gap=8 padding-top=8 testId="remote-mcp-section"
+                row gap=8 align-items="center"
+                  text "Remote MCP (Cloud Agents)" font-size=12 font-weight=600 color="-exact-secondary-label" flex=1
+                  row gap=5
+                    padding="2px 8px"
+                    border-radius=999
+                    background-color=(remoteIsConnected ? "status.detected.bg" : "surface.keycap")
+                    align-items="center"
+                    box width=6
+                      height=6
+                      border-radius=999
+                      background-color=remoteStatusColor
+                    text remoteStatusLabel
+                      font-size=11
+                      font-weight=500
+                      color=remoteStatusColor
+                      testId="remote-mcp-status"
+
+                column padding=12
+                  gap=10
+                  border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  row gap=8 align-items="center"
+                    column gap=1 flex=1 min-width=0
+                      text "Enable Remote MCP" font-size=13 font-weight=500 color="-exact-label"
+                      text "Connect Claude Duet & cloud agents over *.earshot.tv. Notes stay on your Mac."
+                        font-size=11
+                        color="-exact-secondary-label"
+                    input type="checkbox" switch
+                      checked=snap.remoteMcpEnabled
+                      change=onSetRemoteMcpEnabled
+                      aria-label="Enable Remote MCP"
+                      testId="remote-mcp-toggle"
+
+                  if not snap.remoteMcpUseCustomUrl
+                    row gap=6 align-items="center"
+                      text "Subdomain" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                      input value=remoteSlugDraft
+                        input=onRemoteSlugInput
+                        placeholder="your-name (or auto)"
+                        aria-label="Earshot subdomain"
+                        flex=1
+                        min-width=0
+                        testId="remote-mcp-slug"
+                      text ".earshot.tv" font-size=12 color="-exact-secondary-label"
+                      button press=onSubmitRemoteSlug
+                        disabled=remoteIsClaiming
+                        buttonStyle="bordered"
+                        testId="remote-mcp-claim-slug"
+                        text (remoteIsClaiming ? "Claiming…" : (snap.remoteMcpTunnelSlug == "" ? "Connect" : (remoteIsError ? "Reconnect" : "Update")))
+
+                    if snap.remoteMcpTunnelSlug != ""
+                      row gap=8 align-items="center"
+                        text "MCP URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                        text snap.remoteMcpEndpointUrl
+                          font-size=12
+                          font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                          color="-exact-label"
+                          flex=1
+                          min-width=0
+                          testId="remote-mcp-endpoint-url"
+                        button press=onCopy(snap.remoteMcpEndpointUrl)
+                          buttonStyle="bordered"
+                          testId="remote-mcp-copy-url"
+                          text "Copy URL"
+
+                  if snap.remoteMcpAccessCode != ""
+                    row gap=8 align-items="center"
+                      text "Access Code" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                      text snap.remoteMcpAccessCode
+                        font-size=12
+                        font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                        color="-exact-label"
+                        flex=1
+                        min-width=0
+                        testId="remote-mcp-access-code"
+                      button press=onCopy(snap.remoteMcpAccessCode)
+                        buttonStyle="bordered"
+                        testId="remote-mcp-copy-code"
+                        text "Copy"
+                      button press=onRegenerateRemoteMcpCode
+                        buttonStyle="bordered"
+                        testId="remote-mcp-regen-code"
+                        text "New"
+
+                  if snap.remoteMcpConnectedCount > 0
+                    row gap=8 align-items="center"
+                      text `${snap.remoteMcpConnectedCount} authorized token${snap.remoteMcpConnectedCount == 1 ? "" : "s"}`
+                        font-size=11
+                        color="-exact-secondary-label"
+                        flex=1
+                      button press=onRevokeRemoteMcpTokens
+                        destructive=true
+                        buttonStyle="bordered"
+                        testId="remote-mcp-revoke"
+                        text "Revoke All"
+
+                  row gap=8 align-items="center" padding-top=2
+                    text "Use custom domain / self-hosted tunnel" font-size=11 color="-exact-secondary-label" flex=1
+                    input type="checkbox" switch
+                      checked=snap.remoteMcpUseCustomUrl
+                      change=onSetRemoteMcpUseCustomUrl
+                      aria-label="Use custom domain"
+                      testId="remote-mcp-custom-toggle"
+
+                  if snap.remoteMcpUseCustomUrl
+                    row gap=8 align-items="center"
+                      text "Public URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                      input value=snap.remoteMcpPublicUrl
+                        change=onSetRemoteMcpPublicUrl
+                        placeholder="https://earshot-mcp.example.com"
+                        aria-label="Public URL"
+                        flex=1
+                        min-width=0
+                        testId="remote-mcp-public-url"
+
+                    row gap=8 align-items="center"
+                      text "Local Port" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                      input value=snap.remoteMcpPort
+                        change=onSetRemoteMcpPort
+                        placeholder="8787"
+                        aria-label="Local Port"
+                        width="6rem"
+                        testId="remote-mcp-port"
+                      box flex=1
+                      button press=onCopy(snap.remoteMcpEndpointUrl)
+                        buttonStyle="bordered"
+                        testId="remote-mcp-copy-custom-url"
+                        text "Copy MCP URL"
+
+                if snap.remoteMcpError != ""
+                  text snap.remoteMcpError font-size=12
+                    font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                    color="-exact-system-red"
+                    testId="remote-mcp-error"
+
+                text "In Claude (Settings › Plugins › Add custom connector), paste the MCP URL and approve the OAuth prompt using the Access Code above."
+                  font-size=11
+                  line-height=1.4
+                  color="-exact-secondary-label"
+
+component SettingsModals
+  props
+    snap: AppSnapshot
+    aimedCommand: VoiceCommandView
+    editorFile: string
+    editorName: string
+    editorBuiltIn: string
+    editorPhrases: EditorPhraseLine[]
+    editorApp: string
+    editorPagesOnly: bool
+    editorUrl: string
+    editorSteps: EditorStepLine[]
+    editorError: string
+    onEditCommand: action
+    onOpenCommandJson: action
+    onRevealCommandFile: action
+    onDeleteCommand: action
+    onEditorNameInput: action
+    onEditorEditPhrase: action
+    onEditorRemovePhrase: action
+    onEditorAddPhrase: action
+    onEditorSetApp: action
+    onEditorSetPagesOnly: action
+    onEditorSetUrl: action
+    onEditorSetStepKind: action
+    onEditorSetStepValue: action
+    onEditorRemoveStep: action
+    onEditorAddStep: action
+    onEditorDelete: action
+    onEditorCancel: action
+    onEditorSave: action
+  view
+    box
+      column id="command-context-menu" popover="auto" role="menu"
+        button press=onEditCommand(aimedCommand)
+          popovertarget="command-context-menu"
+          popovertargetaction="hide"
+          testId="cmd-menu-edit"
+          text "Edit…"
+        button press=onOpenCommandJson(aimedCommand.file)
+          popovertarget="command-context-menu"
+          popovertargetaction="hide"
+          testId="cmd-menu-json"
+          text "Edit as JSON…"
+        button press=onRevealCommandFile(aimedCommand.file)
+          popovertarget="command-context-menu"
+          popovertargetaction="hide"
+          testId="cmd-menu-reveal"
+          text "Show in Finder"
+        hr
+        button press=onDeleteCommand(aimedCommand.file)
+          destructive=true
+          popovertarget="command-context-menu"
+          popovertargetaction="hide"
+          testId="cmd-menu-delete"
+          text "Delete"
+
+      dialog id="action-editor-dialog"
+        testId="action-editor-dialog"
+        width="33.75rem"
+        max-width="95vw"
+        padding=0
+        border-radius=12
+        background-color="-exact-grouped-background"
+        aria-label="Edit Voice Command"
+        column height=560 max-height="90vh"
+          scroll flex=1 min-height=0 padding=20
+            column gap=16
+              column padding=12
+                border-radius=10
+                background-color="-exact-secondary-grouped-background"
+                border-width=1
+                border-style="solid"
+                border-color="-exact-separator"
+                input value=editorName
+                  input=onEditorNameInput
+                  placeholder="Name"
+                  aria-label="Name"
+                  testId="editor-name"
+
+              column gap=6
+                text "Say" font-size=12 font-weight=600 color="-exact-secondary-label"
+                column padding=12
+                  gap=8
+                  border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  if editorBuiltIn != ""
+                    row align-items="center"
+                      text `“${editorBuiltIn}”` font-size=13 color="-exact-label" flex=1
+                      text "built in" font-size=11 color="-exact-secondary-label"
+                  for ph in editorPhrases key=ph.id
+                    EditorPhraseRow(
+                      phrase=ph,
+                      onEditPhrase=onEditorEditPhrase,
+                      onRemovePhrase=onEditorRemovePhrase
+                    )
+                  row
+                    button press=onEditorAddPhrase buttonStyle="bordered" testId="editor-add-phrase"
+                      text "Add Phrase"
+                text "Any of these runs it. {name} captures words for the steps to use, e.g. {query}."
+                  font-size=11
+                  color="-exact-secondary-label"
+
+              column gap=6
+                column padding=12
+                  gap=10
+                  border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  row align-items="center" gap=8
+                    text "Works in" font-size=13 color="-exact-label" flex=1
+                    select value=editorApp
+                      change=onEditorSetApp
+                      aria-label="Works in"
+                      testId="editor-app"
+                      option "Any app" value=""
+                      for app in snap.installedApps key=app.bundleId
+                        option app.name value=app.bundleId
+                  row align-items="center" gap=8
+                    text "Only on certain pages" font-size=13 color="-exact-label" flex=1
+                    input type="checkbox" switch
+                      checked=editorPagesOnly
+                      change=onEditorSetPagesOnly
+                      aria-label="Only on certain pages"
+                      testId="editor-pages-only"
+                  if editorPagesOnly
+                    input value=editorUrl
+                      input=onEditorSetUrl
+                      placeholder="*://news.ycombinator.com/*"
+                      aria-label="Page"
+                      testId="editor-url"
+                if editorPagesOnly
+                  text "The window's web address or file; * matches anything."
+                    font-size=11
+                    color="-exact-secondary-label"
+
+              column gap=6
+                text "Then" font-size=12 font-weight=600 color="-exact-secondary-label"
+                column padding=12
+                  gap=8
+                  border-radius=10
+                  background-color="-exact-secondary-grouped-background"
+                  border-width=1
+                  border-style="solid"
+                  border-color="-exact-separator"
+                  for st in editorSteps key=st.id
+                    EditorStepRow(
+                      step=st,
+                      onSetStepKind=onEditorSetStepKind,
+                      onSetStepValue=onEditorSetStepValue,
+                      onRemoveStep=onEditorRemoveStep
+                    )
+                  row
+                    button press=onEditorAddStep buttonStyle="bordered" testId="editor-add-step"
+                      text "Add Step"
+
+          row padding="12px 16px" gap=8 align-items="center" border-top="1px solid -exact-separator"
+            if editorError != ""
+              text editorError font-size=12 color="-exact-system-red" flex=1 testId="editor-error"
+            else
+              box flex=1
+            if editorFile != ""
+              button press=onEditorDelete
+                destructive=true
+                buttonStyle="bordered"
+                testId="editor-delete"
+                text "Delete"
+            button press=onEditorCancel buttonStyle="bordered" testId="editor-cancel"
+              text "Cancel"
+            button press=onEditorSave buttonStyle="filled" testId="editor-save"
+              text "Save"

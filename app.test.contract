@@ -1,0 +1,177 @@
+test "first-run home shows the setup checklist and transitions to populated data"
+  size 1140x720
+  at "/?scenario=firstrun"
+  clock data
+  expect tree has "sidebar"
+  expect tree has "home-screen"
+  expect tree has "setup-checklist"
+  expect tree has "call-status-card"
+  type "app" "/?scenario=populated"
+  clock data
+  expect tree has "home-stats"
+  expect tree has "home-actions-card"
+  expect tree has "home-recent-meetings"
+  expect tree has "home-last-dictation"
+  tap "home-last-dictation"
+  expect text "home-last-dictation-copied" == "Copied"
+
+test "sidebar navigates meetings, meeting notes task toggle, owner reassign, and star toggle"
+  size 1140x720
+  at "/?scenario=populated"
+  clock data
+  tap "nav-meetings"
+  clock settle
+  expect tree has "meetings-list-screen"
+  expect text "meetings-title" == "All Meetings"
+  tap "meeting-row-F7982D60-2011-4EB4-B8F4-79B5077B4385"
+  clock data
+  expect tree has "meeting-notes-view"
+  expect text "meeting-detail-title" == "Kestrel Release Go-Ahead"
+  expect tree has "notes-section-summary"
+  expect tree has "notes-section-actions"
+  expect tree has "transcript-panel"
+  expect text "notes-tasks-progress" == "1 of 4 done"
+  tap "notes-task-check-12"
+  clock data
+  expect text "notes-tasks-progress" == "2 of 4 done"
+  tap "notes-task-owner-12"
+  clock settle
+  tap "owner-pick-Jonas"
+  clock data
+  tap "meeting-star-btn"
+  clock data
+  expect state detail.isStarred == false
+  tap "meeting-star-btn"
+  clock data
+  expect state detail.isStarred == true
+
+test "action items filter and grouping switch, dictations search, raw toggle, and clear dialog"
+  size 1140x720
+  at "/?scenario=populated"
+  clock data
+  tap "nav-actions"
+  clock settle
+  expect tree has "actions-screen"
+  expect text "actions-heading" == "Action Items"
+  tap "actions-filter-everyone"
+  expect state actionsFilter == "everyone"
+  tap "actions-filter-done"
+  expect state actionsFilter == "done"
+  type "actions-grouping-select" "owner"
+  expect state actionsGrouping == "owner"
+  tap "nav-dictations"
+  clock settle
+  expect tree has "dictations-screen"
+  expect text "dictations-heading" == "Dictations"
+  tap "dictation-toggle-raw-D1111111-1111-4111-8111-111111111111"
+  expect tree has "dictations-clear-btn"
+  tap "dictation-toggle-raw-D1111111-1111-4111-8111-111111111111"
+  type "dictations-search" "Kestrel"
+  expect tree missing "dictations-search-empty"
+  type "dictations-search" ""
+  tap "dictations-clear-btn"
+  clock settle
+  expect open "clear-dictations-dialog"
+  tap "clear-dictations-confirm"
+  clock data
+  expect tree has "dictations-empty"
+
+test "dictionary accepts suggestions and adds and removes custom terms"
+  size 1140x720
+  at "/?scenario=populated"
+  clock data
+  tap "nav-dictionary"
+  clock settle
+  expect tree has "dictionary-screen"
+  expect text "dictionary-heading" == "Dictionary"
+  expect tree has "dictionary-suggestions"
+  tap "dict-sug-add-kubernetes"
+  clock data
+  type "dictionary-input" "SpeechAnalyzer"
+  tap "dictionary-add-btn"
+  clock data
+  expect tree has "dict-term-SpeechAnalyzer"
+  tap "dict-remove-SpeechAnalyzer"
+  clock data
+  expect tree missing "dict-term-SpeechAnalyzer"
+
+test "menu-bar status item and tray popover show status, hotkey, meeting card, and recent history"
+  size 1140x720
+  at "/?scenario=populated"
+  clock data
+  expect tree has "status-item"
+  tap "status-item"
+  clock settle
+  expect open "tray-menu"
+  expect text "tray-title" == "Earshot"
+  expect tree has "tray-hotkey-card"
+  expect tree has "tray-meeting-card"
+  expect tree has "tray-recent"
+  tap "tray-open-meetings"
+  clock settle
+  expect tree has "meetings-list-screen"
+
+test "settings window switches across General, Dictionary, Voice Commands editor, and Agents"
+  size 540x560
+  at "/settings?scenario=populated"
+  clock data
+  expect tree has "settings-window"
+  expect tree has "settings-pane-general"
+  type "settings-hotkey" "rightOption"
+  clock data
+  expect state snap.hotkey == "rightOption"
+  type "settings-meeting-mode" "automatic"
+  clock data
+  expect state snap.meetingMode == "automatic"
+  tap "settings-tab-dictionary"
+  expect tree has "settings-pane-dictionary"
+  expect tree has "settings-dictionary-editor"
+  tap "settings-tab-commands"
+  clock data
+  expect tree has "settings-pane-commands"
+  tap "commands-new-btn"
+  clock settle
+  expect open "action-editor-dialog"
+  type "editor-name" "Open Hacker News"
+  type "editor-phrase-1" "hacker news"
+  type "editor-step-kind-2" "open_url"
+  type "editor-step-val-2" "https://news.ycombinator.com"
+  tap "editor-save"
+  clock data
+  tap "settings-tab-agents"
+  clock data
+  expect tree has "settings-pane-agents"
+  expect tree has "agents-copy-json"
+  expect tree has "agents-check-again"
+
+test "live recording view, overlay splash, listening, hands-free, and recording and call-prompt pills"
+  size 1140x720
+  at "/?scenario=live"
+  clock data
+  expect tree has "sidebar-stop-btn"
+  tap "sidebar-recent-A1111111-2222-4333-8444-555555555555"
+  clock data
+  expect tree has "live-meeting-view"
+  expect tree has "live-recording-badge"
+  expect tree has "live-stop-btn"
+  type "app" "/overlay?scenario=splash"
+  clock data
+  expect tree has "splash-pill"
+  expect text "splash-text" == "Earshot is on"
+  type "app" "/overlay?scenario=overlay_listening"
+  clock data
+  expect tree has "overlay-pill"
+  expect tree has "overlay-partial"
+  type "app" "/overlay?scenario=overlay_handsfree"
+  clock data
+  expect tree has "overlay-pill"
+  expect tree has "overlay-finish-hint"
+  type "app" "/pill?scenario=live"
+  clock data
+  expect tree has "recording-pill-horizontal"
+  expect tree has "pill-stop-btn"
+  type "app" "/pill?scenario=call_prompt"
+  clock data
+  expect tree has "pill-call-title"
+  expect tree has "pill-record-btn"
+  expect tree has "pill-not-now"
