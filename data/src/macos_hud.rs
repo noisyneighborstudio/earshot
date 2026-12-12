@@ -135,6 +135,8 @@ mod imp {
         fn objc_registerClassPair(cls: Class);
         fn class_addMethod(cls: Class, name: Sel, imp: *const c_void, types: *const c_char)
             -> bool;
+        fn class_getClassMethod(cls: Class, name: Sel) -> *mut c_void;
+        fn method_setImplementation(method: *mut c_void, imp: *const c_void) -> *const c_void;
         fn objc_retain(obj: Id) -> Id;
         fn objc_release(obj: Id);
         fn object_getClassName(obj: Id) -> *const c_char;
@@ -529,9 +531,27 @@ mod imp {
         }
     }
 
+    unsafe extern "C" fn always_overlay_scroller_style(_self: Id, _cmd: Sel) -> isize {
+        1 // NSScrollerStyleOverlay
+    }
+
+    /// Forces `+[NSScroller preferredScrollerStyle]` to return `.overlay` (1) for this process
+    /// so every `NSScrollView`, `PageScrollView`, and `ChainingScrollView` created anywhere in
+    /// the app only reveals scrollbars while actively scrolling (even with an external mouse).
+    unsafe fn install_overlay_scroller_preference() {
+        let scroller_cls = cls(c"NSScroller");
+        if scroller_cls.is_null() {
+            return;
+        }
+        let m = class_getClassMethod(scroller_cls, sel(c"preferredScrollerStyle"));
+        if !m.is_null() {
+            method_setImplementation(m, always_overlay_scroller_style as *const c_void);
+        }
+    }
+
     /// Forces macOS overlay scrollbars (`NSScrollerStyleOverlay = 1`) on every `NSScrollView`
-    /// inside a Settings window so scrollbars only appear while actively scrolling (even when an
-    /// external mouse switches `NSScroller.preferredScrollerStyle` to `.legacy`).
+    /// inside any app document window (Main and Settings) so scrollbars only appear while
+    /// actively scrolling (even when an external mouse switches system style to `.legacy`).
     unsafe fn apply_overlay_scrollers_in_view(view: Id, scroll_view_cls: Class) {
         if view.is_null() {
             return;
@@ -559,7 +579,7 @@ mod imp {
     }
 
     unsafe fn apply_overlay_scrollers_in_window(win: Id) {
-        if !is_exact_settings_window(win) {
+        if !is_exact_document_window(win) {
             return;
         }
         let sv_cls = cls(c"NSScrollView");
@@ -593,7 +613,7 @@ mod imp {
             ptr::null_mut(),
             apply_settings_overlay_scrollers_main,
         );
-        let when = dispatch_time(DISPATCH_TIME_NOW, 60_000_000); // 60ms after new tab mounts
+        let when = dispatch_time(DISPATCH_TIME_NOW, 80_000_000);
         dispatch_after_f(
             when,
             &raw const _dispatch_main_q,
@@ -633,7 +653,7 @@ mod imp {
         let visible: bool = msg0(win, sel(c"isVisible"));
         if visible {
             size_settings_window_if_needed(win);
-            if is_exact_settings_window(win) {
+            if is_exact_document_window(win) {
                 apply_overlay_scrollers_in_window(win);
                 schedule_settings_overlay_scrollers();
             }
@@ -684,6 +704,7 @@ mod imp {
 
     unsafe fn ensure_window_lifecycle_hooks() {
         WINDOW_HOOKS_INSTALLED.get_or_init(|| {
+            install_overlay_scroller_preference();
             let nc: Id = msg0(cls(c"NSNotificationCenter"), sel(c"defaultCenter"));
             if nc.is_null() {
                 return;
