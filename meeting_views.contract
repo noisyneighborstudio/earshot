@@ -252,7 +252,7 @@ component MeetingNotesView
       background-color="-exact-background"
       testId="meeting-notes-view"
       scroll flex=1 min-height=0
-        column padding="26px 32px" max-width="45rem" gap=18
+        column padding="26px 32px" gap=18
           column gap=8
             row gap=6 align-items="center"
               text detail.title font-size=24
