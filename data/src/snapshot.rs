@@ -210,6 +210,9 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
     let needs_notes_title = needs_notes_meeting
         .map(|m| m.title.clone())
         .unwrap_or_default();
+    let needs_notes_error = needs_notes_meeting
+        .and_then(|m| m.summary_error.clone())
+        .unwrap_or_default();
 
     let home_action_items: Vec<ActionItemView> = HomeLogic::open_action_items(&all_meetings, 4)
         .iter()
@@ -454,6 +457,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         home_recent_meetings,
         needs_notes_id,
         needs_notes_title,
+        needs_notes_error,
         last_dictation,
         suggestions,
         meetings: meeting_rows,

@@ -254,6 +254,17 @@ mod imp {
     static TRAY_GLOBAL_BLOCK: OnceLock<usize> = OnceLock::new();
     static TRAY_LOCAL_BLOCK: OnceLock<usize> = OnceLock::new();
     static TRAY_KEY_BLOCK: OnceLock<usize> = OnceLock::new();
+    static WINDOW_HOOKS_INSTALLED: OnceLock<()> = OnceLock::new();
+    static WINDOW_BECAME_KEY_BLOCK: OnceLock<usize> = OnceLock::new();
+    static WINDOW_RESIGN_BLOCK: OnceLock<usize> = OnceLock::new();
+    static WINDOW_CLOSE_BLOCK: OnceLock<usize> = OnceLock::new();
+    static SIZED_SETTINGS_WINDOWS: OnceLock<Mutex<std::collections::HashSet<usize>>> =
+        OnceLock::new();
+
+    const SETTINGS_DEFAULT_W: f64 = 540.0;
+    const SETTINGS_DEFAULT_H: f64 = 560.0;
+    const SETTINGS_MIN_W: f64 = 540.0;
+    const SETTINGS_MIN_H: f64 = 520.0;
 
     const BLOCK_IS_GLOBAL: i32 = 1 << 28;
 
@@ -349,6 +360,280 @@ mod imp {
             }
             objc_release(ko as Id);
         }
+    }
+
+    unsafe fn is_exact_document_window(win: Id) -> bool {
+        if win.is_null() {
+            return false;
+        }
+        let cname_ptr = object_getClassName(win);
+        if !cname_ptr.is_null() {
+            let cname = CStr::from_ptr(cname_ptr).to_string_lossy();
+            if cname.contains("Popover")
+                || cname.contains("StatusBar")
+                || cname.contains("EarshotHudPanel")
+                || cname.contains("SheetWindow")
+                || cname.contains("RoutePanel")
+                || cname.contains("MenuWindow")
+                || cname.contains("Panel")
+            {
+                return false;
+            }
+        }
+        let style_mask: usize = msg0(win, sel(c"styleMask"));
+        let titled = (style_mask & 1) != 0;
+        let closable = (style_mask & 2) != 0;
+        titled && closable
+    }
+
+    unsafe fn is_exact_settings_window(win: Id) -> bool {
+        if !is_exact_document_window(win) {
+            return false;
+        }
+        // ExactMac configures only `named == "settings"` with titled + closable, NO miniaturizable
+        // bit (1<<2), and tabbingMode == NSWindowTabbingModeDisallowed (2).
+        let style_mask: usize = msg0(win, sel(c"styleMask"));
+        let miniaturizable = (style_mask & 4) != 0;
+        if miniaturizable {
+            return false;
+        }
+        let tabbing_mode: isize = msg0(win, sel(c"tabbingMode"));
+        tabbing_mode == 2
+    }
+
+    /// Keeps NN Earshot as a `.regular` macOS app whenever Main or Settings is open so windows
+    /// never vanish behind other apps or disappear from Cmd+Tab/Dock when focus is lost, and
+    /// returns to `.accessory` (menu-bar-only) once all document windows are closed/hidden.
+    unsafe fn sync_activation_policy_now(focus_win: Id) {
+        if std::env::var_os("EXACT_AGENT").is_some() {
+            return;
+        }
+        let app: Id = msg0(cls(c"NSApplication"), sel(c"sharedApplication"));
+        if app.is_null() {
+            return;
+        }
+        let is_hidden: bool = msg0(app, sel(c"isHidden"));
+        let mut any_open = is_hidden;
+        let wins: Id = msg0(app, sel(c"windows"));
+        if !wins.is_null() {
+            let count: usize = msg0(wins, sel(c"count"));
+            for i in 0..count {
+                let w: Id = msg1(wins, sel(c"objectAtIndex:"), i);
+                if !is_exact_document_window(w) {
+                    continue;
+                }
+                let _: () = msg1(w, sel(c"setHidesOnDeactivate:"), false);
+                let visible: bool = msg0(w, sel(c"isVisible"));
+                let mini: bool = msg0(w, sel(c"isMiniaturized"));
+                if visible || mini {
+                    any_open = true;
+                }
+            }
+        }
+        let cur_policy: isize = msg0(app, sel(c"activationPolicy"));
+        let want_policy: isize = if any_open { 0 } else { 1 }; // 0 = Regular, 1 = Accessory
+        if cur_policy != want_policy {
+            let _: bool = msg1(app, sel(c"setActivationPolicy:"), want_policy);
+            if want_policy == 0 {
+                let _: () = msg1(app, sel(c"activateIgnoringOtherApps:"), true);
+                if !focus_win.is_null() {
+                    let _: () = msg1(focus_win, sel(c"makeKeyAndOrderFront:"), ptr::null_mut::<c_void>());
+                }
+            }
+        }
+    }
+
+    unsafe extern "C" fn sync_activation_policy_async(_ctx: *mut c_void) {
+        let _pool = AutoreleasePool::new();
+        sync_activation_policy_now(ptr::null_mut());
+    }
+
+    unsafe fn size_settings_window_if_needed(win: Id) {
+        if !is_exact_settings_window(win) {
+            return;
+        }
+        // Override the main window's minSize (820x540) so Settings matches Swift's compact 540x560.
+        let set_min: unsafe extern "C" fn(Id, Sel, CGSize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        set_min(
+            win,
+            sel(c"setContentMinSize:"),
+            CGSize {
+                width: SETTINGS_MIN_W,
+                height: SETTINGS_MIN_H,
+            },
+        );
+        let first_time = SIZED_SETTINGS_WINDOWS
+            .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+            .lock()
+            .map(|mut set| set.insert(win as usize))
+            .unwrap_or(false);
+        if !first_time {
+            return;
+        }
+        let cur: CGRect = msg0(win, sel(c"frame"));
+        // Resize on initial open (Exact inherits the main window's 1140x720 default and may have
+        // autosaved that wide frame in earlier versions), while preserving smaller user resizes.
+        if cur.size.width >= 800.0 {
+            let f_rect: unsafe extern "C" fn(Id, Sel, CGRect) -> CGRect =
+                std::mem::transmute(objc_msgSend as *const ());
+            let target_content = CGRect {
+                origin: CGPoint { x: 0.0, y: 0.0 },
+                size: CGSize {
+                    width: SETTINGS_DEFAULT_W,
+                    height: SETTINGS_DEFAULT_H,
+                },
+            };
+            let sized = f_rect(win, sel(c"frameRectForContentRect:"), target_content);
+            let screen: Id = msg0(win, sel(c"screen"));
+            let vis: CGRect = if !screen.is_null() {
+                msg0(screen, sel(c"visibleFrame"))
+            } else {
+                let r = cursor_screen_rect();
+                CGRect {
+                    origin: CGPoint { x: r.x, y: r.y },
+                    size: CGSize {
+                        width: r.width,
+                        height: r.height,
+                    },
+                }
+            };
+            let x = (vis.origin.x + (vis.size.width - sized.size.width) * 0.5).round();
+            let y = (vis.origin.y + (vis.size.height - sized.size.height) * 0.56).round();
+            set_panel_frame_immediate(
+                win,
+                CGRect {
+                    origin: CGPoint { x, y },
+                    size: sized.size,
+                },
+                true,
+            );
+        }
+    }
+
+    unsafe extern "C" fn on_window_became_key(_blk: *mut c_void, notif: Id) {
+        let _pool = AutoreleasePool::new();
+        if notif.is_null() {
+            return;
+        }
+        let win: Id = msg0(notif, sel(c"object"));
+        if win.is_null() {
+            return;
+        }
+        let visible: bool = msg0(win, sel(c"isVisible"));
+        if visible {
+            size_settings_window_if_needed(win);
+        }
+        if is_exact_document_window(win) {
+            let _: () = msg1(win, sel(c"setHidesOnDeactivate:"), false);
+            sync_activation_policy_now(if visible { win } else { ptr::null_mut() });
+        }
+    }
+
+    unsafe extern "C" fn on_window_resigned(_blk: *mut c_void, notif: Id) {
+        let _pool = AutoreleasePool::new();
+        if notif.is_null() {
+            return;
+        }
+        let win: Id = msg0(notif, sel(c"object"));
+        if is_exact_document_window(win) {
+            // Defer one main-queue turn so `orderOut` from hidesOnClose completes before checking.
+            dispatch_async_f(
+                &raw const _dispatch_main_q,
+                ptr::null_mut(),
+                sync_activation_policy_async,
+            );
+        }
+    }
+
+    unsafe extern "C" fn on_window_will_close(_blk: *mut c_void, notif: Id) {
+        let _pool = AutoreleasePool::new();
+        if notif.is_null() {
+            return;
+        }
+        let win: Id = msg0(notif, sel(c"object"));
+        if !win.is_null() {
+            if let Some(m) = SIZED_SETTINGS_WINDOWS.get() {
+                if let Ok(mut set) = m.lock() {
+                    set.remove(&(win as usize));
+                }
+            }
+            if is_exact_document_window(win) {
+                dispatch_async_f(
+                    &raw const _dispatch_main_q,
+                    ptr::null_mut(),
+                    sync_activation_policy_async,
+                );
+            }
+        }
+    }
+
+    unsafe fn ensure_window_lifecycle_hooks() {
+        WINDOW_HOOKS_INSTALLED.get_or_init(|| {
+            let nc: Id = msg0(cls(c"NSNotificationCenter"), sel(c"defaultCenter"));
+            if nc.is_null() {
+                return;
+            }
+            let kblk = *WINDOW_BECAME_KEY_BLOCK.get_or_init(|| {
+                Box::into_raw(Box::new(GlobalVoidBlock {
+                    isa: (&raw const _NSConcreteGlobalBlock).cast(),
+                    flags: BLOCK_IS_GLOBAL,
+                    reserved: 0,
+                    invoke: on_window_became_key,
+                    descriptor: &TRAY_VOID_DESC,
+                })) as usize
+            });
+            let rblk = *WINDOW_RESIGN_BLOCK.get_or_init(|| {
+                Box::into_raw(Box::new(GlobalVoidBlock {
+                    isa: (&raw const _NSConcreteGlobalBlock).cast(),
+                    flags: BLOCK_IS_GLOBAL,
+                    reserved: 0,
+                    invoke: on_window_resigned,
+                    descriptor: &TRAY_VOID_DESC,
+                })) as usize
+            });
+            let cblk = *WINDOW_CLOSE_BLOCK.get_or_init(|| {
+                Box::into_raw(Box::new(GlobalVoidBlock {
+                    isa: (&raw const _NSConcreteGlobalBlock).cast(),
+                    flags: BLOCK_IS_GLOBAL,
+                    reserved: 0,
+                    invoke: on_window_will_close,
+                    descriptor: &TRAY_VOID_DESC,
+                })) as usize
+            });
+            let add_obs: unsafe extern "C" fn(Id, Sel, Id, Id, Id, Id) -> Id =
+                std::mem::transmute(objc_msgSend as *const ());
+            for (name, blk) in [
+                ("NSWindowDidBecomeKeyNotification", kblk),
+                ("NSWindowDidChangeOcclusionStateNotification", kblk),
+                ("NSWindowDidResignKeyNotification", rblk),
+                ("NSWindowDidResignMainNotification", rblk),
+                ("NSWindowWillCloseNotification", cblk),
+            ] {
+                let obs = add_obs(
+                    nc,
+                    sel(c"addObserverForName:object:queue:usingBlock:"),
+                    nsstring(name),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    blk as Id,
+                );
+                if !obs.is_null() {
+                    objc_retain(obs);
+                }
+            }
+            // Catch any Settings or document window already open before HUD initialization ran.
+            let app: Id = msg0(cls(c"NSApplication"), sel(c"sharedApplication"));
+            let wins: Id = msg0(app, sel(c"windows"));
+            if !wins.is_null() {
+                let count: usize = msg0(wins, sel(c"count"));
+                for i in 0..count {
+                    let w: Id = msg1(wins, sel(c"objectAtIndex:"), i);
+                    size_settings_window_if_needed(w);
+                }
+            }
+            sync_activation_policy_now(ptr::null_mut());
+        });
     }
 
     unsafe extern "C" fn on_tray_window_became_key(_blk: *mut c_void, notif: Id) {
@@ -1367,6 +1652,7 @@ mod imp {
     unsafe extern "C" fn apply_hud_update(ctx: *mut c_void) {
         let (ov, pill) = *Box::from_raw(ctx as *mut (HudOverlayState, HudPillState));
         let _pool = AutoreleasePool::new();
+        ensure_window_lifecycle_hooks();
         let (ov_cls, pill_cls, _, tick_cls) = ensure_classes();
         let vis = cursor_screen_rect();
         let now = Instant::now();
