@@ -15,7 +15,9 @@ rm -rf dist
 mkdir -p dist bundle-macos bundle-resources
 
 # 1. Build bundled Rust MCP helper and Claude Desktop .mcpb extension before packaging the Exact macOS app.
-cargo build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp --release
+bun exact.mjs --help >/dev/null
+rust_pin=${EXACT_RUST_TOOLCHAIN:-$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(".exact/checkout/rust-toolchain.toml").text()).toolchain.channel)')}
+cargo +"$rust_pin" build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp --release
 install -m 755 target/release/earshot-mcp bundle-macos/earshot-mcp
 scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" "$version"
 

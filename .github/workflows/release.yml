@@ -26,19 +26,47 @@ jobs:
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Prepare Exact checkout & toolchain
+        run: |
+          set -euo pipefail
+          EXACT_REF=$(bun -e 'const m=/^const commit = "([0-9a-f]{40})";$/m.exec(await Bun.file("exact.mjs").text()); if (!m) { console.error("exact.mjs has no recorded commit"); process.exit(1); } console.log(m[1])')
+          EXACT_DIR="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/exact-checkout"
+          if [ ! -d "$EXACT_DIR/.git" ]; then
+            rm -rf "$EXACT_DIR"
+            git clone https://github.com/expo/exact.git "$EXACT_DIR"
+          fi
+          if ! git -C "$EXACT_DIR" cat-file -e "${EXACT_REF}^{commit}" 2>/dev/null; then
+            git -C "$EXACT_DIR" fetch origin
+          fi
+          git -C "$EXACT_DIR" checkout --detach --force "$EXACT_REF"
+          bun install --frozen-lockfile --cwd "$EXACT_DIR"
+          CARGO_BIN="${CARGO_HOME:-$HOME/.cargo}/bin"
+          export PATH="$CARGO_BIN:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/exact-rustup.sh"
+            sh "$RUNNER_TEMP/exact-rustup.sh" -y --profile minimal --default-toolchain none --no-modify-path
+          fi
+          pin=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(process.argv[1] + "/rust-toolchain.toml").text()).toolchain.channel)' "$EXACT_DIR")
+          rustup toolchain install "$pin" --profile minimal --target wasm32-unknown-unknown
+          cargo +"$pin" run --locked --manifest-path "$EXACT_DIR/vendor/ibex/crates/hermes-lean-sys-installer/Cargo.toml"
+          cargo +"$pin" fetch --locked --manifest-path "$EXACT_DIR/Cargo.toml"
+          echo "EXACT=$EXACT_DIR" >> "$GITHUB_ENV"
+          echo "EXACT_RUST_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+          echo "$CARGO_BIN" >> "$GITHUB_PATH"
       - name: Test
         run: |
           set -euo pipefail
-          export PATH="$HOME/.cargo/bin:$PATH"
           bun exact.mjs --help >/dev/null
           bun install --frozen-lockfile
           bun exact.mjs contract build app.contract --json
           mkdir -p bundle-macos bundle-resources
           bun exact.mjs mac
-          cargo test --manifest-path .exact/shells/Cargo.toml -p earshot-data
-          cargo build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp
+          cargo +"$EXACT_RUST_TOOLCHAIN" build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp
           install -m 755 target/debug/earshot-mcp bundle-macos/earshot-mcp
           scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" "0.0.0-ci"
+          cargo +"$EXACT_RUST_TOOLCHAIN" test --manifest-path .exact/shells/Cargo.toml -p earshot-data
           bun exact.mjs test macos
       - name: Import Developer ID certificate
         if: github.event_name == 'push'
@@ -82,7 +110,6 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8 }}
         run: |
           set -euo pipefail
-          export PATH="$HOME/.cargo/bin:$PATH"
           for name in EARSHOT_SIGN_IDENTITY SPARKLE_PRIVATE_KEY CLOUDFLARE_API_TOKEN; do
             [ -n "${!name}" ] || { echo "::error::secret for $name is not set"; exit 1; }
           done
