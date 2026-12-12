@@ -184,6 +184,12 @@ pub enum SpeechCommand {
 }
 
 #[derive(Debug, Clone)]
+pub struct SummarizeJob {
+    pub meeting: Meeting,
+    pub vocab: Vocabulary,
+}
+
+#[derive(Debug, Clone)]
 pub struct OverlayRuntime {
     pub phase: OverlayPhase,
     pub is_greeting: bool,
@@ -276,6 +282,7 @@ pub struct EarshotStore {
     pub remote_mcp_error: String,
     pub remote_mcp_claiming: bool,
     pub pending_speech_cmd: Option<SpeechCommand>,
+    pub pending_summarize: Option<SummarizeJob>,
     pub tray_dismiss_nonce: u64,
     pub(crate) next_mem_action_id: usize,
 }
@@ -328,6 +335,7 @@ impl EarshotStore {
             remote_mcp_error: String::new(),
             remote_mcp_claiming: false,
             pending_speech_cmd: None,
+            pending_summarize: None,
             tray_dismiss_nonce: 0,
             next_mem_action_id: 1,
         }
@@ -579,11 +587,13 @@ impl EarshotStore {
         match op {
             "noop" => ActionReplyData::ok(),
             "quit_app" => {
-                if let Some(mut curr) = self.recorder.current.clone() {
-                    if curr.ended_at.is_none() {
-                        curr.ended_at = Some(now);
+                if self.recorder.state == RecorderState::Recording {
+                    if let Some(mut curr) = self.recorder.current.clone() {
+                        if curr.ended_at.is_none() {
+                            curr.ended_at = Some(now);
+                        }
+                        self.save_meeting_in_list(curr);
                     }
-                    self.save_meeting_in_list(curr);
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 if std::env::var_os("EXACT_AGENT").is_none() {
@@ -1145,14 +1155,23 @@ impl EarshotStore {
         }
 
         let id = meeting.id;
-        self.summarize_meeting_inline(&mut meeting);
-        self.save_meeting_in_list(meeting);
-        self.recorder.state = RecorderState::Idle;
-        self.sync_native_panels();
+        self.start_or_run_summarize(meeting);
         ActionReplyData::ok_id(id.as_upper_string())
     }
 
     pub(crate) fn op_resummarize(&mut self, id_raw: &str) -> ActionReplyData {
+        if self.recorder.state == RecorderState::Recording {
+            return ActionReplyData::err("Finish recording first.");
+        }
+        if self.recorder.state == RecorderState::Summarizing {
+            let active = self
+                .recorder
+                .current
+                .as_ref()
+                .map(|m| m.id.as_upper_string())
+                .unwrap_or_default();
+            return ActionReplyData::ok_id(active);
+        }
         let target_id = if !id_raw.trim().is_empty() {
             self.resolve_meeting_uuid(id_raw)
         } else {
@@ -1171,44 +1190,24 @@ impl EarshotStore {
         for line in &mut meeting.lines {
             line.text = vocab.apply(&line.text);
         }
-        self.summarize_meeting_inline(&mut meeting);
-        self.save_meeting_in_list(meeting);
+        self.start_or_run_summarize(meeting);
         ActionReplyData::ok_id(id.as_upper_string())
     }
 
-    pub(crate) fn summarize_meeting_inline(&self, meeting: &mut Meeting) {
+    /// Starts asynchronous Claude summarization in live mode so the UI thread and store lock
+    /// never block, or synthesizes deterministic local notes immediately in test / Wasm builds.
+    pub(crate) fn start_or_run_summarize(&mut self, mut meeting: Meeting) {
         meeting.summary_error = None;
         if meeting.lines.is_empty() {
             meeting.summary_error = Some("Nothing was transcribed.".to_string());
+            self.save_meeting_in_list(meeting);
+            self.recorder.state = RecorderState::Idle;
+            self.recorder.current = None;
+            self.sync_native_panels();
             return;
         }
-        let vocab = self.vocabulary();
-        if let Some(cli) = ClaudeCLI::locate() {
-            let sys = if meeting.is_note() {
-                MeetingSummarizer::NOTE_SYSTEM
-            } else {
-                MeetingSummarizer::SYSTEM
-            };
-            match cli.run_sync(
-                "claude-opus-5-5",
-                "medium",
-                sys,
-                &MeetingSummarizer::input(meeting, &vocab),
-                300,
-            ) {
-                Ok(notes) => {
-                    if let Some(title) = MeetingTitler::from_notes(&notes) {
-                        meeting.title = title;
-                    }
-                    meeting.summary = Some(notes);
-                    meeting.adopt_action_item_owners();
-                }
-                Err(err) => {
-                    meeting.summary_error = Some(err);
-                }
-            }
-        } else if std::env::var_os("EXACT_AGENT").is_some() || cfg!(target_arch = "wasm32") {
-            // Deterministic local summary synthesis for offline Exact UI tests & Wasm preview.
+
+        if cfg!(target_arch = "wasm32") || cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
             let first_line = meeting
                 .lines
                 .first()
@@ -1223,11 +1222,68 @@ impl EarshotStore {
             );
             meeting.summary = Some(notes);
             meeting.adopt_action_item_owners();
-        } else {
-            meeting.summary_error = Some(
+            self.save_meeting_in_list(meeting);
+            self.recorder.state = RecorderState::Idle;
+            self.recorder.current = None;
+            self.sync_native_panels();
+            return;
+        }
+
+        let vocab = self.vocabulary();
+        self.save_meeting_in_list(meeting.clone());
+        self.recorder.state = RecorderState::Summarizing;
+        self.recorder.current = Some(meeting.clone());
+        self.pending_summarize = Some(SummarizeJob { meeting, vocab });
+        self.sync_native_panels();
+    }
+
+    /// Runs the headless Claude CLI summarization off the UI thread with no store lock held.
+    pub(crate) fn run_claude_summarize(
+        meeting: &Meeting,
+        vocab: &Vocabulary,
+    ) -> Result<String, String> {
+        if meeting.lines.is_empty() {
+            return Err("Nothing was transcribed.".to_string());
+        }
+        let Some(cli) = ClaudeCLI::locate() else {
+            return Err(
                 "Claude Code CLI not found. Install it, or turn off Claude features in Settings."
                     .to_string(),
             );
+        };
+        let sys = if meeting.is_note() {
+            MeetingSummarizer::NOTE_SYSTEM
+        } else {
+            MeetingSummarizer::SYSTEM
+        };
+        cli.run_sync(
+            "claude-opus-5-5",
+            "medium",
+            sys,
+            &MeetingSummarizer::input(meeting, vocab),
+            300,
+        )
+    }
+
+    pub(crate) fn apply_summary_result(
+        meeting: &mut Meeting,
+        original_title: &str,
+        result: Result<String, String>,
+    ) {
+        match result {
+            Ok(notes) => {
+                meeting.summary_error = None;
+                if meeting.title == original_title {
+                    if let Some(title) = MeetingTitler::from_notes(&notes) {
+                        meeting.title = title;
+                    }
+                }
+                meeting.summary = Some(notes);
+                meeting.adopt_action_item_owners();
+            }
+            Err(err) => {
+                meeting.summary_error = Some(err);
+            }
         }
     }
 

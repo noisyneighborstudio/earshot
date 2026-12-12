@@ -144,11 +144,13 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
 
     // Merge live current recording with saved meetings for display lists
     let mut all_meetings = store.meetings.clone();
-    if let Some(curr) = &store.recorder.current {
-        if let Some(pos) = all_meetings.iter().position(|m| m.id == curr.id) {
-            all_meetings[pos] = curr.clone();
-        } else {
-            all_meetings.insert(0, curr.clone());
+    if store.recorder.state == RecorderState::Recording {
+        if let Some(curr) = &store.recorder.current {
+            if let Some(pos) = all_meetings.iter().position(|m| m.id == curr.id) {
+                all_meetings[pos] = curr.clone();
+            } else {
+                all_meetings.insert(0, curr.clone());
+            }
         }
     }
     all_meetings.sort_by_key(|a| std::cmp::Reverse(a.started_at));
@@ -504,13 +506,17 @@ pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> 
             ..MeetingDetailView::default()
         };
     };
-    let meeting_opt = store
-        .recorder
-        .current
-        .as_ref()
-        .filter(|m| m.id == uuid)
-        .cloned()
-        .or_else(|| store.meetings.iter().find(|m| m.id == uuid).cloned());
+    let meeting_opt = if store.recorder.state == RecorderState::Recording {
+        store
+            .recorder
+            .current
+            .as_ref()
+            .filter(|m| m.id == uuid)
+            .cloned()
+            .or_else(|| store.meetings.iter().find(|m| m.id == uuid).cloned())
+    } else {
+        store.meetings.iter().find(|m| m.id == uuid).cloned()
+    };
     let Some(meeting) = meeting_opt else {
         return MeetingDetailView {
             id: uuid.as_upper_string(),
