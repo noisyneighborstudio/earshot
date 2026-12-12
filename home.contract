@@ -11,26 +11,22 @@ component Chip
     row padding="2px 8px" border-radius=999 background-color=bg align-items="center"
       text label font-size=11 font-weight=(bold ? 600 : 500) color=fg
 
-component StatCard
+component MetricCell
   props
     label: string
     value: string
     detail: string
     valueTestId: string
   view
-    column flex=1
-      min-width=200
-      padding="14px 16px"
-      gap=4
-      border-radius=12
-      background-color="surface.stat"
+    column flex=1 min-width=160 gap=3
       text label font-size=11 color="-exact-secondary-label"
-      text value font-size=22
-        font-weight=700
-        color="-exact-label"
-        font-variant-numeric="tabular-nums"
-        testId=valueTestId
-      text detail font-size=11 color="text.detail"
+      row gap=8 align-items="baseline" flex-wrap="wrap"
+        text value font-size=18
+          font-weight=700
+          color="-exact-label"
+          font-variant-numeric="tabular-nums"
+          testId=valueTestId
+        text detail font-size=11 color="-exact-secondary-label"
 
 component SetupRow
   props
@@ -39,16 +35,26 @@ component SetupRow
     grantKind: string
     onGrant: action
   view
-    row gap=10 align-items="center"
+    row gap=10 padding="10px 14px" align-items="center"
       image (done ? "symbol:select-fill" : "symbol:circle")
-        width=16
-        height=16
-        color=(done ? "status.detected" : "-exact-secondary-label")
+        width=15
+        height=15
+        color=(done ? "status.detected" : "text.tertiary")
         aria-hidden=true
       text title font-size=13 color="-exact-label" flex=1
       if not done and grantKind != ""
-        button press=onGrant(grantKind) buttonStyle="bordered" testId=`home-grant-${grantKind}`
-          text "Grant" font-size=11
+        button press=onGrant(grantKind)
+          appearance="none"
+          padding="4px 10px"
+          border-radius=6
+          background-color="surface.keycap"
+          border-width=1
+          border-style="solid"
+          border-color="border.subtle"
+          testId=`home-grant-${grantKind}`
+          :hover
+            background-color="surface.hover"
+          text "Grant" font-size=11 font-weight=500 color="-exact-label"
 
 component HomeActionRow
   props
@@ -56,7 +62,7 @@ component HomeActionRow
     onToggleTask: action
     onOpenMeeting: action
   view
-    row gap=10 align-items="flex-start"
+    row gap=10 padding="10px 14px" align-items="flex-start"
       input type="checkbox"
         checked=item.done
         change=onToggleTask(item.meetingId, `${item.line}`)
@@ -67,9 +73,10 @@ component HomeActionRow
         flex=1
         min-width=0
         text-align="left"
+        border-radius=6
         testId=`home-task-open-${item.id}`
         column gap=2 align-items="flex-start"
-          text item.text font-size=13 color="-exact-label"
+          text item.text font-size=13 line-height=1.32 color="-exact-label"
           text `${item.meetingTitle} · ${item.meetingDateRelative}` font-size=11
             color="-exact-secondary-label"
       if item.owner != ""
@@ -80,27 +87,36 @@ component HomeActionRow
           bold=true
         )
 
-component HomeRecentMeetingCard
+component HomeRecentMeetingRow
   props
     meeting: MeetingRowView
     onOpenMeeting: action
   view
     button press=onOpenMeeting(meeting.id)
       appearance="none"
-      padding="12px 14px"
-      border-radius=12
-      border-width=1
-      border-style="solid"
-      border-color="-exact-separator"
+      padding="11px 14px"
       text-align="left"
       testId=`home-meeting-${meeting.id}`
       :hover
         background-color="surface.hover"
-      column gap=4 align-items="flex-start"
-        text meeting.title font-size=13 font-weight=600 color="-exact-label"
-        text meeting.meta font-size=11 color="-exact-secondary-label"
+      column gap=4 align-items="flex-start" align-self="stretch"
+        row gap=8 align-items="baseline" align-self="stretch"
+          text meeting.title font-size=13
+            font-weight=600
+            color="-exact-label"
+            flex=1
+            white-space="nowrap"
+            overflow="hidden"
+            text-overflow="ellipsis"
+          text meeting.meta font-size=11
+            color="-exact-secondary-label"
+            font-variant-numeric="tabular-nums"
+            white-space="nowrap"
         if meeting.summaryLine != ""
-          text meeting.summaryLine font-size=11 color="text.detail"
+          text meeting.summaryLine font-size=12
+            line-height=1.38
+            color="-exact-secondary-label"
+            line-clamp=2
 
 component HomeSuggestionBox
   props
@@ -111,24 +127,40 @@ component HomeSuggestionBox
     row flex=1
       min-width=280
       gap=12
-      padding="12px 16px"
-      border-radius=12
+      padding="12px 14px"
+      border-radius=11
+      background-color="surface.tray.strip"
       border-width=1
-      border-style="dashed"
-      border-color="-exact-separator"
+      border-style="solid"
+      border-color="border.hairline"
       align-items="center"
       testId="home-suggestion-card"
-      text flex=1 font-size=11 color="-exact-label"
+      image "symbol:icon.character-book-closed" width=15
+        height=15
+        color="-exact-secondary-label"
+        aria-hidden=true
+      text flex=1 font-size=12 line-height=1.35 color="-exact-label"
         text "You've corrected "
         text `“${suggestion.word}”` font-weight=600
-        text ` ${suggestion.count} ${suggestion.count == 1 ? "time" : "times"}. Add it so dictation spells it right?`
+        text ` ${suggestion.count} ${suggestion.count == 1 ? "time" : "times"}. Add to dictionary?`
       button press=onDismiss(suggestion.id)
         appearance="none"
+        padding="4px 8px"
+        border-radius=6
         color="-exact-secondary-label"
         testId="home-suggestion-dismiss"
-        text "Not Now" font-size=11
-      button press=onAccept(suggestion.id) buttonStyle="filled" testId="home-suggestion-add"
-        text "Add" font-size=11
+        :hover
+          background-color="surface.hover"
+          color="-exact-label"
+        text "Dismiss" font-size=11 font-weight=500
+      button press=onAccept(suggestion.id)
+        appearance="none"
+        padding="5px 11px"
+        border-radius=6
+        background-color="AccentColor"
+        color="pill.fg"
+        testId="home-suggestion-add"
+        text "Add" font-size=11 font-weight=600 color="pill.fg"
 
 component HomeView
   props
@@ -157,10 +189,11 @@ component HomeView
       height="100%"
       background-color="-exact-background"
       testId="home-screen"
-      column padding="30px 34px" max-width="62.5rem" gap=22
+      column padding="26px 32px 32px 32px" max-width="62.5rem" gap=20
+        // Top greeting + live status + shortcut reference
         row gap=16 align-items="flex-end" justify-content="space-between" flex-wrap="wrap"
-          column gap=4
-            text greetingText font-size=26
+          column gap=5
+            text greetingText font-size=24
               font-weight=700
               color="-exact-label"
               testId="home-greeting"
@@ -175,143 +208,209 @@ component HomeView
             text "anywhere to dictate" font-size=11 color="-exact-secondary-label"
 
         if snap.isFirstRun
-          column padding="16px 18px"
-            gap=12
-            border-radius=12
+          column gap=8
+            text "Get set up" font-size=13
+              font-weight=600
+              color="-exact-label"
+              padding="0px 2px"
+            column border-radius=11
+              background-color="surface.tray.card"
+              border-width=1
+              border-style="solid"
+              border-color="border.hairline"
+              testId="setup-checklist"
+              SetupRow(
+                done=snap.micGranted,
+                title="Microphone access",
+                grantKind="microphone",
+                onGrant=onGrant
+              )
+              box height=1 background-color="border.hairline"
+              SetupRow(
+                done=snap.axGranted,
+                title="Accessibility access",
+                grantKind="accessibility",
+                onGrant=onGrant
+              )
+              box height=1 background-color="border.hairline"
+              SetupRow(
+                done=snap.inputGranted,
+                title="Input Monitoring access",
+                grantKind="inputMonitoring",
+                onGrant=onGrant
+              )
+              box height=1 background-color="border.hairline"
+              SetupRow(done=snap.speechReady, title=speechLabel, grantKind="", onGrant=onGrant)
+              box height=1 background-color="border.hairline"
+              SetupRow(
+                done=snap.claudeFound,
+                title=(snap.claudeFound ? "Claude Code found for meeting notes" : "Install Claude Code for meeting notes"),
+                grantKind="",
+                onGrant=onGrant
+              )
+              box height=1 background-color="border.hairline"
+              row gap=6 padding="10px 14px" align-items="center"
+                text "Then hold" font-size=12 color="-exact-secondary-label"
+                Keycap(label=keyLabel)
+                text "and speak, anywhere." font-size=12 color="-exact-secondary-label"
+        else
+          // Unified compact metric ledger (replaces 3 oversized KPI cards)
+          row padding="12px 16px"
+            gap=16
+            border-radius=11
+            background-color="surface.tray.strip"
             border-width=1
             border-style="solid"
-            border-color="-exact-separator"
-            testId="setup-checklist"
-            text "Get set up" font-size=14 font-weight=700 color="-exact-label"
-            SetupRow(
-              done=snap.micGranted,
-              title="Microphone access",
-              grantKind="microphone",
-              onGrant=onGrant
-            )
-            SetupRow(
-              done=snap.axGranted,
-              title="Accessibility access",
-              grantKind="accessibility",
-              onGrant=onGrant
-            )
-            SetupRow(
-              done=snap.inputGranted,
-              title="Input Monitoring access",
-              grantKind="inputMonitoring",
-              onGrant=onGrant
-            )
-            SetupRow(done=snap.speechReady, title=speechLabel, grantKind="", onGrant=onGrant)
-            SetupRow(
-              done=snap.claudeFound,
-              title=(snap.claudeFound ? "Claude Code found for meeting notes" : "Install Claude Code for meeting notes"),
-              grantKind="",
-              onGrant=onGrant
-            )
-            row gap=6 padding-top=4 align-items="center"
-              text "Then hold" font-size=13 color="-exact-label"
-              Keycap(label=keyLabel)
-              text "and speak, anywhere." font-size=13 color="-exact-label"
-        else
-          row gap=12 flex-wrap="wrap" testId="home-stats"
-            StatCard(
+            border-color="border.hairline"
+            align-items="center"
+            flex-wrap="wrap"
+            testId="home-stats"
+            MetricCell(
               label="Dictated today",
               value=(snap.wordsDictatedToday == "" ? "0 words" : snap.wordsDictatedToday),
               detail=(snap.typingSavedDetail == "" ? "About 0 min of typing saved" : snap.typingSavedDetail),
               valueTestId="stat-words"
             )
-            StatCard(
+            box width=1 height=32 background-color="border.hairline"
+            MetricCell(
               label="Meetings today",
               value=(snap.meetingsTodayValue == "" ? "0" : snap.meetingsTodayValue),
               detail=(snap.meetingsTodayDetail == "" ? "No meetings yet" : snap.meetingsTodayDetail),
               valueTestId="stat-meetings"
             )
-            StatCard(
+            box width=1 height=32 background-color="border.hairline"
+            MetricCell(
               label="Open action items",
               value=(snap.openActionItemsValue == "" ? "0" : snap.openActionItemsValue),
               detail=(snap.myOpenActionItemsDetail == "" ? "0 assigned to you" : snap.myOpenActionItemsDetail),
               valueTestId="stat-actions"
             )
 
-          row gap=16 align-items="flex-start" flex-wrap="wrap"
-            column flex=1
-              min-width=340
-              padding="16px 18px"
-              gap=12
-              border-radius=12
-              border-width=1
-              border-style="solid"
-              border-color="-exact-separator"
-              testId="home-actions-card"
-              row align-items="center"
-                text "Action items" font-size=14 font-weight=700 color="-exact-label" flex=1
+          // Unfinished meeting notes prompt (elevated above the 2-column workspace)
+          if snap.needsNotesId != ""
+            row gap=10
+              padding="10px 14px"
+              border-radius=10
+              background-color="status.warning.bg"
+              align-items="center"
+              testId="home-needs-notes-banner"
+              image "symbol:icon.exclamationmark-triangle-fill" width=13
+                height=13
+                color="status.warning"
+                aria-hidden=true
+              text flex=1 font-size=12 color="-exact-label"
+                text snap.needsNotesTitle font-weight=600
+                text " was saved without notes."
+              button press=onResummarize(snap.needsNotesId)
+                disabled=(snap.recorderState != "idle")
+                appearance="none"
+                padding="5px 11px"
+                border-radius=6
+                background-color="surface.tray.card"
+                border-width=1
+                border-style="solid"
+                border-color="border.subtle"
+                testId="home-write-notes"
+                :hover
+                  background-color="surface.hover"
+                text "Write Notes" font-size=11 font-weight=600 color="-exact-label"
+
+          // Primary two-column workspace: aligned headers + unified grouped list chrome
+          row gap=18 align-items="flex-start" flex-wrap="wrap"
+            column flex=1.12 min-width=340 gap=8
+              row padding="0px 2px" align-items="center"
+                text "Action items" font-size=13 font-weight=600 color="-exact-label" flex=1
                 button press=onViewAllActions
                   appearance="none"
-                  color="-exact-link"
-                  testId="home-view-all-actions"
-                  text "View all" font-size=11
-              if snap.homeActionItems.length == 0
-                text "Nothing open. Action items from meeting notes show up here."
-                  font-size=13
                   color="-exact-secondary-label"
-              for item in snap.homeActionItems key=item.id
-                HomeActionRow(item=item, onToggleTask=onToggleTask, onOpenMeeting=onOpenMeeting)
+                  testId="home-view-all-actions"
+                  :hover
+                    color="-exact-label"
+                  text "View all" font-size=11 font-weight=500
+              column border-radius=11
+                background-color="surface.tray.card"
+                border-width=1
+                border-style="solid"
+                border-color="border.hairline"
+                testId="home-actions-card"
+                if snap.homeActionItems.length == 0
+                  text "Nothing open. Action items from meeting notes show up here."
+                    font-size=12
+                    color="-exact-secondary-label"
+                    padding="14px"
+                for item, idx in snap.homeActionItems key=item.id
+                  if idx > 0
+                    box height=1 background-color="border.hairline"
+                  HomeActionRow(item=item, onToggleTask=onToggleTask, onOpenMeeting=onOpenMeeting)
 
-            column flex=1 min-width=280 gap=10 testId="home-recent-meetings"
-              row align-items="center"
-                text "Recent meetings" font-size=14 font-weight=700 color="-exact-label" flex=1
+            column flex=1 min-width=300 gap=8 testId="home-recent-meetings"
+              row padding="0px 2px" align-items="center"
+                text "Recent meetings" font-size=13 font-weight=600 color="-exact-label" flex=1
                 button press=onViewAllMeetings
                   appearance="none"
-                  color="-exact-link"
-                  testId="home-all-meetings"
-                  text "All meetings" font-size=11
-              if snap.homeRecentMeetings.length == 0 and snap.needsNotesId == ""
-                text "Earshot offers to take notes when it detects a call."
-                  font-size=13
                   color="-exact-secondary-label"
-              for meeting in snap.homeRecentMeetings key=meeting.id
-                HomeRecentMeetingCard(meeting=meeting, onOpenMeeting=onOpenMeeting)
-              if snap.needsNotesId != ""
-                row gap=12
-                  padding="12px 14px"
-                  border-radius=12
-                  background-color="status.warning.bg"
-                  align-items="center"
-                  testId="home-needs-notes-banner"
-                  text flex=1 font-size=11 color="-exact-label"
-                    text snap.needsNotesTitle font-weight=600
-                    text " was saved without notes."
-                  button press=onResummarize(snap.needsNotesId)
-                    disabled=(snap.recorderState != "idle")
-                    buttonStyle="bordered"
-                    testId="home-write-notes"
-                    text "Write Notes" font-size=11
+                  testId="home-all-meetings"
+                  :hover
+                    color="-exact-label"
+                  text "All meetings" font-size=11 font-weight=500
+              column border-radius=11
+                background-color="surface.tray.card"
+                border-width=1
+                border-style="solid"
+                border-color="border.hairline"
+                overflow="hidden"
+                if snap.homeRecentMeetings.length == 0
+                  text "Earshot offers to take notes when it detects a call."
+                    font-size=12
+                    color="-exact-secondary-label"
+                    padding="14px"
+                for meeting, idx in snap.homeRecentMeetings key=meeting.id
+                  if idx > 0
+                    box height=1 background-color="border.hairline"
+                  HomeRecentMeetingRow(meeting=meeting, onOpenMeeting=onOpenMeeting)
 
-          row gap=16 align-items="flex-start" flex-wrap="wrap"
+          // Utility row: Last dictation (click-to-copy) + Dictionary suggestion
+          row gap=18 align-items="stretch" flex-wrap="wrap"
             match snap.lastDictation
               case some(entry)
                 button press=onCopyLastDictation(entry.display)
                   appearance="none"
-                  flex=1
+                  flex=1.12
                   min-width=340
-                  padding="12px 16px"
-                  border-radius=12
-                  background-color="surface.stat"
+                  padding="12px 14px"
+                  border-radius=11
+                  background-color="surface.tray.strip"
+                  border-width=1
+                  border-style="solid"
+                  border-color="border.hairline"
                   text-align="left"
                   title="Click to copy"
                   testId="home-last-dictation"
-                  column gap=6 align-items="flex-start"
-                    row align-items="center" align-self="stretch"
-                      text "Last dictation" font-size=13 font-weight=700 color="-exact-label" flex=1
+                  :hover
+                    background-color="surface.hover"
+                  column gap=5 align-items="flex-start" align-self="stretch"
+                    row gap=8 align-items="center" align-self="stretch"
+                      text "Last dictation" font-size=12 font-weight=600 color="-exact-label" flex=1
                       if copiedLastDictation
-                        text "Copied" font-size=11
-                          color="text.detail"
-                          testId="home-last-dictation-copied"
+                        row gap=3 align-items="center"
+                          image "symbol:checkmark" width=11
+                            height=11
+                            color="status.detected"
+                            aria-hidden=true
+                          text "Copied" font-size=11
+                            font-weight=500
+                            color="status.detected"
+                            testId="home-last-dictation-copied"
                       else
-                        text (entry.app != "" ? `${entry.relativeTime} · ${entry.app}` : entry.relativeTime)
-                          font-size=11
-                          color="-exact-secondary-label"
-                    text entry.display font-size=13 color="-exact-label"
+                        row gap=6 align-items="center"
+                          text (entry.app != "" ? `${entry.relativeTime} · ${entry.app}` : entry.relativeTime)
+                            font-size=11
+                            color="-exact-secondary-label"
+                          image "symbol:copy" width=11
+                            height=11
+                            color="text.tertiary"
+                            aria-hidden=true
+                    text entry.display font-size=13 line-height=1.35 color="-exact-label"
               case none
                 box
             match first(snap.suggestions)

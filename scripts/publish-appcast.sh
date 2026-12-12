@@ -21,29 +21,66 @@ artifact="dist/NN-Earshot-$version.zip"
 info="$app/Contents/Info.plist"
 feed=$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$info")
 minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$info")
-
-# Sign Ed25519 archive digest with Sparkle's EdDSA key (via sign_update or OpenSSL Ed25519 key).
-sign_update="${SPARKLE_SIGN_UPDATE:-sign_update}"
-signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sign_update" -f - -p "$artifact")
-[[ ${#signature} -eq 88 ]] || { echo "✗ unexpected signature from sign_update" >&2; exit 1; }
-
-# Verify Ed25519 signature against SUPublicEDKey using OpenSSL (zero Swift).
 public_key=$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$info")
-verify_tmp=$(mktemp -d)
-trap 'rm -rf "$verify_tmp"' EXIT
-/usr/bin/python3 -I - "$public_key" "$signature" "$verify_tmp" <<'PY'
-import base64, sys
-pub_raw = base64.b64decode(sys.argv[1])
-sig_raw = base64.b64decode(sys.argv[2])
-if len(pub_raw) != 32 or len(sig_raw) != 64:
-    sys.exit("invalid Ed25519 key or signature length")
-# RFC 8410 ASN.1 SubjectPublicKeyInfo header for Ed25519 (OID 1.3.101.112)
-spki_der = bytes.fromhex("302a300506032b6570032100") + pub_raw
-pem = b"-----BEGIN PUBLIC KEY-----\n" + base64.encodebytes(spki_der) + b"-----END PUBLIC KEY-----\n"
-open(sys.argv[3] + "/pub.pem", "wb").write(pem)
-open(sys.argv[3] + "/sig.bin", "wb").write(sig_raw)
-PY
-/usr/bin/openssl pkeyutl -verify -pubin -inkey "$verify_tmp/pub.pem" -rawin -in "$artifact" -sigfile "$verify_tmp/sig.bin" >/dev/null \
+
+# Sign Ed25519 archive digest with Sparkle's EdDSA key.
+# Prefer Sparkle's bundled sign_update tool (handles both 32-byte seeds and legacy 64-byte keys);
+# fall back to Bun's node:crypto Ed25519 when sign_update is not present.
+sign_update=""
+if [[ -n ${SPARKLE_SIGN_UPDATE:-} && -x ${SPARKLE_SIGN_UPDATE} ]]; then
+    sign_update="$SPARKLE_SIGN_UPDATE"
+elif command -v sign_update >/dev/null 2>&1; then
+    sign_update=$(command -v sign_update)
+else
+    sign_update=$(find target .exact build -type f -name sign_update -perm -u+x 2>/dev/null | head -n 1 || true)
+fi
+
+if [[ -n $sign_update ]]; then
+    # Key via stdin: never on disk, never in argv.
+    signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sign_update" -f - -p "$artifact")
+else
+    signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | bun -e '
+import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const rawKey = Buffer.from(readFileSync(0, "utf8").trim(), "base64");
+const pubRaw = Buffer.from(process.argv[2].trim(), "base64");
+let seed;
+if (rawKey.length === 32) {
+  seed = rawKey;
+} else if (rawKey.length === 64 && rawKey.subarray(32).equals(pubRaw)) {
+  seed = rawKey.subarray(0, 32);
+} else {
+  console.error(`Unsupported SPARKLE_PRIVATE_KEY length (${rawKey.length} bytes) without sign_update`);
+  process.exit(1);
+}
+const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+const priv = crypto.createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" });
+const sig = crypto.sign(null, readFileSync(process.argv[1]), priv);
+process.stdout.write(sig.toString("base64"));
+' "$artifact" "$public_key")
+fi
+[[ ${#signature} -eq 88 ]] || { echo "✗ unexpected signature length (${#signature})" >&2; exit 1; }
+
+# Verify Ed25519 signature against SUPublicEDKey using Bun's node:crypto (macOS /usr/bin/openssl
+# is LibreSSL and does not support Ed25519 pkeyutl -rawin).
+bun -e '
+import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const pubRaw = Buffer.from(process.argv[1].trim(), "base64");
+const sigRaw = Buffer.from(process.argv[2].trim(), "base64");
+if (pubRaw.length !== 32 || sigRaw.length !== 64) {
+  console.error("Invalid Ed25519 public key or signature length");
+  process.exit(1);
+}
+const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), pubRaw]);
+const pub = crypto.createPublicKey({ key: spki, format: "der", type: "spki" });
+if (!crypto.verify(null, readFileSync(process.argv[3]), pub, sigRaw)) {
+  console.error("Signature verification failed");
+  process.exit(1);
+}
+' "$public_key" "$signature" "$artifact" \
     || { echo "✗ SPARKLE_PRIVATE_KEY does not match SUPublicEDKey" >&2; exit 1; }
 
 put() { # <object> <file> <content-type> <cache-control>
