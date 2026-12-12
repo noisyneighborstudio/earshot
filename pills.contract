@@ -1,0 +1,576 @@
+use AppSnapshot, OverlayStateView, PillStateView from "./shapes.contract"
+
+keyframes splashCapsule
+  0% opacity=0 scale=0.3
+  10% opacity=1 scale=1.08
+  22% opacity=1 scale=1
+  82% opacity=1 scale=1
+  90% opacity=1 scale=1.05
+  100% opacity=0 scale=0.25
+
+keyframes splashLabel
+  0% opacity=0
+  14% opacity=0
+  26% opacity=1
+  80% opacity=1
+  90% opacity=0
+  100% opacity=0
+
+keyframes pulseDot
+  50% opacity=0.45
+
+fn meterBarPx(v: number, compact: bool): number = (
+  compact
+  ? max(3, min(14, round(v > 1 ? v * 0.7 : 3 + 11 * max(0, v))))
+  : max(4, min(20, round(v > 1 ? v : 4 + 16 * max(0, v))))
+)
+
+component LevelMeter
+  props
+    b0: number
+    b1: number
+    b2: number
+    b3: number
+    b4: number
+    tint: string
+    compact: bool
+  view
+    row height=(compact ? 14 : 20) gap=(compact ? 2 : 3) align-items="center" aria-hidden=true
+      box width=(compact ? 2 : 3)
+        height=meterBarPx(b0, compact)
+        border-radius=999
+        background-color=tint
+        transition="height 80ms ease-out"
+      box width=(compact ? 2 : 3)
+        height=meterBarPx(b1, compact)
+        border-radius=999
+        background-color=tint
+        transition="height 80ms ease-out"
+      box width=(compact ? 2 : 3)
+        height=meterBarPx(b2, compact)
+        border-radius=999
+        background-color=tint
+        transition="height 80ms ease-out"
+      box width=(compact ? 2 : 3)
+        height=meterBarPx(b3, compact)
+        border-radius=999
+        background-color=tint
+        transition="height 80ms ease-out"
+      box width=(compact ? 2 : 3)
+        height=meterBarPx(b4, compact)
+        border-radius=999
+        background-color=tint
+        transition="height 80ms ease-out"
+
+component PillActionBtn
+  props
+    label: string
+    press: action
+    btnTestId: string
+  view
+    button press=press
+      appearance="none"
+      height=26
+      padding="0px 10px"
+      border-radius=999
+      background-color="pill.btn"
+      color="pill.fg"
+      display="flex"
+      align-items="center"
+      justify-content="center"
+      testId=btnTestId
+      :active
+        background-color="pill.btn.active"
+      text label font-size=11 font-weight=600
+
+fn noticeSymbol(kind: string): string = (
+  kind == "clipboard"
+  ? "symbol:icon.doc-on-clipboard"
+  : kind == "error"
+  ? "symbol:icon.exclamationmark-circle"
+  : kind == "question"
+  ? "symbol:icon.questionmark-circle-fill"
+  : "symbol:select-fill"
+)
+
+fn noticeTint(kind: string): string = (
+  kind == "clipboard"
+  ? "status.warning"
+  : kind == "error"
+  ? "pill.error"
+  : "pill.command"
+)
+
+component SplashPill
+  view
+    row height=44
+      min-width=44
+      padding="0px 18px"
+      gap=10
+      border-radius=999
+      background-color="pill.overlay.bg"
+      border-width=1.5
+      border-style="solid"
+      border-color="pill.live"
+      align-items="center"
+      justify-content="center"
+      animation="splashCapsule 2400ms ease-out both"
+      testId="splash-pill"
+      row gap=10 align-items="center" animation="splashLabel 2400ms ease-out both"
+        image "symbol:waveform" width=15 height=15 color="pill.live" aria-hidden=true
+        text "Earshot is on" font-size=14 font-weight=600 color="pill.fg" testId="splash-text"
+
+component OverlayOptionBtn
+  props
+    label: string
+    idx: number
+    onChoose: action
+  view
+    PillActionBtn(label=label, press=onChoose(`${idx}`), btnTestId=`overlay-opt-${idx}`)
+
+component OverlayWindow
+  props
+    ov: OverlayStateView
+    onHoverEnter: action
+    onOverlayRemember: action
+    onOverlayEdit: action
+    onOverlayUndo: action
+    onOverlayChoose: action
+    onOverlayDismissQuestion: action
+  derive isSplash = ov.isGreeting and (ov.phase == "idle" or ov.phase == "") and ov.noticeKind == ""
+  derive handsFree = ov.phase == "handsFree" or ov.phase == "handsfree" or ov.phase == "listening_handsfree"
+  derive isListening = ov.phase == "listening" or handsFree
+  derive keyShort = ov.hotkeyShort == "" ? "fn" : ov.hotkeyShort
+  view
+    row width="100%"
+      height="100%"
+      min-height=72
+      align-items="center"
+      justify-content="center"
+      color-scheme="dark"
+      testId="overlay-window"
+      if isSplash
+        SplashPill()
+      else
+        row min-height=44
+          max-width="30rem"
+          padding=(handsFree ? "6px 8px 6px 14px" : "6px 18px 6px 14px")
+          gap=12
+          border-radius=999
+          background-color="pill.overlay.bg"
+          border-width=1
+          border-style="solid"
+          border-color="pill.border"
+          align-items="center"
+          hover=onHoverEnter
+          testId="overlay-pill"
+          if isListening
+            LevelMeter(
+              b0=ov.bar0,
+              b1=ov.bar1,
+              b2=ov.bar2,
+              b3=ov.bar3,
+              b4=ov.bar4,
+              tint=(ov.isCommand ? "pill.command" : "pill.live"),
+              compact=false
+            )
+            if ov.isCommand
+              row height=22
+                padding="0px 8px"
+                border-radius=999
+                background-color="pill.command.bg"
+                align-items="center"
+                testId="overlay-command-badge"
+                text "Command" font-size=11 font-weight=600 color="pill.fg"
+            if handsFree
+              image "symbol:icon.lock-fill" width=12 height=12 color="pill.fg" aria-hidden=true
+              text (ov.partial == "" ? "Hands-free" : ov.partial) font-size=14
+                color="pill.fg.muted"
+                flex=1
+                min-width=0
+                white-space="nowrap"
+                overflow="hidden"
+                text-overflow="ellipsis"
+                testId="overlay-partial"
+              row height=28
+                padding="0px 10px"
+                gap=4
+                border-radius=999
+                background-color="pill.border"
+                align-items="center"
+                testId="overlay-finish-hint"
+                text "Press" font-size=11 font-weight=500 color="pill.fg"
+                row padding="1px 5px" border-radius=4 background-color="pill.key"
+                  text keyShort font-size=11 font-weight=600 color="pill.fg"
+                text "to finish" font-size=11 font-weight=500 color="pill.fg"
+            else if ov.partial == ""
+              text "Listening…" font-size=14 color="pill.fg.muted" testId="overlay-partial"
+            else
+              text ov.partial font-size=14
+                color="pill.fg"
+                white-space="nowrap"
+                overflow="hidden"
+                text-overflow="ellipsis"
+                testId="overlay-partial"
+          else if ov.phase == "processing"
+            progress aria-label="Processing"
+            text (ov.askingClaude ? "Asking Claude…" : ov.isCommand ? "Working…" : "Writing…")
+              font-size=14
+              color="pill.fg.muted"
+              testId="overlay-processing"
+          else if ov.noticeKind != ""
+            image noticeSymbol(ov.noticeKind) width=15
+              height=15
+              color=noticeTint(ov.noticeKind)
+              aria-hidden=true
+            text ov.noticeText font-size=14
+              color="pill.fg"
+              flex=1
+              min-width=0
+              testId="overlay-notice-text"
+            if ov.offerPhrase != ""
+              PillActionBtn(
+                label=`Remember “${ov.offerPhrase}”`,
+                press=onOverlayRemember,
+                btnTestId="overlay-remember"
+              )
+            if ov.hasEdit
+              PillActionBtn(label="Edit", press=onOverlayEdit, btnTestId="overlay-edit")
+            if ov.hasLearnedUndo
+              PillActionBtn(label="Undo", press=onOverlayUndo, btnTestId="overlay-undo")
+            for opt, idx in ov.options key=opt
+              OverlayOptionBtn(label=opt, idx=idx, onChoose=onOverlayChoose)
+            if ov.options.length > 0
+              PillActionBtn(
+                label="None",
+                press=onOverlayDismissQuestion,
+                btnTestId="overlay-opt-none"
+              )
+          else
+            image "symbol:waveform" width=15 height=15 color="pill.live" aria-hidden=true
+            text "Earshot Ready" font-size=14 color="pill.fg.muted" testId="overlay-idle"
+
+component DragGrip
+  view
+    column gap=2.5 aria-hidden=true title="Drag to dock (top, bottom, left, right)"
+      row gap=2.5
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+      row gap=2.5
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+      row gap=2.5
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+        box width=2.5 height=2.5 border-radius=999 background-color="pill.grip"
+
+component PillIndicator
+  props
+    pill: PillStateView
+    recorderState: string
+  derive summarizing = pill.mode == "summarizing" or recorderState == "summarizing"
+  view
+    if summarizing
+      progress aria-label="Summarizing"
+    else if pill.isNote
+      LevelMeter(
+        b0=pill.bar0,
+        b1=pill.bar1,
+        b2=pill.bar2,
+        b3=pill.bar3,
+        b4=pill.bar4,
+        tint="status.recording",
+        compact=false
+      )
+    else
+      box width=10
+        height=10
+        border-radius=999
+        background-color="status.recording"
+        animation="pulseDot 1800ms ease-in-out infinite"
+        aria-hidden=true
+
+fn dockLabel(dock: string): string = (
+  dock == "top"
+  ? "Top"
+  : dock == "left"
+  ? "Left"
+  : dock == "right"
+  ? "Right"
+  : "Bottom"
+)
+
+fn dockSymbol(dock: string): string = (
+  dock == "top"
+  ? "symbol:icon.rectangle-topthird-inset-filled"
+  : dock == "left"
+  ? "symbol:icon.rectangle-leadingthird-inset-filled"
+  : dock == "right"
+  ? "symbol:icon.rectangle-trailingthird-inset-filled"
+  : "symbol:icon.rectangle-bottomthird-inset-filled"
+)
+
+component DockPreviewView
+  props
+    dock: string
+  derive horiz = dock == "top" or dock == "bottom"
+  view
+    row width=(horiz ? 460 : 240)
+      height=(horiz ? 48 : 108)
+      border-radius=(horiz ? 999 : 20)
+      background-color="pill.preview.bg"
+      border-width=1.5
+      border-style="dashed"
+      border-color="pill.preview.border"
+      gap=6
+      align-items="center"
+      justify-content="center"
+      testId="pill-dock-preview"
+      image dockSymbol(dock) width=14 height=14 color="pill.fg" aria-hidden=true
+      text `Dock ${dockLabel(dock)}` font-size=12 font-weight=600 color="pill.fg"
+
+component PillWindow
+  props
+    snap: AppSnapshot
+    onRecordStart: action
+    onRecordStop: action
+    onDismissCallPrompt: action
+    onOpenMeeting: action
+    onSetPillDock: action
+  derive pill = snap.pill
+  derive currentDock = pill.dock == "" ? (snap.pillDock == "" ? "bottom" : snap.pillDock) : pill.dock
+  derive isHoriz = currentDock == "top" or currentDock == "bottom"
+  derive isCallPrompt = pill.mode == "callPrompt" or pill.mode == "call_prompt" or (pill.callPlatform != "" and snap.recorderState == "idle")
+  derive isSummarizing = pill.mode == "summarizing" or snap.recorderState == "summarizing"
+  derive pillTitle = pill.title == "" ? (snap.recordCardTitle == "" ? "Recording" : snap.recordCardTitle) : pill.title
+  derive pillSub = (
+    isSummarizing
+    ? "Claude is writing notes…"
+    : pill.elapsed != "" and pill.detailText != ""
+    ? `${pill.elapsed} · ${pill.detailText}`
+    : pill.elapsed != ""
+    ? pill.elapsed
+    : pill.detailText
+  )
+  derive callTitle = `${pill.callPlatform == "" ? "Zoom" : pill.callPlatform} call detected`
+  view
+    column width="100%"
+      height="100%"
+      min-height=64
+      align-items="center"
+      justify-content="center"
+      gap=8
+      color-scheme="dark"
+      contextPopover="pill-dock-menu"
+      testId="pill-window"
+      if pill.previewDock != ""
+        DockPreviewView(dock=pill.previewDock)
+
+      if isHoriz
+        row width=460
+          max-width="96vw"
+          height=48
+          padding="0px 10px 0px 12px"
+          gap=10
+          border-radius=999
+          background-color="pill.bg"
+          border-width=1
+          border-style="solid"
+          border-color="pill.border"
+          align-items="center"
+          app-region="drag"
+          testId="recording-pill-horizontal"
+          if isCallPrompt
+            DragGrip()
+            image "symbol:icon.phone-fill" width=14
+              height=14
+              color="status.detected"
+              aria-hidden=true
+            column gap=1 flex=1 min-width=0
+              text callTitle font-size=13
+                font-weight=600
+                color="pill.fg"
+                white-space="nowrap"
+                overflow="hidden"
+                text-overflow="ellipsis"
+                testId="pill-call-title"
+              text "Record and summarize it? Let others know you're transcribing."
+                font-size=11
+                color="pill.fg.sub"
+                white-space="nowrap"
+                overflow="hidden"
+                text-overflow="ellipsis"
+            button press=onDismissCallPrompt
+              appearance="none"
+              app-region="no-drag"
+              padding="4px 8px"
+              color="pill.fg.sub"
+              testId="pill-not-now"
+              text "Not Now" font-size=12
+            button press=onRecordStart
+              appearance="none"
+              app-region="no-drag"
+              height=28
+              padding="0px 12px"
+              border-radius=999
+              background-color="status.recording"
+              color="pill.fg"
+              title="Record the call and write notes"
+              testId="pill-record-btn"
+              row gap=5 align-items="center"
+                image "symbol:icon.record-circle" width=12
+                  height=12
+                  color="pill.fg"
+                  aria-hidden=true
+                text "Record" font-size=12 font-weight=600
+          else
+            DragGrip()
+            PillIndicator(pill=pill, recorderState=snap.recorderState)
+            button press=onOpenMeeting(pill.meetingId == "" ? snap.currentRecordingId : pill.meetingId)
+              appearance="none"
+              app-region="no-drag"
+              flex=1
+              min-width=0
+              text-align="left"
+              title="Show live transcript · Drag to dock"
+              testId="pill-open-meeting"
+              column gap=1 align-items="flex-start"
+                text pillTitle font-size=13 font-weight=600 color="pill.fg" testId="pill-title"
+                text pillSub font-size=11
+                  color="pill.fg.sub"
+                  font-variant-numeric="tabular-nums"
+                  testId="pill-detail"
+            if not isSummarizing
+              button press=onRecordStop
+                appearance="none"
+                app-region="no-drag"
+                height=28
+                padding="0px 12px"
+                border-radius=999
+                background-color="status.recording"
+                color="pill.fg"
+                title="Stop and write notes"
+                testId="pill-stop-btn"
+                row gap=5 align-items="center"
+                  image "symbol:stop-fill" width=10 height=10 color="pill.fg" aria-hidden=true
+                  text "Stop" font-size=12 font-weight=600
+      else
+        column width=240
+          height=108
+          box-sizing="border-box"
+          padding="12px 14px"
+          gap=10
+          border-radius=20
+          background-color="pill.bg"
+          border-width=1
+          border-style="solid"
+          border-color="pill.border"
+          justify-content="center"
+          app-region="drag"
+          testId="recording-pill-side"
+          if isCallPrompt
+            row gap=8 align-items="center"
+              image "symbol:icon.phone-fill" width=14
+                height=14
+                color="status.detected"
+                aria-hidden=true
+              column gap=1 flex=1 min-width=0
+                text callTitle font-size=13 font-weight=600 color="pill.fg" testId="pill-call-title"
+                text "Record and summarize it?" font-size=11 color="pill.fg.sub"
+              DragGrip()
+            row gap=10 align-items="center"
+              button press=onDismissCallPrompt
+                appearance="none"
+                app-region="no-drag"
+                flex=1
+                height=28
+                border-radius=999
+                background-color="pill.btn.soft"
+                color="pill.fg.dim"
+                display="flex"
+                align-items="center"
+                justify-content="center"
+                testId="pill-not-now"
+                text "Not Now" font-size=12
+              button press=onRecordStart
+                appearance="none"
+                app-region="no-drag"
+                flex=1
+                height=28
+                border-radius=999
+                background-color="status.recording"
+                color="pill.fg"
+                display="flex"
+                align-items="center"
+                justify-content="center"
+                title="Record the call and write notes"
+                testId="pill-record-btn"
+                row gap=5 align-items="center"
+                  image "symbol:icon.record-circle" width=12
+                    height=12
+                    color="pill.fg"
+                    aria-hidden=true
+                  text "Record" font-size=12 font-weight=600
+          else
+            row gap=8 align-items="center"
+              PillIndicator(pill=pill, recorderState=snap.recorderState)
+              button press=onOpenMeeting(pill.meetingId == "" ? snap.currentRecordingId : pill.meetingId)
+                appearance="none"
+                app-region="no-drag"
+                flex=1
+                min-width=0
+                text-align="left"
+                title="Show live transcript · Drag to dock"
+                testId="pill-open-meeting"
+                column gap=1 align-items="flex-start"
+                  text pillTitle font-size=13 font-weight=600 color="pill.fg" testId="pill-title"
+                  text pillSub font-size=11
+                    color="pill.fg.sub"
+                    font-variant-numeric="tabular-nums"
+                    testId="pill-detail"
+              DragGrip()
+            if not isSummarizing
+              button press=onRecordStop
+                appearance="none"
+                app-region="no-drag"
+                height=28
+                border-radius=999
+                background-color="status.recording"
+                color="pill.fg"
+                display="flex"
+                align-items="center"
+                justify-content="center"
+                title="Stop and write notes"
+                testId="pill-stop-btn"
+                row gap=5 align-items="center"
+                  image "symbol:stop-fill" width=10 height=10 color="pill.fg" aria-hidden=true
+                  text "Stop" font-size=12 font-weight=600
+
+      column id="pill-dock-menu" popover="auto" role="menu" aria-label="Dock Edge"
+        button role="menuitemradio"
+          aria-checked=(currentDock == "top")
+          press=onSetPillDock("top")
+          popovertarget="pill-dock-menu"
+          popovertargetaction="hide"
+          testId="pill-dock-top"
+          text "Dock Top"
+        button role="menuitemradio"
+          aria-checked=(currentDock == "bottom")
+          press=onSetPillDock("bottom")
+          popovertarget="pill-dock-menu"
+          popovertargetaction="hide"
+          testId="pill-dock-bottom"
+          text "Dock Bottom"
+        button role="menuitemradio"
+          aria-checked=(currentDock == "left")
+          press=onSetPillDock("left")
+          popovertarget="pill-dock-menu"
+          popovertargetaction="hide"
+          testId="pill-dock-left"
+          text "Dock Left"
+        button role="menuitemradio"
+          aria-checked=(currentDock == "right")
+          press=onSetPillDock("right")
+          popovertarget="pill-dock-menu"
+          popovertargetaction="hide"
+          testId="pill-dock-right"
+          text "Dock Right"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Claude Desktop extension server. Runs the helper inside the installed app, so the bundle carries no
+# path (CI signs it) and Sparkle updates reach Claude Desktop too.
+for app in "$HOME/Applications/NN Earshot.app" "/Applications/NN Earshot.app"; do
+    for rel in "Contents/Helpers/mcp/earshot-mcp" "Contents/MacOS/earshot-mcp"; do
+        [ -x "$app/$rel" ] && exec "$app/$rel" "$@"
+    done
+done
+echo "earshot: NN Earshot.app is not in ~/Applications or /Applications" >&2
+exit 1

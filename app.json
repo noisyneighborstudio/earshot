@@ -1,0 +1,76 @@
+{
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "NN Earshot",
+  "short_name": "Earshot",
+  "id": "studio.noisyneighbor.earshot",
+  "start_url": "/",
+  "display": "standalone",
+  "forma": "app.forma",
+  "strings": {
+    "base": "en"
+  },
+  "icons": [
+    {
+      "src": "assets/icon-1024.png",
+      "purpose": "any"
+    }
+  ],
+  "app": {
+    "id": "studio.noisyneighbor.earshot",
+    "name": "NN Earshot"
+  },
+  "variants": {
+    "dev": {
+      "idSuffix": ".dev",
+      "name": "NN Earshot Dev"
+    }
+  },
+  "host": {
+    "web": {},
+    "macos": {
+      "minimumOS": "14.0",
+      "activationPolicy": "accessory",
+      "swiftPackages": [
+        {
+          "url": "https://github.com/sparkle-project/Sparkle",
+          "exactVersion": "2.10.1",
+          "products": ["Sparkle"]
+        }
+      ],
+      "infoPlist": {
+        "SUFeedURL": "https://earshot-updates.noisyneighbor.studio/appcast.xml",
+        "SUPublicEDKey": "I6mvrZnbVwAeSfz9qyWdDw7EeuujnT7sUuly59RPeik=",
+        "SUEnableAutomaticChecks": true
+      },
+      "resources": [
+        {
+          "from": "bundle-macos",
+          "to": "Helpers/mcp"
+        },
+        {
+          "from": "bundle-resources",
+          "to": "Resources/mcpb"
+        }
+      ],
+      "window": {
+        "width": 1140,
+        "height": 720,
+        "minWidth": 820,
+        "minHeight": 540,
+        "keepRunning": true
+      }
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "macos": "0"
+    }
+  },
+  "rust": {
+    "data": {
+      "crate": "earshot-data",
+      "type": "earshot_data::EarshotData"
+    }
+  }
+}

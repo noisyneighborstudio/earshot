@@ -1,8 +1,20 @@
 {
   "name": "earshot",
-  "version": "0.0.0-dev",
   "private": true,
-  "description": "Release tooling only; the app is Swift",
+  "scripts": {
+    "build": "bun exact.mjs web-build --out dist",
+    "start": "bun exact.mjs serve dist"
+  },
+  "dependencies": {
+    "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
+    "@exact/speech-recognition": "file:.exact/checkout/packages/speech-recognition",
+    "@exact/recording": "file:.exact/checkout/packages/recording",
+    "@exact/clipboard": "file:.exact/checkout/packages/clipboard",
+    "@exact/notifications": "file:.exact/checkout/packages/notifications",
+    "@exact/global-shortcuts": "file:.exact/checkout/packages/global-shortcuts",
+    "@exact/desktop-accessibility": "file:.exact/checkout/packages/desktop-accessibility",
+    "@exact/window-management": "file:.exact/checkout/packages/window-management"
+  },
   "devDependencies": {
     "@anthropic-ai/mcpb": "2.1.2",
     "@semantic-release/exec": "^7.0.3",

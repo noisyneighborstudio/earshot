@@ -1,0 +1,342 @@
+shape ActionReply
+  ok: bool
+  error: string
+  id: string
+  text: string
+
+shape TimeInfo
+  epochAtZero: number
+  utcOffset: number
+
+shape PageInfo
+  name: string
+
+shape ParticipantChipView
+  name: string
+  initials: string
+  colorSlot: string
+  speaking: bool
+
+shape MeetingRowView
+  id: string
+  title: string
+  platform: string
+  folder: string
+  isStarred: bool
+  isRecording: bool
+  isSummarizing: bool
+  needsNotes: bool
+  flag: string
+  meta: string
+  durationText: string
+  startedMs: number
+  searchBlob: string
+  summaryLine: string
+  hasLines: bool
+  isEnded: bool
+
+shape FolderRowView
+  name: string
+  count: number
+
+shape DeletedBannerView
+  id: string
+  title: string
+
+shape ActionItemView
+  id: string
+  meetingId: string
+  meetingTitle: string
+  meetingDateShort: string
+  meetingDateRelative: string
+  line: number
+  owner: string
+  ownerLabel: string
+  ownerColorSlot: string
+  text: string
+  done: bool
+  isMine: bool
+  assignees: string[]
+
+shape ActionItemGroupView
+  id: string
+  title: string
+  dateLabel: string
+  meetingId: string
+  colorSlot: string
+  items: ActionItemView[]
+
+shape HistoryItemView
+  id: string
+  raw: string
+  cleaned: string
+  display: string
+  hasDistinctRaw: bool
+  relativeTime: string
+  app: string
+  notInserted: bool
+  error: string
+  searchBlob: string
+
+shape SuggestionView
+  id: string
+  word: string
+  count: number
+
+shape NotesEntryView
+  id: string
+  line: number
+  entryKind: string
+  level: number
+  text: string
+  done: bool
+  owner: string
+  ownerLabel: string
+  ownerColorSlot: string
+
+shape NotesSectionView
+  id: string
+  title: string
+  kind: string
+  doneCount: number
+  totalTasks: number
+  entries: NotesEntryView[]
+
+shape TranscriptLineView
+  index: number
+  speaker: string
+  label: string
+  isUnknown: bool
+  colorSlot: string
+  timestamp: string
+  text: string
+
+shape LivePendingLineView
+  name: string
+  colorSlot: string
+  text: string
+
+shape CombineCandidateView
+  id: string
+  label: string
+
+shape MeetingDetailView
+  id: string
+  found: bool
+  title: string
+  platform: string
+  whenLabel: string
+  folder: string
+  isStarred: bool
+  isNote: bool
+  isBusy: bool
+  isRecording: bool
+  isSummarizing: bool
+  recordingElapsed: string
+  summaryError: string
+  markdown: string
+  exportFileName: string
+  hasNotes: bool
+  participants: ParticipantChipView[]
+  assignees: string[]
+  combineCandidates: CombineCandidateView[]
+  sections: NotesSectionView[]
+  transcriptLines: TranscriptLineView[]
+  liveSubtitle: string
+  pendingLines: LivePendingLineView[]
+
+shape LocaleOptionView
+  id: string
+  label: string
+
+shape PhraseItemView
+  text: string
+  learned: bool
+
+shape StepItemView
+  kind: string
+  value: string
+  displayValue: string
+
+shape VoiceCommandView
+  file: string
+  fileName: string
+  name: string
+  appBundleId: string
+  appName: string
+  urlGlob: string
+  phrasesYours: string[]
+  phrasesLearned: string[]
+  phrasesSummary: string
+  stepsSummary: string
+  collisions: string[]
+  caption: string
+  isProposal: bool
+  builtInPhrase: string
+  phrases: PhraseItemView[]
+  steps: StepItemView[]
+  searchBlob: string
+
+shape VoiceCommandGroupView
+  appBundleId: string
+  appName: string
+  isEverywhere: bool
+  entries: VoiceCommandView[]
+
+shape InvalidActionFileView
+  fileName: string
+  problem: string
+
+shape InstalledAppView
+  bundleId: string
+  name: string
+
+shape AgentRowView
+  id: string
+  name: string
+  status: string
+  statusLabel: string
+  canRemove: bool
+  canInstall: bool
+  installLabel: string
+
+shape OverlayStateView
+  visible: bool
+  interactive: bool
+  isGreeting: bool
+  phase: string
+  isCommand: bool
+  askingClaude: bool
+  bar0: number
+  bar1: number
+  bar2: number
+  bar3: number
+  bar4: number
+  partial: string
+  hotkeyShort: string
+  noticeKind: string
+  noticeText: string
+  offerPhrase: string
+  hasEdit: bool
+  hasLearnedUndo: bool
+  options: string[]
+
+shape PillStateView
+  visible: bool
+  meetingId: string
+  dock: string
+  isHorizontal: bool
+  mode: string
+  callPlatform: string
+  title: string
+  elapsed: string
+  detailText: string
+  isNote: bool
+  bar0: number
+  bar1: number
+  bar2: number
+  bar3: number
+  bar4: number
+  previewDock: string
+
+shape AppSnapshot
+  menuBarIcon: string
+  trayStatusLabel: string
+  trayStatusKind: string
+  greeting: string
+  todayLabel: string
+  speechReady: bool
+  speechStatusText: string
+  claudeFound: bool
+  claudeStatusText: string
+  micGranted: bool
+  axGranted: bool
+  inputGranted: bool
+  allPermissionsGranted: bool
+  isFirstRun: bool
+  pendingUpdateVersion: string
+  hotkey: string
+  hotkeyShort: string
+  hotkeyLabel: string
+  localeIdentifier: string
+  locales: LocaleOptionView[]
+  playSounds: bool
+  meetingMode: string
+  noteIncludesComputerAudio: bool
+  autoCaptions: bool
+  pillDock: string
+  version: string
+  updaterEnabled: bool
+  unseenLearnedCount: number
+  dictionaryText: string
+  dictionaryTerms: string[]
+  recorderState: string
+  currentRecordingId: string
+  recorderLastError: string
+  dotKind: string
+  recordCardTitle: string
+  recordCardSubtitle: string
+  recordButtonTitle: string
+  recordButtonSymbol: string
+  showComputerAudioToggle: bool
+  recordingElapsed: string
+  meetingsCount: number
+  openActionsCount: number
+  folders: FolderRowView[]
+  deletedBanner: option<DeletedBannerView>
+  wordsDictatedToday: string
+  typingSavedDetail: string
+  meetingsTodayValue: string
+  meetingsTodayDetail: string
+  openActionItemsValue: string
+  myOpenActionItemsDetail: string
+  homeActionItems: ActionItemView[]
+  homeRecentMeetings: MeetingRowView[]
+  needsNotesId: string
+  needsNotesTitle: string
+  lastDictation: option<HistoryItemView>
+  suggestions: SuggestionView[]
+  meetings: MeetingRowView[]
+  starredMeetings: MeetingRowView[]
+  history: HistoryItemView[]
+  groupsMineByMeeting: ActionItemGroupView[]
+  groupsMineByOwner: ActionItemGroupView[]
+  groupsEveryoneByMeeting: ActionItemGroupView[]
+  groupsEveryoneByOwner: ActionItemGroupView[]
+  groupsDoneByMeeting: ActionItemGroupView[]
+  groupsDoneByOwner: ActionItemGroupView[]
+  proposals: VoiceCommandView[]
+  commandGroups: VoiceCommandGroupView[]
+  invalidActionFiles: InvalidActionFileView[]
+  installedApps: InstalledAppView[]
+  shortcuts: string[]
+  editRequestFile: string
+  agentPlacement: string
+  agents: AgentRowView[]
+  agentJsonConfig: string
+  agentCliCommand: string
+  agentError: string
+  remoteMcpEnabled: bool
+  remoteMcpRunning: bool
+  remoteMcpPort: string
+  remoteMcpPublicUrl: string
+  remoteMcpEndpointUrl: string
+  remoteMcpAccessCode: string
+  remoteMcpTunnelSlug: string
+  remoteMcpTunnelState: string
+  remoteMcpUseCustomUrl: bool
+  remoteMcpConnectedCount: number
+  remoteMcpError: string
+  overlay: OverlayStateView
+  pill: PillStateView
+  trayDismissNonce: number
+
+fn speakerFg(slot: string): string = slot == "me" ? "speaker.me" : slot == "c0" ? "speaker.c0" : slot == "c1" ? "speaker.c1" : slot == "c2" ? "speaker.c2" : slot == "c3" ? "speaker.c3" : slot == "c4" ? "speaker.c4" : "speaker.unknown"
+
+fn speakerBg(slot: string): string = slot == "me" ? "speaker.me.bg" : slot == "c0" ? "speaker.c0.bg" : slot == "c1" ? "speaker.c1.bg" : slot == "c2" ? "speaker.c2.bg" : slot == "c3" ? "speaker.c3.bg" : slot == "c4" ? "speaker.c4.bg" : "speaker.unknown.bg"
+
+fn speakerAvatar(slot: string): string = slot == "me" ? "speaker.me.avatar" : slot == "c0" ? "speaker.c0.avatar" : slot == "c1" ? "speaker.c1.avatar" : slot == "c2" ? "speaker.c2.avatar" : slot == "c3" ? "speaker.c3.avatar" : "speaker.c4.avatar"
+
+fn speakerSpeakingBg(slot: string): string = slot == "c0" ? "speaker.c0.speaking" : slot == "c1" ? "speaker.c1.speaking" : slot == "c2" ? "speaker.c2.speaking" : slot == "c3" ? "speaker.c3.speaking" : slot == "c4" ? "speaker.c4.speaking" : "speaker.me.bg"
+
+fn speakerRing(slot: string): string = slot == "c0" ? "speaker.c0.ring" : slot == "c1" ? "speaker.c1.ring" : slot == "c2" ? "speaker.c2.ring" : slot == "c3" ? "speaker.c3.ring" : slot == "c4" ? "speaker.c4.ring" : "speaker.me"

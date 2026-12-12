@@ -1,0 +1,446 @@
+use EmptyState from "exact:content"
+use ActionItemGroupView, ActionItemView, AppSnapshot, HistoryItemView, SuggestionView, speakerBg, speakerFg from "./shapes.contract"
+use Chip from "./home.contract"
+
+fn pickActionGroups(snap: AppSnapshot, filter: string, grouping: string): ActionItemGroupView[] = (
+  filter == "mine"
+  ? (grouping == "owner" ? snap.groupsMineByOwner : snap.groupsMineByMeeting)
+  : filter == "everyone"
+  ? (grouping == "owner" ? snap.groupsEveryoneByOwner : snap.groupsEveryoneByMeeting)
+  : (grouping == "owner" ? snap.groupsDoneByOwner : snap.groupsDoneByMeeting)
+)
+
+component ActionItemRowView
+  props
+    item: ActionItemView
+    showMeeting: bool
+    showOwner: bool
+    onToggleTask: action
+    onOpenMeeting: action
+    onAimOwner: action
+  derive chipLabel = item.ownerLabel == "" ? (item.owner == "" ? "Assign" : item.owner) : item.ownerLabel
+  view
+    row gap=10 align-items="flex-start" testId=`action-item-row-${item.id}`
+      input type="checkbox"
+        checked=item.done
+        change=onToggleTask(item.meetingId, `${item.line}`)
+        aria-label=item.text
+        testId=`action-item-check-${item.id}`
+      column gap=2 flex=1 min-width=0 align-items="flex-start"
+        text item.text font-size=14
+          color=(item.done ? "-exact-secondary-label" : "-exact-label")
+          text-decoration-line=(item.done ? "line-through" : "none")
+        if showMeeting
+          button press=onOpenMeeting(item.meetingId)
+            appearance="none"
+            testId=`action-item-meeting-${item.id}`
+            text `${item.meetingTitle} · ${item.meetingDateShort}` font-size=11
+              color="-exact-secondary-label"
+      if showOwner
+        button press=onAimOwner(item.meetingId, `${item.line}`, item.owner, item.assignees)
+          popovertarget="owner-assign-menu"
+          appearance="none"
+          title="Change who this is assigned to"
+          testId=`action-item-owner-${item.id}`
+          Chip(
+            label=chipLabel,
+            fg=speakerFg(item.ownerColorSlot),
+            bg=speakerBg(item.ownerColorSlot),
+            bold=true
+          )
+
+component ActionGroupCard
+  props
+    group: ActionItemGroupView
+    grouping: string
+    onToggleTask: action
+    onOpenMeeting: action
+    onAimOwner: action
+  view
+    column padding="14px 18px"
+      gap=10
+      border-radius=12
+      border-width=1
+      border-style="solid"
+      border-color="-exact-separator"
+      testId=`action-group-${group.id}`
+      if group.meetingId != "" and grouping == "meeting"
+        button press=onOpenMeeting(group.meetingId)
+          appearance="none"
+          title="Open meeting"
+          text-align="left"
+          testId=`action-group-open-${group.id}`
+          row gap=8 align-items="baseline"
+            text group.title font-size=13 font-weight=700 color="-exact-label"
+            if group.dateLabel != ""
+              text group.dateLabel font-size=11 color="-exact-secondary-label"
+            image "symbol:forward-chevron" width=9
+              height=9
+              color="-exact-secondary-label"
+              aria-hidden=true
+      else
+        row
+          Chip(
+            label=group.title,
+            fg=speakerFg(group.colorSlot),
+            bg=speakerBg(group.colorSlot),
+            bold=true
+          )
+      for item in group.items key=item.id
+        ActionItemRowView(
+          item=item,
+          showMeeting=(grouping == "owner"),
+          showOwner=(grouping == "meeting"),
+          onToggleTask=onToggleTask,
+          onOpenMeeting=onOpenMeeting,
+          onAimOwner=onAimOwner
+        )
+
+component ActionItemsScreen
+  props
+    snap: AppSnapshot
+    filter: string
+    grouping: string
+    onSetFilter: action
+    onSetGrouping: action
+    onToggleTask: action
+    onOpenMeeting: action
+    onAimOwner: action
+  derive groups = pickActionGroups(snap, filter, grouping)
+  derive emptyTitle = (
+    filter == "mine"
+    ? "Nothing assigned to you"
+    : filter == "everyone"
+    ? "No open action items"
+    : "Nothing done yet"
+  )
+  view
+    column flex=1
+      min-width=0
+      min-height=0
+      height="100%"
+      background-color="-exact-background"
+      testId="actions-screen"
+      row padding="26px 32px 14px 32px" gap=12 align-items="center" flex-wrap="wrap"
+        text "Action Items" font-size=22
+          font-weight=700
+          color="-exact-label"
+          flex=1
+          testId="actions-heading"
+        row role="radiogroup" aria-label="Show" testId="actions-filter-group"
+          button role="radio"
+            aria-checked=(filter == "mine")
+            press=onSetFilter("mine")
+            testId="actions-filter-mine"
+            text "Mine"
+          button role="radio"
+            aria-checked=(filter == "everyone")
+            press=onSetFilter("everyone")
+            testId="actions-filter-everyone"
+            text "Everyone"
+          button role="radio"
+            aria-checked=(filter == "done")
+            press=onSetFilter("done")
+            testId="actions-filter-done"
+            text "Done"
+        select value=grouping
+          change=onSetGrouping
+          aria-label="Group"
+          testId="actions-grouping-select"
+          option "By Meeting" value="meeting"
+          option "By Owner" value="owner"
+
+      if groups.length == 0
+        column flex=1
+          min-height=0
+          align-items="center"
+          justify-content="center"
+          padding=32
+          testId="actions-empty"
+          EmptyState(
+            symbol="symbol:icon.checklist",
+            title=emptyTitle,
+            message="Action items from meeting notes show up here."
+          )
+      else
+        scroll flex=1 min-height=0
+          column padding="0px 32px 26px 32px" max-width="47.5rem" gap=18
+            for g in groups key=g.id
+              ActionGroupCard(
+                group=g,
+                grouping=grouping,
+                onToggleTask=onToggleTask,
+                onOpenMeeting=onOpenMeeting,
+                onAimOwner=onAimOwner
+              )
+
+fn historyMatchesQuery(h: HistoryItemView, q: string): bool = (
+  q == ""
+  ? true
+  : h.searchBlob.toLowerCase().includes(q)
+  or h.display.toLowerCase().includes(q)
+  or h.raw.toLowerCase().includes(q)
+  or h.app.toLowerCase().includes(q)
+)
+
+component DictationEntryRow
+  props
+    entry: HistoryItemView
+    showingRaw: bool
+    showDivider: bool
+    onToggleRaw: action
+    onCopy: action
+    onDelete: action
+  derive shownText = showingRaw ? entry.raw : entry.display
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator" margin="0px 12px"
+      column padding="10px 12px" gap=6 testId=`dictation-row-${entry.id}`
+        text shownText font-size=14
+          color=(showingRaw ? "-exact-secondary-label" : "-exact-label")
+          testId=`dictation-text-${entry.id}`
+        row gap=6 align-items="center"
+          text entry.relativeTime font-size=11 color="-exact-secondary-label"
+          if entry.app != ""
+            text `· ${entry.app}` font-size=11 color="-exact-secondary-label"
+          if entry.notInserted or entry.error != ""
+            text "· not inserted" font-size=11 color="status.warning" title=entry.error
+          box flex=1
+          if entry.hasDistinctRaw
+            button press=onToggleRaw(entry.id)
+              appearance="none"
+              color="-exact-link"
+              testId=`dictation-toggle-raw-${entry.id}`
+              text (showingRaw ? "Show Cleaned" : "Show Raw") font-size=11
+          button press=onCopy(shownText)
+            appearance="none"
+            padding=4
+            color="-exact-secondary-label"
+            aria-label="Copy"
+            title="Copy"
+            testId=`dictation-copy-${entry.id}`
+            image "symbol:copy" width=13 height=13
+          button press=onDelete(entry.id)
+            appearance="none"
+            padding=4
+            color="-exact-secondary-label"
+            aria-label="Delete"
+            title="Delete"
+            testId=`dictation-delete-${entry.id}`
+            image "symbol:delete" width=13 height=13
+
+component DictationsScreen
+  props
+    snap: AppSnapshot
+    query: string
+    rawShownIds: string[]
+    onQueryInput: action
+    onToggleRaw: action
+    onCopy: action
+    onDeleteDictation: action
+  derive normQuery = query.trim().toLowerCase()
+  derive filtered = snap.history.filter(h => historyMatchesQuery(h, normQuery))
+  derive keyName = snap.hotkeyLabel == "" ? "fn (Globe)" : snap.hotkeyLabel
+  view
+    column flex=1
+      min-width=0
+      min-height=0
+      height="100%"
+      background-color="-exact-background"
+      testId="dictations-screen"
+      row padding="26px 32px 14px 32px" gap=12 align-items="center" flex-wrap="wrap"
+        text "Dictations" font-size=22
+          font-weight=700
+          color="-exact-label"
+          flex=1
+          testId="dictations-heading"
+        row width="13.75rem"
+          input type="search"
+            value=query
+            input=onQueryInput
+            placeholder="Search dictations"
+            aria-label="Search dictations"
+            flex=1
+            min-width=0
+            testId="dictations-search"
+        button commandfor="clear-dictations-dialog"
+          command="show-modal"
+          disabled=(snap.history.length == 0)
+          destructive=true
+          buttonStyle="bordered"
+          testId="dictations-clear-btn"
+          text "Clear All…"
+
+      if snap.history.length == 0
+        column flex=1
+          min-height=0
+          align-items="center"
+          justify-content="center"
+          padding=32
+          testId="dictations-empty"
+          EmptyState(
+            symbol="symbol:waveform",
+            title="No dictations yet",
+            message=`Hold ${keyName} anywhere to dictate. What you say shows up here.`
+          )
+      else if filtered.length == 0
+        column flex=1
+          min-height=0
+          align-items="center"
+          justify-content="center"
+          padding=32
+          testId="dictations-search-empty"
+          EmptyState(
+            symbol="symbol:search",
+            title=`No Results for “${query.trim()}”`,
+            message="Check the spelling or try a new search."
+          )
+      else
+        scroll flex=1 min-height=0 padding="0px 20px 20px 20px"
+          column
+            for entry, idx in filtered key=entry.id
+              DictationEntryRow(
+                entry=entry,
+                showingRaw=rawShownIds.includes(entry.id),
+                showDivider=(idx > 0),
+                onToggleRaw=onToggleRaw,
+                onCopy=onCopy,
+                onDelete=onDeleteDictation
+              )
+
+component DictionarySuggestionRow
+  props
+    sug: SuggestionView
+    onAccept: action
+    onDismiss: action
+  view
+    row padding=12
+      gap=12
+      border-radius=10
+      border-width=1
+      border-style="dashed"
+      border-color="-exact-separator"
+      align-items="center"
+      testId=`dict-sug-${sug.id}`
+      column gap=2 flex=1 min-width=0
+        text sug.word font-size=14 font-weight=600 color="-exact-label"
+        text `You corrected dictation to this ${sug.count} ${sug.count == 1 ? "time" : "times"}.` font-size=11
+          color="-exact-secondary-label"
+      button press=onDismiss(sug.id)
+        appearance="none"
+        color="-exact-secondary-label"
+        testId=`dict-sug-dismiss-${sug.id}`
+        text "Dismiss" font-size=12
+      button press=onAccept(sug.id) buttonStyle="filled" testId=`dict-sug-add-${sug.id}`
+        text "Add" font-size=12
+
+component DictionaryTermRow
+  props
+    term: string
+    showDivider: bool
+    onRemove: action
+  view
+    column
+      if showDivider
+        hr border-color="-exact-separator"
+      row padding="8px 12px" align-items="center"
+        text term font-size=14 color="-exact-label" flex=1 testId=`dict-term-${term}`
+        button press=onRemove(term)
+          appearance="none"
+          padding=5
+          color="-exact-secondary-label"
+          aria-label=`Remove ${term}`
+          title="Remove"
+          testId=`dict-remove-${term}`
+          image "symbol:minus-circle" width=14 height=14
+
+component DictionaryScreen
+  props
+    snap: AppSnapshot
+    newTerm: string
+    onNewTermInput: action
+    onAddTerm: action
+    onRemoveTerm: action
+    onAcceptSuggestion: action
+    onDismissSuggestion: action
+  view
+    scroll flex=1
+      min-height=0
+      height="100%"
+      background-color="-exact-background"
+      testId="dictionary-screen"
+      column padding="26px 32px" max-width="40rem" gap=20
+        column gap=6
+          text "Dictionary" font-size=22
+            font-weight=700
+            color="-exact-label"
+            testId="dictionary-heading"
+          text "Names, jargon and product terms. Earshot listens for them and Claude spells them exactly as written here. To fix a word that keeps coming out wrong, add “Basha -> Basia”."
+            font-size=13
+            line-height=1.4
+            color="-exact-secondary-label"
+
+        if snap.suggestions.length > 0
+          column gap=10 testId="dictionary-suggestions"
+            text "SUGGESTIONS" font-size=11
+              font-weight=700
+              letter-spacing=0.6
+              color="-exact-secondary-label"
+            for sug in snap.suggestions key=sug.id
+              DictionarySuggestionRow(
+                sug=sug,
+                onAccept=onAcceptSuggestion,
+                onDismiss=onDismissSuggestion
+              )
+
+        column gap=10 testId="dictionary-terms-section"
+          text "TERMS" font-size=11
+            font-weight=700
+            letter-spacing=0.6
+            color="-exact-secondary-label"
+          row gap=8 align-items="center"
+            input value=newTerm
+              input=onNewTermInput
+              submit=onAddTerm
+              placeholder="Add a word or phrase"
+              aria-label="Add a word or phrase"
+              flex=1
+              min-width=0
+              testId="dictionary-input"
+            button press=onAddTerm
+              disabled=(newTerm.trim() == "")
+              buttonStyle="bordered"
+              testId="dictionary-add-btn"
+              text "Add"
+          if snap.dictionaryTerms.length == 0
+            text "No terms yet." font-size=13
+              color="-exact-secondary-label"
+              padding="6px 0px"
+              testId="dictionary-empty"
+          else
+            column border-radius=10
+              border-width=1
+              border-style="solid"
+              border-color="-exact-separator"
+              testId="dictionary-terms-list"
+              for term, idx in snap.dictionaryTerms key=term
+                DictionaryTermRow(term=term, showDivider=(idx > 0), onRemove=onRemoveTerm)
+
+component ScreensDialogs
+  props
+    onClearDictations: action
+  view
+    dialog id="clear-dictations-dialog"
+      role="alertdialog"
+      aria-label="Clear all dictations?"
+      testId="clear-dictations-dialog"
+      text "This removes your dictation history from this Mac. It can't be undone."
+      button press=onClearDictations
+        destructive=true
+        commandfor="clear-dictations-dialog"
+        command="close"
+        testId="clear-dictations-confirm"
+        text "Clear All"
+      button commandfor="clear-dictations-dialog" command="close" testId="clear-dictations-cancel"
+        text "Cancel"

@@ -1,0 +1,16 @@
+name = "earshot-relay"
+main = "worker.js"
+compatibility_date = "2025-05-01"
+
+routes = [
+  { pattern = "earshot.tv/*", zone_name = "earshot.tv" },
+  { pattern = "*.earshot.tv/*", zone_name = "earshot.tv" }
+]
+
+[[durable_objects.bindings]]
+name = "TUNNEL_DO"
+class_name = "TunnelDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TunnelDO"]

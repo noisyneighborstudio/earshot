@@ -1,0 +1,572 @@
+use AppSnapshot, CombineCandidateView, FolderRowView, MeetingRowView from "./shapes.contract"
+
+fn sidebarDotColor(recorderState: string, dotKind: string): string = (
+  recorderState == "recording"
+  ? "status.recording"
+  : recorderState == "summarizing"
+  ? "AccentColor"
+  : dotKind == "detected"
+  ? "status.detected"
+  : "-exact-secondary-label"
+)
+
+fn recentFilterLabel(filter: string): string = (
+  filter == "starred"
+  ? "Starred"
+  : filter == "needsNotes"
+  ? "Needs Notes"
+  : "All Meetings"
+)
+
+fn passesRecentFilter(m: MeetingRowView, filter: string): bool = (
+  filter == "starred"
+  ? m.isStarred
+  : filter == "needsNotes"
+  ? m.needsNotes
+  : true
+)
+
+component SidebarNavRow
+  props
+    label: string
+    icon: string
+    count: number
+    selected: bool
+    press: action
+    rowTestId: string
+  view
+    button press=press
+      appearance="none"
+      padding="6px 10px"
+      border-radius=7
+      background-color=(selected ? "surface.sidebar.selected" : "transparent")
+      testId=rowTestId
+      :hover
+        background-color="surface.hover"
+      row gap=10 align-items="center"
+        row width=20 align-items="center" justify-content="center"
+          image icon width=15 height=15 color="AccentColor" aria-hidden=true
+        text label font-size=13
+          font-weight=(selected ? 600 : 400)
+          color="-exact-label"
+          flex=1
+          text-align="left"
+        if count > 0
+          text `${count}` font-size=11
+            color="-exact-secondary-label"
+            font-variant-numeric="tabular-nums"
+
+component SidebarMeetingRow
+  props
+    meeting: MeetingRowView
+    selected: bool
+    sectionPrefix: string
+    onOpenMeeting: action
+    onAimMeeting: action
+  view
+    button press=onOpenMeeting(meeting.id)
+      contextmenu=onAimMeeting(meeting.id)
+      contextPopover="meeting-context-menu"
+      appearance="none"
+      padding="5px 10px"
+      border-radius=7
+      background-color=(selected ? "surface.sidebar.selected" : "transparent")
+      text-align="left"
+      testId=`sidebar-${sectionPrefix}-${meeting.id}`
+      :hover
+        background-color="surface.hover"
+      column gap=3 align-items="flex-start"
+        row gap=6 align-items="center" align-self="stretch"
+          if meeting.isRecording
+            box width=8 height=8 border-radius=999 background-color="status.recording"
+          text meeting.title font-size=13 font-weight=500 color="-exact-label" flex=1
+          if meeting.isStarred and not meeting.isRecording
+            image "symbol:star-fill" width=10 height=10 color="status.star" aria-label="Starred"
+        if meeting.isRecording
+          text (meeting.platform != "" ? `Recording · ${meeting.platform} · ${meeting.durationText}` : `Recording ${meeting.durationText}`)
+            font-size=11
+            color="status.recording"
+            font-variant-numeric="tabular-nums"
+        else
+          row gap=4 align-items="center" flex-wrap="wrap"
+            text meeting.meta font-size=11 color="-exact-secondary-label"
+            if meeting.isSummarizing
+              text "· writing notes" font-size=11 color="-exact-secondary-label"
+            else if meeting.flag != ""
+              text `· ${meeting.flag}` font-size=11 color="status.warning"
+
+component SidebarFolderRow
+  props
+    folder: FolderRowView
+    selected: bool
+    onSelectFolder: action
+    onAimFolder: action
+  view
+    button press=onSelectFolder(folder.name)
+      contextmenu=onAimFolder(folder.name)
+      contextPopover="folder-context-menu"
+      appearance="none"
+      padding="5px 10px"
+      border-radius=7
+      background-color=(selected ? "surface.sidebar.selected" : "transparent")
+      testId=`sidebar-folder-${folder.name}`
+      :hover
+        background-color="surface.hover"
+      row gap=10 align-items="center"
+        row width=20 align-items="center" justify-content="center"
+          image "symbol:icon.folder" width=15
+            height=15
+            color="-exact-secondary-label"
+            aria-hidden=true
+        text folder.name font-size=13
+          font-weight=(selected ? 600 : 400)
+          color="-exact-label"
+          flex=1
+          text-align="left"
+        text `${folder.count}` font-size=11
+          color="-exact-secondary-label"
+          font-variant-numeric="tabular-nums"
+
+component AppSidebar
+  props
+    snap: AppSnapshot
+    activeSection: string
+    activeMeetingId: string
+    activeFilter: string
+    searchQuery: string
+    selectedMeetingIds: string[]
+    onSearchInput: action
+    onSelectSection: action
+    onOpenMeeting: action
+    onSetRecentFilter: action
+    onSelectFolder: action
+    onBeginNewFolder: action
+    onAimFolder: action
+    onAimMeeting: action
+    onRecordStart: action
+    onRecordStop: action
+    onToggleComputerAudio: action
+    onUndoDelete: action
+  derive recentFilter = activeFilter.startsWith("folder:") ? "all" : activeFilter
+  derive recentMeetings = snap.meetings.filter(m => passesRecentFilter(m, recentFilter)).slice(0, 8)
+  derive dotColor = sidebarDotColor(snap.recorderState, snap.dotKind)
+  derive cardTitle = (
+    snap.recorderState == "summarizing"
+    ? "Writing notes…"
+    : (snap.recordCardTitle == "" ? "Record a note" : snap.recordCardTitle)
+  )
+  derive cardSub = (
+    snap.recorderState == "recording"
+    ? (snap.recordingElapsed != "" ? `Recording ${snap.recordingElapsed}` : "Recording")
+    : snap.recorderState == "summarizing"
+    ? "Claude is reading the transcript"
+    : (snap.recordCardSubtitle == "" ? "Your thoughts, summarized by Claude" : snap.recordCardSubtitle)
+  )
+  derive recordBtnTitle = snap.recordButtonTitle == "" ? "Record Note" : snap.recordButtonTitle
+  derive multiMode = selectedMeetingIds.length > 1
+  view
+    column width="16.875rem"
+      min-width="15rem"
+      height="100%"
+      background-color="surface.sidebar"
+      border-right="1px solid -exact-separator"
+      testId="sidebar"
+      row padding="12px 14px 8px 14px"
+        input type="search"
+          value=searchQuery
+          input=onSearchInput
+          placeholder="Search notes and transcripts"
+          aria-label="Search notes and transcripts"
+          flex=1
+          min-width=0
+          testId="sidebar-search"
+
+      column margin="0px 16px 10px 16px"
+        padding=14
+        gap=12
+        border-radius=11
+        background-color="-exact-background"
+        border-width=1
+        border-style="solid"
+        border-color="border.subtle"
+        testId="call-status-card"
+        row gap=10 align-items="center"
+          box width=8 height=8 border-radius=999 background-color=dotColor
+          column gap=2 flex=1 min-width=0
+            text cardTitle font-size=13
+              font-weight=600
+              color="-exact-label"
+              testId="call-card-title"
+            text cardSub font-size=11
+              color="-exact-secondary-label"
+              font-variant-numeric="tabular-nums"
+              testId="call-card-subtitle"
+        if snap.recorderState == "recording"
+          button press=onRecordStop
+            appearance="none"
+            padding="7px 10px"
+            border-radius=7
+            background-color="status.recording"
+            color="pill.fg"
+            aria-keyshortcuts="Meta+Shift+N"
+            testId="sidebar-stop-btn"
+            row gap=6 align-items="center" justify-content="center"
+              image "symbol:stop-fill" width=11 height=11 color="pill.fg" aria-hidden=true
+              text "Stop & Write Notes" font-size=12 font-weight=600 white-space="nowrap"
+        else if snap.recorderState == "summarizing"
+          row justify-content="center" padding="4px 0px"
+            progress aria-label="Writing notes"
+        else
+          column gap=8
+            button press=onRecordStart
+              buttonStyle="filled"
+              aria-keyshortcuts="Meta+Shift+N"
+              title="Start recording (⇧⌘N)"
+              testId="sidebar-record-btn"
+              image (snap.recordButtonSymbol == "record.circle" ? "symbol:icon.record-circle" : "symbol:microphone")
+                font-size=12
+              text recordBtnTitle
+            if snap.showComputerAudioToggle
+              row gap=6 align-items="center"
+                input type="checkbox"
+                  checked=snap.noteIncludesComputerAudio
+                  change=onToggleComputerAudio
+                  aria-label="Include computer audio"
+                  testId="sidebar-computer-audio"
+                text "Include computer audio" font-size=11 color="-exact-secondary-label"
+
+      scroll flex=1 min-height=0 padding="0px 10px 12px 10px"
+        column gap=14
+          column gap=2
+            SidebarNavRow(
+              label="Home",
+              icon="symbol:home",
+              count=0,
+              selected=(not multiMode and activeSection == "home"),
+              press=onSelectSection("home"),
+              rowTestId="nav-home"
+            )
+            SidebarNavRow(
+              label="Meetings",
+              icon="symbol:icon.person-2-wave-2",
+              count=snap.meetingsCount,
+              selected=(not multiMode and activeSection == "meetings" and activeMeetingId == "" and not activeFilter.startsWith("folder:")),
+              press=onSelectSection("meetings"),
+              rowTestId="nav-meetings"
+            )
+            SidebarNavRow(
+              label="Action Items",
+              icon="symbol:icon.checklist",
+              count=snap.openActionsCount,
+              selected=(not multiMode and activeSection == "actions"),
+              press=onSelectSection("actions"),
+              rowTestId="nav-actions"
+            )
+            SidebarNavRow(
+              label="Dictations",
+              icon="symbol:waveform",
+              count=0,
+              selected=(not multiMode and activeSection == "dictations"),
+              press=onSelectSection("dictations"),
+              rowTestId="nav-dictations"
+            )
+            SidebarNavRow(
+              label="Dictionary",
+              icon="symbol:icon.character-book-closed",
+              count=0,
+              selected=(not multiMode and activeSection == "dictionary"),
+              press=onSelectSection("dictionary"),
+              rowTestId="nav-dictionary"
+            )
+
+          if snap.starredMeetings.length > 0
+            column gap=2 testId="sidebar-starred-section"
+              text "Starred" font-size=11
+                font-weight=600
+                color="-exact-secondary-label"
+                padding="0px 8px 2px 8px"
+              for m in snap.starredMeetings key=m.id
+                SidebarMeetingRow(
+                  meeting=m,
+                  selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" and activeMeetingId == m.id)),
+                  sectionPrefix="starred",
+                  onOpenMeeting=onOpenMeeting,
+                  onAimMeeting=onAimMeeting
+                )
+
+          column gap=2 testId="sidebar-recent-section"
+            row padding="0px 8px 2px 8px" align-items="center"
+              text "Recent" font-size=11 font-weight=600 color="-exact-secondary-label" flex=1
+              button popovertarget="sidebar-recent-filter-menu"
+                appearance="none"
+                padding="2px 4px"
+                border-radius=4
+                color="-exact-secondary-label"
+                testId="sidebar-recent-filter"
+                text recentFilterLabel(recentFilter) font-size=11
+            if recentMeetings.length == 0
+              text (recentFilter == "all" ? "No meetings yet" : "Nothing matches")
+                font-size=11
+                color="-exact-secondary-label"
+                padding="4px 10px"
+                testId="sidebar-recent-empty"
+            for m in recentMeetings key=m.id
+              SidebarMeetingRow(
+                meeting=m,
+                selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" and activeMeetingId == m.id)),
+                sectionPrefix="recent",
+                onOpenMeeting=onOpenMeeting,
+                onAimMeeting=onAimMeeting
+              )
+
+          column gap=2 testId="sidebar-folders-section"
+            row padding="0px 8px 2px 8px" align-items="center"
+              text "Folders" font-size=11 font-weight=600 color="-exact-secondary-label" flex=1
+              button press=onBeginNewFolder
+                appearance="none"
+                padding="2px 4px"
+                border-radius=4
+                color="-exact-secondary-label"
+                aria-label="New Folder"
+                title="New Folder"
+                testId="sidebar-new-folder"
+                image "symbol:add" width=12 height=12
+            for f in snap.folders key=f.name
+              SidebarFolderRow(
+                folder=f,
+                selected=(not multiMode and activeSection == "meetings" and activeMeetingId == "" and activeFilter == `folder:${f.name}`),
+                onSelectFolder=onSelectFolder,
+                onAimFolder=onAimFolder
+              )
+
+      match snap.deletedBanner
+        case some(b)
+          row margin="0px 16px 8px 16px"
+            padding="7px 10px"
+            gap=8
+            border-radius=9
+            background-color="-exact-secondary-background"
+            border-width=1
+            border-style="solid"
+            border-color="border.subtle"
+            align-items="center"
+            testId="undo-banner"
+            image "symbol:delete" width=12 height=12 color="-exact-secondary-label" aria-hidden=true
+            text `Deleted “${b.title}”` font-size=11
+              color="-exact-label"
+              flex=1
+              testId="undo-banner-text"
+            button press=onUndoDelete
+              buttonStyle="bordered"
+              aria-keyshortcuts="Meta+Z"
+              testId="undo-delete-btn"
+              text "Undo" font-size=11
+        case none
+          box
+
+      row padding="12px 20px"
+        gap=6
+        border-top="1px solid -exact-separator"
+        align-items="center"
+        testId="sidebar-footer"
+        image "symbol:icon.lock-fill" width=10
+          height=10
+          color="-exact-secondary-label"
+          aria-hidden=true
+        text "Transcribed on this Mac" font-size=11 color="-exact-secondary-label" flex=1
+        link href="/settings"
+          target="settings"
+          aria-keyshortcuts="Meta+,"
+          color="-exact-secondary-label"
+          aria-label="Settings"
+          title="Settings"
+          testId="sidebar-settings-link"
+          image "symbol:settings" width=14 height=14
+
+component SidebarMenusAndModals
+  props
+    snap: AppSnapshot
+    recentFilter: string
+    aimedFolder: string
+    aimedMeeting: MeetingRowView
+    combineCandidates: CombineCandidateView[]
+    selectedMeetingIds: string[]
+    promptTitle: string
+    promptPlaceholder: string
+    promptActionLabel: string
+    promptText: string
+    onSetRecentFilter: action
+    onBeginRenameFolder: action
+    onDeleteFolder: action
+    onToggleSelectMeeting: action
+    onCombineSelected: action
+    onBeginRenameMeeting: action
+    onToggleStar: action
+    onCopyMeetingNotes: action
+    onExportMarkdown: action
+    onShareMeeting: action
+    onResummarize: action
+    onCombinePair: action
+    onMoveToFolder: action
+    onBeginNewFolderForMeeting: action
+    onShowInFinder: action
+    onDeleteMeeting: action
+    onPromptInput: action
+    onCommitPrompt: action
+  derive isBusy = snap.currentRecordingId != "" and snap.currentRecordingId == aimedMeeting.id
+  derive isMultiSelected = selectedMeetingIds.includes(aimedMeeting.id)
+  view
+    box
+      column id="sidebar-recent-filter-menu" popover="auto" role="menu" aria-label="Show"
+        button role="menuitemradio"
+          aria-checked=(recentFilter == "all")
+          press=onSetRecentFilter("all")
+          popovertarget="sidebar-recent-filter-menu"
+          popovertargetaction="hide"
+          testId="recent-filter-all"
+          text "All"
+        button role="menuitemradio"
+          aria-checked=(recentFilter == "starred")
+          press=onSetRecentFilter("starred")
+          popovertarget="sidebar-recent-filter-menu"
+          popovertargetaction="hide"
+          testId="recent-filter-starred"
+          text "Starred"
+        button role="menuitemradio"
+          aria-checked=(recentFilter == "needsNotes")
+          press=onSetRecentFilter("needsNotes")
+          popovertarget="sidebar-recent-filter-menu"
+          popovertargetaction="hide"
+          testId="recent-filter-needs-notes"
+          text "Needs Notes"
+
+      column id="folder-context-menu" popover="auto" role="menu"
+        button press=onBeginRenameFolder(aimedFolder)
+          popovertarget="folder-context-menu"
+          popovertargetaction="hide"
+          testId="folder-menu-rename"
+          text "Rename…"
+        button press=onDeleteFolder(aimedFolder)
+          destructive=true
+          popovertarget="folder-context-menu"
+          popovertargetaction="hide"
+          testId="folder-menu-delete"
+          text "Delete Folder"
+
+      column id="meeting-context-menu" popover="auto" role="menu"
+        if selectedMeetingIds.length > 1 and isMultiSelected
+          button press=onCombineSelected
+            disabled=(snap.recorderState != "idle")
+            popovertarget="meeting-context-menu"
+            popovertargetaction="hide"
+            testId="menu-combine-selected"
+            text `Combine ${selectedMeetingIds.length} Meetings`
+          hr
+        button press=onBeginRenameMeeting(aimedMeeting.id, aimedMeeting.title)
+          disabled=isBusy
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-rename-meeting"
+          text "Rename…"
+        button press=onToggleStar(aimedMeeting.id)
+          disabled=isBusy
+          aria-keyshortcuts="Meta+D"
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-toggle-star"
+          text (aimedMeeting.isStarred ? "Unstar" : "Star")
+        button press=onToggleSelectMeeting(aimedMeeting.id)
+          disabled=isBusy
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-select-combine"
+          text (isMultiSelected ? "Deselect" : "Select to Combine")
+        hr
+        button press=onCopyMeetingNotes(aimedMeeting.id)
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-copy-notes"
+          text "Copy Notes"
+        button press=onExportMarkdown(aimedMeeting.id)
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-export-md"
+          text "Export as Markdown…"
+        button press=onShareMeeting(aimedMeeting.title, aimedMeeting.summaryLine)
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-share-meeting"
+          text "Share…"
+        hr
+        button press=onResummarize(aimedMeeting.id)
+          disabled=(snap.recorderState != "idle" or not aimedMeeting.hasLines)
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-regenerate-notes"
+          text "Regenerate Notes"
+        button popovertarget="meeting-combine-submenu"
+          disabled=(isBusy or snap.recorderState != "idle" or not aimedMeeting.hasLines)
+          testId="menu-combine-with"
+          text "Combine With"
+        button popovertarget="meeting-folder-submenu" disabled=isBusy testId="menu-move-folder"
+          text "Move to Folder"
+        button press=onShowInFinder(aimedMeeting.id)
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-show-finder"
+          text "Show in Finder"
+        hr
+        button press=onDeleteMeeting(aimedMeeting.id)
+          destructive=true
+          disabled=isBusy
+          popovertarget="meeting-context-menu"
+          popovertargetaction="hide"
+          testId="menu-delete-meeting"
+          text "Delete"
+
+      column id="meeting-combine-submenu" popover="auto" role="menu" aria-label="Combine With"
+        for cand in combineCandidates key=cand.id
+          button press=onCombinePair(aimedMeeting.id, cand.id)
+            popovertarget="meeting-combine-submenu"
+            popovertargetaction="hide"
+            testId=`menu-combine-cand-${cand.id}`
+            text cand.label
+
+      column id="meeting-folder-submenu" popover="auto" role="menu" aria-label="Move to Folder"
+        for f in snap.folders key=f.name
+          button role="menuitemcheckbox"
+            aria-checked=(aimedMeeting.folder == f.name)
+            press=onMoveToFolder(aimedMeeting.id, f.name)
+            popovertarget="meeting-folder-submenu"
+            popovertargetaction="hide"
+            testId=`menu-folder-${f.name}`
+            text f.name
+        button role="menuitemcheckbox"
+          aria-checked=(aimedMeeting.folder == "")
+          press=onMoveToFolder(aimedMeeting.id, "")
+          popovertarget="meeting-folder-submenu"
+          popovertargetaction="hide"
+          testId="menu-folder-none"
+          text "No Folder"
+        hr
+        button press=onBeginNewFolderForMeeting(aimedMeeting.id)
+          popovertarget="meeting-folder-submenu"
+          popovertargetaction="hide"
+          testId="menu-new-folder"
+          text "New Folder…"
+
+      dialog id="prompt-dialog" role="alertdialog" aria-label=promptTitle
+        input value=promptText
+          input=onPromptInput
+          submit=onCommitPrompt
+          placeholder=promptPlaceholder
+          aria-label=promptPlaceholder
+          testId="prompt-input"
+        button press=onCommitPrompt
+          disabled=(promptText.trim() == "")
+          commandfor="prompt-dialog"
+          command="close"
+          testId="prompt-confirm"
+          text promptActionLabel
+        button commandfor="prompt-dialog" command="close" testId="prompt-cancel"
+          text "Cancel"
