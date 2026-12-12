@@ -22,10 +22,19 @@ install -m 755 target/release/earshot-mcp bundle-macos/earshot-mcp
 scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" "$version"
 
 # 2. Build Exact macOS production bundle with version, build number, and embedded Sparkle.framework.
+# Resolve EARSHOT_SIGN_IDENTITY to its 40-hex SHA-1 fingerprint (Exact's EXACT_DEVELOPER_ID and
+# signRelease verify baked code with `certificate leaf = H"<sha1>"`).
+if [[ $EARSHOT_SIGN_IDENTITY =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    sign_sha1=$(printf '%s' "$EARSHOT_SIGN_IDENTITY" | tr '[:lower:]' '[:upper:]')
+else
+    sign_sha1=$(security find-identity -v -p codesigning | awk -v id="$EARSHOT_SIGN_IDENTITY" 'index($0, "\"" id "\"") { print $2; exit }')
+    [[ -n $sign_sha1 ]] || { echo "✗ Could not resolve SHA-1 for signing identity: $EARSHOT_SIGN_IDENTITY" >&2; exit 1; }
+fi
+
 EXACT_VERSION="$version" \
 EXACT_BUILD_NUMBER="$build" \
 EXACT_UPDATE_TRUST=production \
-EXACT_DEVELOPER_ID="$EARSHOT_SIGN_IDENTITY" \
+EXACT_DEVELOPER_ID="$sign_sha1" \
   bun exact.mjs mac --distribution --json > dist/exact-mac.json
 
 built_app=$(python3 -c 'import json; print(json.load(open("dist/exact-mac.json"))["path"])')
@@ -37,7 +46,7 @@ app="dist/NN Earshot.app"
 
 # 3. Sign inside-out (Sparkle XPC helpers, Updater.app, Autoupdate, Sparkle.framework, dylibs,
 # earshot-mcp, and main bundle with grants-derived entitlements + hardened runtime + timestamp).
-SIGN_APP="$app" SIGN_IDENTITY="$EARSHOT_SIGN_IDENTITY" bun -e '
+SIGN_APP="$app" SIGN_IDENTITY="$sign_sha1" bun -e '
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { signRelease } from "./.exact/checkout/host/apple/assets.mjs";

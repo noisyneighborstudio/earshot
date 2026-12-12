@@ -56,6 +56,10 @@ jobs:
           echo "EXACT_RUST_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
           echo "$CARGO_BIN" >> "$GITHUB_PATH"
       - name: Test
+        env:
+          # Headless CI runners do not unlock the login keychain for PR/test builds; sign ad hoc here.
+          # Release builds sign with Developer ID inside the temporary unlocked build keychain below.
+          EXACT_IDENTITY: "-"
         run: |
           set -euo pipefail
           bun exact.mjs --help >/dev/null
