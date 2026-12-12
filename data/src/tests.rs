@@ -1157,11 +1157,12 @@ fn run_subprocess_handles_large_stdin_without_pipe_deadlock() {
         std::path::Path::new("/bin/cat"),
         &[],
         None,
-        None,
+        Some(&crate::agents_cli::safe_temp_dir()),
         &payload,
         10,
     )
     .expect("cat should complete without deadlocking on 256KB pipe");
     assert_eq!(out.status, 0);
     assert_eq!(out.stdout.len(), payload.len());
+    assert!(crate::agents_cli::safe_temp_dir().is_dir());
 }

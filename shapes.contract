@@ -294,6 +294,7 @@ shape AppSnapshot
   homeRecentMeetings: MeetingRowView[]
   needsNotesId: string
   needsNotesTitle: string
+  needsNotesError: string
   lastDictation: option<HistoryItemView>
   suggestions: SuggestionView[]
   meetings: MeetingRowView[]

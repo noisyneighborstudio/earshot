@@ -379,13 +379,21 @@ impl ClaudeCLI {
                 ]);
                 envs.push(("PATH".into(), extra_paths.join(":")));
             }
+            // Sanitize TMPDIR and choose an existing neutral working directory so a stale or
+            // cleaned-up TMPDIR inherited from a launcher never causes `chdir` ENOENT (os error 2).
+            let cwd = safe_temp_dir();
+            if let Some((_, tmp_val)) = envs.iter_mut().find(|(k, _)| k == "TMPDIR") {
+                if !Path::new(tmp_val.as_str()).is_dir() {
+                    *tmp_val = cwd.to_string_lossy().into_owned();
+                }
+            }
             envs.push(("CLAUDE_CODE_DISABLE_CLAUDE_MDS".into(), "1".into()));
             envs.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
             let out = run_subprocess(
                 &self.executable,
                 &Self::arguments(model, effort, system),
                 Some(&envs),
-                Some(&std::env::temp_dir()),
+                Some(&cwd),
                 input.as_bytes(),
                 timeout_secs,
             )?;
@@ -410,6 +418,19 @@ impl ClaudeCLI {
             Err("Claude Code CLI is unavailable in web preview.".to_string())
         }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn safe_temp_dir() -> PathBuf {
+    let env_tmp = std::env::temp_dir();
+    if env_tmp.is_dir() {
+        return env_tmp;
+    }
+    let fallback = PathBuf::from("/tmp");
+    if fallback.is_dir() {
+        return fallback;
+    }
+    PathBuf::from("/")
 }
 
 #[cfg(not(target_arch = "wasm32"))]

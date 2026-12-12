@@ -298,9 +298,12 @@ component HomeView
                 height=13
                 color="status.warning"
                 aria-hidden=true
-              text flex=1 font-size=12 color="-exact-label"
-                text snap.needsNotesTitle font-weight=600
-                text (snap.recorderState == "summarizing" ? " — Claude is writing notes…" : " was saved without notes.")
+              column flex=1 min-width=0 gap=2
+                text font-size=12 color="-exact-label"
+                  text snap.needsNotesTitle font-weight=600
+                  text (snap.recorderState == "summarizing" ? " — Claude is writing notes…" : " was saved without notes.")
+                if snap.needsNotesError != "" and snap.recorderState != "summarizing"
+                  text snap.needsNotesError font-size=11 color="-exact-secondary-label" testId="home-needs-notes-error"
               button press=onResummarize(snap.needsNotesId)
                 disabled=(snap.recorderState != "idle")
                 appearance="none"

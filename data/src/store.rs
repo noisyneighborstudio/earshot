@@ -1238,6 +1238,7 @@ impl EarshotStore {
     }
 
     /// Runs the headless Claude CLI summarization off the UI thread with no store lock held.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn run_claude_summarize(
         meeting: &Meeting,
         vocab: &Vocabulary,
@@ -1265,6 +1266,7 @@ impl EarshotStore {
         )
     }
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn apply_summary_result(
         meeting: &mut Meeting,
         original_title: &str,
