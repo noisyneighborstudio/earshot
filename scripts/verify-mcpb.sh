@@ -14,6 +14,11 @@ start = data.rfind(b"MCPB_SIG_V1")
 if start < 0 or not data.endswith(b"MCPB_SIG_END"):
     sys.exit("✗ not signed")
 (length,) = struct.unpack_from("<I", data, start + 11)
+if start + 15 + length + len(b"MCPB_SIG_END") != len(data):
+    sys.exit("✗ unexpected MCPB signature block length")
+if (start < 22 or data[start-22:start-18] != b"PK\x05\x06"
+        or struct.unpack_from("<H", data, start-2)[0] != len(data) - start):
+    sys.exit("✗ ZIP comment length does not cover the MCPB signature")
 open(sys.argv[2] + "/content", "wb").write(data[:start])
 open(sys.argv[2] + "/signature.der", "wb").write(data[start + 15:start + 15 + length])
 PY

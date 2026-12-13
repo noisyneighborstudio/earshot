@@ -26,6 +26,29 @@ rm -f "$out"
 ditto -c -k --norsrc "$stage" "$out"
 if [[ -n ${MCPB_SIGN_KEY:-} ]]; then
     : "${MCPB_SIGN_CERT:?MCPB_SIGN_CERT required with MCPB_SIGN_KEY}"
-    "$root/node_modules/.bin/mcpb" sign "$out" --cert "$MCPB_SIGN_CERT" --key "$MCPB_SIGN_KEY" \
-        --intermediate "$ext/DeveloperIDCA.pem"
+    # MCPB appends a detached signature. Claude Desktop's ZIP reader rejects
+    # trailing bytes unless they are included in the EOCD comment length.
+    # Measure the trailer, update the unsigned header, then sign those exact
+    # bytes. Patching the header after signing would break verification.
+    sign_bundle() {
+        "$root/node_modules/.bin/mcpb" sign "$1" --cert "$MCPB_SIGN_CERT" --key "$MCPB_SIGN_KEY" \
+            --intermediate "$ext/DeveloperIDCA.pem"
+    }
+    cp "$out" "$stage/measure.mcpb"
+    sign_bundle "$stage/measure.mcpb"
+    /usr/bin/python3 -I - "$out" "$stage/measure.mcpb" <<'PYTHON'
+from pathlib import Path
+import struct, sys
+archive, probe = map(Path, sys.argv[1:])
+data = archive.read_bytes()
+signed = probe.read_bytes()
+if data[-22:-18] != b"PK\x05\x06" or data[-2:] != b"\0\0" or not signed.startswith(data + b"MCPB_SIG_V1"):
+    sys.exit("Expected a comment-free ZIP and an appended MCPB signature")
+archive.write_bytes(data[:-2] + struct.pack("<H", len(signed) - len(data)))
+PYTHON
+    sign_bundle "$out"
+    [[ $(stat -f %z "$out") == $(stat -f %z "$stage/measure.mcpb") ]] || {
+        echo "MCPB signature length changed between signing passes" >&2
+        exit 1
+    }
 fi
