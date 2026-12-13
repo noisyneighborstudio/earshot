@@ -1243,7 +1243,7 @@ pub(crate) unsafe fn draw_recording_pill(
             "Record and summarize it?".to_string()
         }
     } else if is_sum {
-        "Claude is writing notes…".to_string()
+        "Writing notes…".to_string()
     } else if !pill.elapsed.is_empty() && !pill.detail.is_empty() {
         format!("{} · {}", pill.elapsed, pill.detail)
     } else if !pill.elapsed.is_empty() {

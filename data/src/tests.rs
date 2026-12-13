@@ -1132,8 +1132,15 @@ fn apply_summary_result_preserves_manual_title_and_handles_errors() {
     );
     assert_eq!(m.title, "Q3 Launch Plan");
     assert!(m.summary_error.is_none());
-    assert!(m.summary.as_deref().unwrap_or("").contains("Aligned on launch dates."));
-    assert!(m.participants.as_ref().is_some_and(|p| p.contains(&"Maya".to_string())));
+    assert!(m
+        .summary
+        .as_deref()
+        .unwrap_or("")
+        .contains("Aligned on launch dates."));
+    assert!(m
+        .participants
+        .as_ref()
+        .is_some_and(|p| p.contains(&"Maya".to_string())));
 
     // Manually renamed meeting keeps the user's title when notes finish asynchronously.
     m.title = "Custom User Title".into();
@@ -1165,4 +1172,41 @@ fn run_subprocess_handles_large_stdin_without_pipe_deadlock() {
     assert_eq!(out.status, 0);
     assert_eq!(out.stdout.len(), payload.len());
     assert!(crate::agents_cli::safe_temp_dir().is_dir());
+}
+
+#[test]
+fn summary_settings_preserve_existing_preferences_and_round_trip() {
+    let root = temp_dir("summary-settings");
+    let settings = root.join("settings.json");
+    std::fs::write(&settings, r#"{"play_sounds":false}"#).unwrap();
+    let mut store = EarshotStore::new_in_memory();
+    store.root_dir = Some(root.clone());
+    store.settings = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(store.settings.summary_cli, "claude");
+    assert!(store.settings.summary_prompt.is_empty());
+
+    let save = |store: &mut EarshotStore, payload: &str| {
+        store
+            .dispatch_action("set_setting", "summary", payload, "", 0.0)
+            .ok
+    };
+    let form = serde_json::json!({
+        "cli": "/opt/My Tools/summarize",
+        "model": "example:v2",
+        "args": "generate\n--model\n{model}",
+        "prompt": "Start with decisions.\nThen list \"risks\"."
+    });
+    assert!(save(&mut store, &form.to_string()));
+    assert!(!save(&mut store, r#"{"cli":" "}"#));
+    assert_eq!(store.settings.summary_cli, "/opt/My Tools/summarize");
+
+    let mut restored = EarshotStore::new_in_memory();
+    restored.settings = serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+    let snap = build_snapshot(&restored, 0.0);
+    assert!(!snap.play_sounds);
+    assert_eq!(snap.summary_cli, form["cli"]);
+    assert_eq!(snap.summary_args, form["args"]);
+    assert_eq!(snap.summary_model, form["model"]);
+    assert_eq!(snap.summary_prompt, form["prompt"]);
+    std::fs::remove_dir_all(root).unwrap();
 }

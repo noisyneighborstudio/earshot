@@ -1,15 +1,12 @@
 //! Unified `EarshotStore` (disk-backed on live macOS / `--storage`, in-memory on `wasm32` & clean
 //! `EXACT_AGENT` tests), persistence compatible with Swift Earshot, and all `dispatchAction` mutations.
 
-use crate::agents_cli::{
-    current_app_and_helper, probe_all_agents, AgentKind, AgentStatus, ClaudeCLI,
-};
+use crate::agents_cli::{current_app_and_helper, probe_all_agents, AgentKind, AgentStatus};
 use crate::cfa_date::{CfDate, UpperUuid};
 use crate::macos_ffi::{self, PermissionState};
 use crate::model::{
     DetectedCall, DictionarySuggestionsState, DictionaryText, HistoryEntry, Hotkey, Line, Meeting,
-    MeetingKind, MeetingMode, MeetingSummarizer, MeetingTitler, PillDock, Speaker,
-    StoredSuggestions, Vocabulary,
+    MeetingKind, MeetingMode, MeetingTitler, PillDock, Speaker, StoredSuggestions, Vocabulary,
 };
 use crate::voice_actions::{
     atomic_write, ActionEntry, ActionLibrary, InvalidActionFile, Learned, Lesson, RouterQuestion,
@@ -22,6 +19,14 @@ use std::path::{Path, PathBuf};
 pub struct AppSettingsState {
     #[serde(default)]
     pub meeting_mode: MeetingMode,
+    #[serde(default = "default_summary_cli")]
+    pub summary_cli: String,
+    #[serde(default)]
+    pub summary_model: String,
+    #[serde(default)]
+    pub summary_args: String,
+    #[serde(default)]
+    pub summary_prompt: String,
     #[serde(default)]
     pub hotkey: Hotkey,
     #[serde(default = "default_locale")]
@@ -54,6 +59,9 @@ pub struct AppSettingsState {
     pub remote_mcp_use_custom_url: bool,
 }
 
+fn default_summary_cli() -> String {
+    "claude".to_string()
+}
 fn default_locale() -> String {
     "en_US".to_string()
 }
@@ -71,6 +79,10 @@ impl Default for AppSettingsState {
     fn default() -> Self {
         Self {
             meeting_mode: MeetingMode::Ask,
+            summary_cli: default_summary_cli(),
+            summary_model: String::new(),
+            summary_args: String::new(),
+            summary_prompt: String::new(),
             hotkey: Hotkey::Fn,
             locale_identifier: "en_US".to_string(),
             play_sounds: true,
@@ -187,6 +199,10 @@ pub enum SpeechCommand {
 pub struct SummarizeJob {
     pub meeting: Meeting,
     pub vocab: Vocabulary,
+    pub cli: String,
+    pub model: String,
+    pub args: String,
+    pub prompt: String,
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +299,7 @@ pub struct EarshotStore {
     pub remote_mcp_claiming: bool,
     pub pending_speech_cmd: Option<SpeechCommand>,
     pub pending_summarize: Option<SummarizeJob>,
+    pub(crate) summary_providers: Vec<crate::shapes::SummaryProviderView>,
     pub tray_dismiss_nonce: u64,
     pub(crate) next_mem_action_id: usize,
 }
@@ -336,6 +353,7 @@ impl EarshotStore {
             remote_mcp_claiming: false,
             pending_speech_cmd: None,
             pending_summarize: None,
+            summary_providers: crate::summary_models::initial_providers(),
             tray_dismiss_nonce: 0,
             next_mem_action_id: 1,
         }
@@ -617,6 +635,13 @@ impl EarshotStore {
             "settings_tab_changed" => {
                 crate::macos_hud::refresh_settings_scrollers();
                 ActionReplyData::ok()
+            }
+            "refresh_summary_models" => {
+                if a.is_empty() || self.summary_providers.iter().any(|p| p.id == a) {
+                    ActionReplyData::ok()
+                } else {
+                    ActionReplyData::err("Unknown summary provider.")
+                }
             }
             "seed_scenario" => self.seed_scenario(a, now),
 
@@ -1198,7 +1223,7 @@ impl EarshotStore {
         ActionReplyData::ok_id(id.as_upper_string())
     }
 
-    /// Starts asynchronous Claude summarization in live mode so the UI thread and store lock
+    /// Starts asynchronous summarization in live mode so the UI thread and store lock
     /// never block, or synthesizes deterministic local notes immediately in test / Wasm builds.
     pub(crate) fn start_or_run_summarize(&mut self, mut meeting: Meeting) {
         meeting.summary_error = None;
@@ -1237,37 +1262,16 @@ impl EarshotStore {
         self.save_meeting_in_list(meeting.clone());
         self.recorder.state = RecorderState::Summarizing;
         self.recorder.current = Some(meeting.clone());
-        self.pending_summarize = Some(SummarizeJob { meeting, vocab });
+        // Snapshot the selected CLI and prompt together before releasing the store lock.
+        self.pending_summarize = Some(SummarizeJob {
+            meeting,
+            vocab,
+            cli: self.settings.summary_cli.clone(),
+            model: self.settings.summary_model.clone(),
+            args: self.settings.summary_args.clone(),
+            prompt: self.settings.summary_prompt.clone(),
+        });
         self.sync_native_panels();
-    }
-
-    /// Runs the headless Claude CLI summarization off the UI thread with no store lock held.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub(crate) fn run_claude_summarize(
-        meeting: &Meeting,
-        vocab: &Vocabulary,
-    ) -> Result<String, String> {
-        if meeting.lines.is_empty() {
-            return Err("Nothing was transcribed.".to_string());
-        }
-        let Some(cli) = ClaudeCLI::locate() else {
-            return Err(
-                "Claude Code CLI not found. Install it, or turn off Claude features in Settings."
-                    .to_string(),
-            );
-        };
-        let sys = if meeting.is_note() {
-            MeetingSummarizer::NOTE_SYSTEM
-        } else {
-            MeetingSummarizer::SYSTEM
-        };
-        cli.run_sync(
-            "claude-opus-5-5",
-            "medium",
-            sys,
-            &MeetingSummarizer::input(meeting, vocab),
-            300,
-        )
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

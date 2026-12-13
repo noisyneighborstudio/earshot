@@ -376,7 +376,7 @@ component DictionaryScreen
             font-weight=700
             color="-exact-label"
             testId="dictionary-heading"
-          text "Names, jargon and product terms. Earshot listens for them and Claude spells them exactly as written here. To fix a word that keeps coming out wrong, add “Basha -> Basia”."
+          text "Names, jargon and product terms. Earshot uses them for recognition and spelling. To fix a word that keeps coming out wrong, add “Basha -> Basia”."
             font-size=13
             line-height=1.4
             color="-exact-secondary-label"

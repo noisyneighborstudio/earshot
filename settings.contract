@@ -1,4 +1,4 @@
-use AgentRowView, AppSnapshot, InstalledAppView, InvalidActionFileView, LocaleOptionView, PhraseItemView, StepItemView, VoiceCommandGroupView, VoiceCommandView from "./shapes.contract"
+use AgentRowView, AppSnapshot, InstalledAppView, InvalidActionFileView, LocaleOptionView, PhraseItemView, StepItemView, SummaryProviderView, VoiceCommandGroupView, VoiceCommandView from "./shapes.contract"
 
 shape EditorPhraseLine
   id: number
@@ -241,6 +241,7 @@ component InvalidActionRow
 component AgentItemRow
   props
     agent: AgentRowView
+    onPlugin: action
     showDivider: bool
     onInstall: action
     onRemove: action
@@ -255,6 +256,9 @@ component AgentItemRow
             color="-exact-secondary-label"
             testId=`agent-status-${agent.id}`
         row gap=6 align-items="center"
+          if agent.status == "plugin"
+            button press=onPlugin(agent.id, false) buttonStyle="bordered" testId=`plugin-remove-${agent.id}`
+              text "Remove Plugin"
           if agent.canRemove
             button press=onRemove(agent.id) buttonStyle="bordered" testId=`agent-remove-${agent.id}`
               text "Remove"
@@ -262,7 +266,10 @@ component AgentItemRow
             button press=onInstall(agent.id)
               buttonStyle="bordered"
               testId=`agent-install-${agent.id}`
-              text (agent.installLabel == "" ? "Install" : agent.installLabel)
+              text ((agent.id == "claudeCode" or agent.id == "codex") and agent.status == "notConnected" ? "MCP Only" : agent.installLabel)
+          if (agent.id == "claudeCode" or agent.id == "codex") and agent.status == "notConnected"
+            button press=onPlugin(agent.id, true) buttonStyle="filled" testId=`plugin-install-${agent.id}`
+              text "Install Plugin"
 
 component EditorPhraseRow
   props
@@ -321,6 +328,203 @@ component EditorStepRow
         testId=`editor-remove-step-${step.id}`
         image "symbol:minus-circle" width=14 height=14
 
+component SummarySettings
+  props
+    snap: AppSnapshot
+    onSave: action
+    onRefresh: action
+  state preset = "claude"
+  state executable = ""
+  state model = ""
+  state args = ""
+  state prompt = ""
+  state manual = false
+  state showArgs = false
+  state editingPrompt = false
+  derive provider = match first(snap.summaryProviders.filter(p => p.id == preset)) {
+    case some(p) => p,
+    case none => SummaryProviderView(id="", installed=false, models=[], detail="", loading=false)
+  }
+  task initialize when snap.summaryCli != "" key=snap.summaryCli
+    change(loadSaved)
+  action loadSaved
+    let name = snap.summaryCli
+    preset = (snap.summaryArgs == "" and ["claude", "codex", "gemini", "ollama"].includes(name) ? name : "custom")
+    executable = name
+    model = snap.summaryModel
+    args = snap.summaryArgs
+    prompt = snap.summaryPrompt
+    manual = false
+    showArgs = snap.summaryArgs != ""
+    editingPrompt = snap.summaryPrompt != ""
+  action setPreset(v: string)
+    if v != preset
+      preset = v
+      executable = v == "custom" ? "" : v
+      model = ""
+      args = ""
+      manual = false
+      showArgs = false
+  action setExecutable(v: string)
+    executable = v
+  action chooseModel(v: string)
+    manual = v == "__manual__"
+    model = v == "__manual__" ? "" : v
+  action toggleArgs
+    showArgs = not showArgs
+  action customize
+    editingPrompt = true
+  action useDefault
+    editingPrompt = false
+    prompt = ""
+  action setModel(v: string)
+    model = v
+  action setArgs(v: string)
+    args = v
+  action setPrompt(v: string)
+    prompt = v
+  action reset
+    preset = "claude"
+    executable = "claude"
+    model = ""
+    args = ""
+    prompt = ""
+    editingPrompt = false
+    manual = false
+    showArgs = false
+  derive changed = (
+    executable.trim() != snap.summaryCli or model.trim() != snap.summaryModel
+    or args != snap.summaryArgs or prompt != snap.summaryPrompt
+  )
+  derive problem = (
+    executable.trim() == ""
+    ? "Enter an executable name or absolute path."
+    : manual and model.trim() == ""
+    ? "Enter a model ID."
+    : model.trim() == "" and (args.includes("{model}") or (args.trim() == "" and (executable.trim() == "ollama" or executable.trim().endsWith("/ollama"))))
+    ? "Choose a model."
+    : args.trim() != "" and model.trim() != "" and not args.includes("{model}")
+    ? "Include {model} in Arguments or clear Model."
+    : ""
+  )
+  action save
+    onSave(`{"cli":${jsonQuote(executable.trim())},"model":${jsonQuote(model.trim())},"args":${jsonQuote(args)},"prompt":${jsonQuote(prompt)}}`)
+  view
+    column role="tabpanel"
+      id="settings-panel-summaries"
+      flex=1
+      min-height=0
+      testId="settings-pane-summaries"
+      scroll flex=1 min-height=0 padding="20px"
+        column gap=16
+          column gap=7
+            row align-items="center" gap=8
+              text "Summary model" flex=1 font-size="1rem" font-weight=600
+              if preset != "custom"
+                button press=onRefresh(preset) disabled=provider.loading buttonStyle="bordered"
+                  testId="summary-refresh"
+                  aria-label="Refresh models"
+                  text (provider.loading ? "Refreshing…" : "Refresh Models")
+            column background-color="surface.stat" border-radius=10
+              border-width=1 border-style="solid" border-color="border.hairline"
+              row gap=10 align-items="center" padding="12px"
+                row width=24 height=24 border-radius=6 background-color="-exact-system-blue"
+                  align-items="center" justify-content="center"
+                  image "symbol:icon.terminal" width=15 height=15 color="pill.fg" aria-hidden=true
+                text "Provider" font-size="1rem" flex=1
+                if preset != "custom" and provider.id != "" and not provider.loading
+                  row gap=5 align-items="center"
+                    box width=7 height=7 border-radius=4 background-color=(provider.installed ? "status.detected" : "status.warning")
+                    text (provider.installed ? "Installed" : "Not found") font-size="0.875rem" color="-exact-secondary-label"
+                select value=preset change=setPreset aria-label="Summary CLI" testId="summary-cli"
+                  option "Claude Code" value="claude"
+                  option "Codex" value="codex"
+                  option "Gemini CLI" value="gemini"
+                  option "Ollama" value="ollama"
+                  option "Custom CLI…" value="custom"
+              if preset == "custom"
+                box height=1 background-color="border.hairline" margin="0 12px"
+                row gap=12 padding="12px" align-items="center"
+                  text "Executable" width="6rem" font-size="1rem"
+                  input value=executable input=setExecutable flex=1 min-width=0
+                    placeholder="Name or absolute path"
+                    aria-label="Executable"
+                    testId="summary-executable"
+              box height=1 background-color="border.hairline" margin="0 12px"
+              row gap=10 align-items="center" padding="12px"
+                row width=24 height=24 border-radius=6 background-color="-exact-system-purple"
+                  align-items="center" justify-content="center"
+                  image "symbol:sparkles" width=15 height=15 color="pill.fg" aria-hidden=true
+                column gap=2 flex=1 min-width=0
+                  text "Model" font-size="1rem"
+                  if preset != "custom" and provider.detail != ""
+                    text provider.detail font-size="0.875rem" color="-exact-secondary-label" testId="summary-model-detail"
+                if preset != "custom"
+                  select value=(manual ? "__manual__" : model) change=chooseModel
+                    max-width="18rem" aria-label="Summary model" testId="summary-model"
+                    option (preset == "ollama" ? "Choose a model…" : preset == "claude" ? "Default (Opus 5.5)" : "Provider default") value=""
+                    if model != "" and not manual and not provider.models.map(m => m.id).includes(model)
+                      option model value=model
+                    for item in provider.models key=item.id
+                      option item.label value=item.id
+                    option "Other model…" value="__manual__"
+                else
+                  input value=model input=setModel placeholder="CLI default" width="16rem"
+                    aria-label="Custom model" testId="summary-model-id"
+              if manual and preset != "custom"
+                row gap=10 padding="0 12px 10px" align-items="center"
+                  text "Model ID" flex=1 font-size="1rem"
+                  input value=model input=setModel placeholder="Enter a model ID" width="16rem"
+                    aria-label="Model ID" testId="summary-model-id"
+            if preset == "custom"
+              button press=toggleArgs appearance="none" testId="summary-toggle-args"
+                row gap=6 align-items="center"
+                  image (showArgs ? "symbol:icon.chevron-down" : "symbol:forward-chevron") width=10 height=10 color="-exact-secondary-label" aria-hidden=true
+                  text "Advanced arguments" font-weight=500 font-size="0.9375rem"
+              if showArgs
+                textarea value=args input=setArgs rows=3 min-height=66
+                  font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  aria-label="Arguments"
+                  testId="summary-args"
+                text "One argument per line. Use {model} for the model. The prompt goes to stdin by default. Using {prompt} instead exposes the transcript in the process list."
+                  font-size="0.875rem" line-height=1.4 color="-exact-secondary-label"
+          column gap=7
+            row gap=8 align-items="center"
+              text "Summary prompt" font-size="1rem" font-weight=600 flex=1
+              if editingPrompt
+                button press=useDefault buttonStyle="bordered" testId="summary-default-prompt"
+                  text "Use Default"
+              else
+                button press=customize buttonStyle="bordered" testId="summary-customize"
+                  text "Customize…"
+            if editingPrompt
+              textarea value=prompt input=setPrompt rows=5 min-height=114
+                font-size="1rem"
+                placeholder="For example, start with decisions, then list owners and deadlines."
+                aria-label="Summary prompt"
+                testId="summary-prompt"
+              text "Applies to meetings and voice notes. Earshot adds the transcript and Markdown formatting instructions."
+                font-size="0.875rem" line-height=1.4 color="-exact-secondary-label"
+            else
+              column background-color="surface.stat" border-radius=10 padding=14 gap=7
+                border-width=1 border-style="solid" border-color="border.hairline"
+                text "Earshot defaults" font-size="1rem" font-weight=500
+                text "Meetings focus on decisions, action items and open questions. Voice notes capture your ideas and personal follow-ups."
+                  font-size="0.9375rem" line-height=1.4 color="-exact-secondary-label"
+          row gap=8 align-items="flex-start"
+            image "symbol:icon.lock-fill" width=12 height=12 color="-exact-secondary-label" aria-hidden=true
+            text "Earshot shares transcripts and vocabulary with the selected tool. Its provider may process them online."
+              flex=1 min-width=0 font-size="0.875rem" line-height=1.4 color="-exact-secondary-label"
+      row padding="12px 20px" gap=10 align-items="center" border-top="1px solid -exact-separator"
+        button press=reset buttonStyle="bordered" testId="summary-reset"
+          text "Restore Defaults"
+        text (problem != "" ? problem : changed ? "Unsaved changes" : "")
+          flex=1 min-width=0 font-size="0.875rem" color=(problem != "" ? "status.warning" : "-exact-secondary-label")
+        button press=loadSaved disabled=(not changed) buttonStyle="bordered" testId="summary-revert"
+          text "Revert"
+        button press=save disabled=(not changed or problem != "") buttonStyle="filled" testId="summary-save"
+          text "Save"
+
 component SettingsWindow
   props
     snap: AppSnapshot
@@ -332,6 +536,8 @@ component SettingsWindow
     onSetLocale: action
     onSetPlaySounds: action
     onSetMeetingMode: action
+    onSaveSummary: action
+    onRefreshModels: action
     onSetAutoCaptions: action
     onCheckUpdates: action
     onDictTextInput: action
@@ -344,6 +550,7 @@ component SettingsWindow
     onDeleteCommand: action
     onOpenActionsFolder: action
     onInstallAgent: action
+    onChangePlugin: action
     onRemoveAgent: action
     onRefreshAgents: action
     onSetRemoteMcpEnabled: action
@@ -441,6 +648,15 @@ component SettingsWindow
           tabTestId="settings-tab-general"
         )
         SettingsTabBtn(
+          label="Summaries",
+          icon="symbol:sparkles",
+          panelId="settings-panel-summaries",
+          selected=(tab == "summaries"),
+          badgeCount=0,
+          press=onSelectTab("summaries"),
+          tabTestId="settings-tab-summaries"
+        )
+        SettingsTabBtn(
           label="Dictionary",
           icon="symbol:icon.character-book-closed",
           panelId="settings-panel-dictionary",
@@ -530,7 +746,7 @@ component SettingsWindow
                   aria-label="Turn on captions in browser calls"
                   testId="settings-auto-captions"
               footer
-                text "Earshot detects calls in Zoom, Teams, FaceTime, Slack, Google Meet and others. Your mic and the call audio are transcribed on this Mac; Claude writes the notes. Recording laws vary — tell participants you're taking notes."
+                text "Earshot detects calls in Zoom, Teams, FaceTime, Slack, Google Meet and others. Earshot transcribes your mic and call audio on this Mac. Choose how to generate notes in Summaries. Recording laws vary — tell participants you're taking notes."
             if snap.updaterEnabled
               section
                 header
@@ -540,6 +756,9 @@ component SettingsWindow
                   text snap.version color="-exact-secondary-label" testId="settings-version"
                 button press=onCheckUpdates testId="settings-check-updates"
                   text "Check for Updates…"
+
+      else if tab == "summaries"
+        SummarySettings(snap=snap, onSave=onSaveSummary, onRefresh=onRefreshModels)
 
       else if tab == "dictionary"
         column role="tabpanel"
@@ -663,6 +882,7 @@ component SettingsWindow
                       agent=ag,
                       showDivider=(idx > 0),
                       onInstall=onInstallAgent,
+                      onPlugin=onChangePlugin,
                       onRemove=onRemoveAgent
                     )
                 row gap=8 align-items="center" flex-wrap="wrap"
@@ -696,7 +916,7 @@ component SettingsWindow
                     font-size=13
                     color="-exact-secondary-label"
 
-              text "Agents like Claude Code can search your meeting notes, transcripts, action items, and dictations. Read-only, on this Mac. Claude Desktop installs Earshot as an extension; confirm it there."
+              text "Claude Code and Codex plugins include MCP and four meeting skills. To switch from MCP Only, remove the direct connection first. Start a new agent session after installing. Connected agents can read notes, transcripts, action items and dictations and propose voice commands."
                 font-size=11
                 line-height=1.4
                 color="-exact-secondary-label"
@@ -729,7 +949,7 @@ component SettingsWindow
                   row gap=8 align-items="center"
                     column gap=1 flex=1 min-width=0
                       text "Enable Remote MCP" font-size=13 font-weight=500 color="-exact-label"
-                      text "Connect Claude Duet & cloud agents over *.earshot.tv. Notes stay on your Mac."
+                      text "Connect cloud agents through the Earshot tunnel. Requests and results pass through the relay."
                         font-size=11
                         color="-exact-secondary-label"
                     input type="checkbox" switch
@@ -840,7 +1060,7 @@ component SettingsWindow
                     color="-exact-system-red"
                     testId="remote-mcp-error"
 
-                text "In Claude (Settings › Plugins › Add custom connector), paste the MCP URL and approve the OAuth prompt using the Access Code above."
+                text "Add the MCP URL as a Streamable HTTP server in your agent. Enter the Access Code only on the Earshot authorization page. Keep this Mac awake and Earshot running."
                   font-size=11
                   line-height=1.4
                   color="-exact-secondary-label"

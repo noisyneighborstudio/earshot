@@ -344,7 +344,7 @@ component PillWindow
   derive pillTitle = pill.title == "" ? (snap.recordCardTitle == "" ? "Recording" : snap.recordCardTitle) : pill.title
   derive pillSub = (
     isSummarizing
-    ? "Claude is writing notes…"
+    ? "Writing notes…"
     : pill.elapsed != "" and pill.detailText != ""
     ? `${pill.elapsed} · ${pill.detailText}`
     : pill.elapsed != ""

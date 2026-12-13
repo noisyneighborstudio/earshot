@@ -6,7 +6,7 @@
   "compatibility": {
     "platforms": ["darwin"]
   },
-  "description": "Search your Earshot meeting notes, transcripts, action items, and dictations. Read-only, on this Mac.",
+  "description": "Search your Earshot meeting notes, transcripts, action items, and dictations. Propose voice commands for review.",
   "display_name": "NN Earshot",
   "icon": "icon.png",
   "manifest_version": "0.3",

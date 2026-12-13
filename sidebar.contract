@@ -183,10 +183,10 @@ component AppSidebar
     snap.recorderState == "recording"
     ? (snap.recordingElapsed != "" ? `Recording ${snap.recordingElapsed}` : "Recording")
     : snap.recorderState == "summarizing"
-    ? "Claude is reading the transcript"
+    ? "Reading the transcript…"
     : snap.recorderState == "idle" and snap.dotKind != "detected"
-    ? "Summarized by Claude"
-    : (snap.recordCardSubtitle == "" ? "Summarized by Claude" : snap.recordCardSubtitle)
+    ? "Automatic summary"
+    : (snap.recordCardSubtitle == "" ? "Automatic summary" : snap.recordCardSubtitle)
   )
   derive recordBtnTitle = snap.recordButtonTitle == "" ? "Record Note" : snap.recordButtonTitle
   derive recordBtnIcon = (

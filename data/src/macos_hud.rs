@@ -457,7 +457,11 @@ mod imp {
             if want_policy == 0 {
                 let _: () = msg1(app, sel(c"activateIgnoringOtherApps:"), true);
                 if !focus_win.is_null() {
-                    let _: () = msg1(focus_win, sel(c"makeKeyAndOrderFront:"), ptr::null_mut::<c_void>());
+                    let _: () = msg1(
+                        focus_win,
+                        sel(c"makeKeyAndOrderFront:"),
+                        ptr::null_mut::<c_void>(),
+                    );
                 }
             }
         }

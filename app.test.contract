@@ -143,6 +143,13 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   expect tree has "settings-pane-agents"
   expect tree has "agents-copy-json"
   expect tree has "agents-check-again"
+  tap "plugin-install-codex"
+  clock data
+  expect tree has "plugin-remove-codex"
+  tap "plugin-remove-codex"
+  clock data
+  expect tree has "plugin-install-codex"
+  expect tree has "plugin-install-claudeCode"
 
 test "live recording view, overlay splash, listening, hands-free, and recording and call-prompt pills"
   size 1140x720
@@ -175,3 +182,62 @@ test "live recording view, overlay splash, listening, hands-free, and recording 
   expect tree has "pill-call-title"
   expect tree has "pill-record-btn"
   expect tree has "pill-not-now"
+
+test "summary settings apply CLI, model and prompt together and restore defaults"
+  size 540x560
+  at "/settings?scenario=populated"
+  clock data
+  tap "settings-tab-summaries"
+  clock settle
+  expect tree has "settings-pane-summaries"
+  expect state snap.summaryCli == "claude"
+  type "summary-cli" "ollama"
+  expect disabled "summary-save"
+  tap "summary-refresh"
+  clock data
+  type "summary-model" "llama3.2:latest"
+  expect enabled "summary-save"
+  tap "summary-revert"
+  expect disabled "summary-save"
+  type "summary-cli" "codex"
+  type "summary-model" "__manual__"
+  expect disabled "summary-save"
+  type "summary-model-id" "other-model"
+  expect enabled "summary-save"
+  type "summary-model" "gpt-5.4"
+  tap "summary-customize"
+  type "summary-prompt" "Summarize decisions first."
+  expect state snap.summaryCli == "claude"
+  tap "summary-save"
+  clock data
+  expect state snap.summaryCli == "codex"
+  expect state snap.summaryModel == "gpt-5.4"
+  expect state snap.summaryPrompt == "Summarize decisions first."
+  tap "settings-tab-general"
+  tap "settings-tab-summaries"
+  clock settle
+  expect text "summary-prompt" == "Summarize decisions first."
+  tap "summary-default-prompt"
+  expect tree has "summary-customize"
+  tap "summary-revert"
+  type "summary-cli" "custom"
+  expect disabled "summary-save"
+  type "summary-executable" "/opt/tools/notes"
+  type "summary-model-id" "local"
+  tap "summary-toggle-args"
+  type "summary-args" "run"
+  expect disabled "summary-save"
+  type "summary-args" "--model={model}"
+  tap "summary-save"
+  clock data
+  expect state snap.summaryCli == "/opt/tools/notes"
+  expect state snap.summaryModel == "local"
+  expect state snap.summaryArgs == "--model={model}"
+  expect state snap.summaryPrompt == "Summarize decisions first."
+  tap "summary-reset"
+  tap "summary-save"
+  clock data
+  expect state snap.summaryCli == "claude"
+  expect state snap.summaryModel == ""
+  expect state snap.summaryArgs == ""
+  expect state snap.summaryPrompt == ""

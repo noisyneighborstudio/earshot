@@ -7,6 +7,7 @@ out=${1:?usage: build-mcpb.sh <out.mcpb> <version>}
 version=${2:?version required}
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ext="$root/extension"
+bun "$root/scripts/package-plugins.mjs"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

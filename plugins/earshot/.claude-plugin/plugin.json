@@ -1,0 +1,7 @@
+{
+  "name": "earshot",
+  "version": "1.0.0",
+  "author": { "name": "Noisy Neighbor" },
+  "description": "Search Earshot notes, prepare for meetings and follow up on commitments. Requires NN Earshot in /Applications.",
+  "repository": "https://github.com/noisyneighborstudio/earshot"
+}

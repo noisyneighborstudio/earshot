@@ -1,5 +1,7 @@
 //! NN Earshot's Exact Rust data source (`EarshotData`) and shared domain/FFI/MCP crate.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod agent_plugins;
 pub mod agents_cli;
 pub mod cfa_date;
 pub mod hud_anim;
@@ -21,6 +23,8 @@ pub mod notes_index;
 pub mod snapshot;
 pub mod store;
 mod store_ops;
+mod summary_cli;
+mod summary_models;
 pub mod voice_actions;
 mod voice_router;
 
@@ -294,7 +298,7 @@ impl EarshotData {
         let spawned = std::thread::Builder::new()
             .name("studio.noisyneighbor.earshot.summarize".into())
             .spawn(move || {
-                let result = EarshotStore::run_claude_summarize(&job.meeting, &job.vocab);
+                let result = job.run();
                 if let Ok(mut g) = store_bg.lock() {
                     if let Some(st) = g.as_mut() {
                         if let Some(mut latest) =
@@ -358,7 +362,11 @@ impl EarshotData {
                 if let Ok(mut g) = store_arc.lock() {
                     if let Some(st) = g.as_mut() {
                         for (kind, status) in probed {
-                            st.agent_statuses.insert(kind, status);
+                            if st.agent_statuses.get(&kind)
+                                != Some(&agents_cli::AgentStatus::Updating)
+                            {
+                                st.agent_statuses.insert(kind, status);
+                            }
                         }
                     }
                 }
@@ -783,7 +791,56 @@ impl EarshotData {
                     }
                 }
 
+                if op == "install_plugin" || op == "remove_plugin" {
+                    use agents_cli::{AgentKind, AgentStatus};
+                    let install = op == "install_plugin";
+                    let reply = match AgentKind::from_id(a) {
+                        Some(kind @ (AgentKind::ClaudeCode | AgentKind::Codex))
+                            if st.agent_statuses.get(&kind)
+                                == Some(if install {
+                                    &AgentStatus::NotConnected
+                                } else {
+                                    &AgentStatus::Plugin
+                                }) =>
+                        {
+                            if cfg!(any(test, target_arch = "wasm32"))
+                                || std::env::var_os("EXACT_AGENT").is_some()
+                            {
+                                st.agent_statuses.insert(
+                                    kind,
+                                    if install {
+                                        AgentStatus::Plugin
+                                    } else {
+                                        AgentStatus::NotConnected
+                                    },
+                                );
+                            } else {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                self.change_agent_plugin(st, kind, install);
+                            }
+                            store::ActionReplyData::ok()
+                        }
+                        _ => store::ActionReplyData::err(
+                            "Refresh agent connections before changing the plugin.",
+                        ),
+                    };
+                    drop(guard);
+                    Self::notify_changed(&self.changed);
+                    return Ok(snapshot::to_action_reply(reply).to_value());
+                }
                 let reply = st.dispatch_action(op, a, b, c, now_ms);
+                #[cfg(not(target_arch = "wasm32"))]
+                if reply.ok
+                    && ((op == "settings_tab_changed" && a == "summaries")
+                        || op == "refresh_summary_models")
+                {
+                    let provider = if op == "refresh_summary_models" {
+                        a
+                    } else {
+                        ""
+                    };
+                    self.refresh_summary_models(st, provider);
+                }
                 drop(guard);
                 #[cfg(not(target_arch = "wasm32"))]
                 {

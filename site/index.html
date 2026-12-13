@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Earshot — Dictation, voice commands and meeting notes for Mac</title>
+    <meta
+      name="description"
+      content="Hold fn to dictate at your cursor, control Mac apps by voice, and turn recorded calls into searchable notes and action items. Search your meeting notes from any MCP-compatible AI agent."
+    />
+    <meta name="theme-color" content="#faf9f5" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="site.js"></script>
+  </head>
+  <body id="top">
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="apple" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M17.08.6c.09 1.24-.45 2.59-1.21 3.51-.82.99-2.15 1.75-3.46 1.65-.14-1.26.47-2.61 1.21-3.43C14.46 1.37 15.89.67 17.08.6zM21 17.24c-.52 1.46-.93 2.12-1.66 3.18-1.03 1.49-2.46 3.35-4.25 3.02-1.12-.21-1.67-.76-3.25-.76s-2.29.79-3.56.79c-1.62 0-2.85-1.64-3.88-3.12C1.53 16.21 1.23 11.36 3 8.68c1.26-1.9 3.26-3.04 5.15-3.04 1.52 0 2.53.84 3.79.84 1.21 0 1.94-.84 3.77-.84 1.68 0 3.45.92 4.71 2.51-4.14 2.27-3.47 7.7.58 9.09z"
+        />
+      </symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7" /></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5H6m13 0v13" /></symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M6 4a1 1 0 0 1 1.55-.83l12.2 8a1 1 0 0 1 0 1.66l-12.2 8A1 1 0 0 1 6 20Z"
+        />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14" /></symbol>
+      <symbol id="mic" viewBox="0 0 24 24">
+        <rect x="9" y="2" width="6" height="13" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6" />
+      </symbol>
+      <symbol id="command" viewBox="0 0 24 24">
+        <path d="M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z" />
+      </symbol>
+      <symbol id="note" viewBox="0 0 24 24">
+        <path d="M5 2h10l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4q0-2 1-2Zm9 0v6h6m-12 4h8m-8 4h6" />
+      </symbol>
+    </svg>
+
+    <header class="wrap">
+      <a class="brand" href="#top"><img alt="" src="mark.svg" />Earshot</a>
+      <nav aria-label="Main">
+        <a href="#demo">How it works</a>
+        <a href="#mcp">Agents &amp; MCP</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/noisyneighborstudio/earshot"
+          >GitHub <svg><use href="#arrow" /></svg
+        ></a>
+      </nav>
+      <a class="button small" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+        >Download <svg><use href="#down" /></svg
+      ></a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <div class="copy">
+            <h1>Your voice,<br /><em>in writing.</em></h1>
+            <p>
+              Dictate on your Mac, run voice commands, and turn meetings into notes you can search from
+              <a href="#mcp">any AI agent that supports MCP</a>.
+            </p>
+            <div class="actions">
+              <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+                ><svg><use href="#apple" /></svg>Download for Mac</a
+              >
+              <a class="watch" href="#demo"
+                ><span
+                  ><svg><use href="#play" /></svg></span
+                >See it in action</a
+              >
+            </div>
+            <div class="meta">
+              <a href="https://github.com/noisyneighborstudio/earshot/releases/tag/v0.15.3">v0.15.3</a>
+              <b>·</b> macOS 14+ <b>·</b> Apple silicon
+            </div>
+          </div>
+          <div class="art" aria-hidden="true">
+            <canvas></canvas>
+            <img src="microphone.webp" alt="" width="782" height="1200" fetchpriority="high" />
+          </div>
+        </div>
+      </section>
+
+      <section id="demo" class="wrap" aria-label="How Earshot works">
+        <div class="modes" role="group" aria-label="Animated examples">
+          <button aria-pressed="true">
+            <svg><use href="#mic" /></svg>Dictation
+          </button>
+          <button aria-pressed="false">
+            <svg><use href="#command" /></svg>Voice commands
+          </button>
+          <button id="meeting-notes" aria-pressed="false">
+            <svg><use href="#note" /></svg>Meeting notes
+          </button>
+        </div>
+        <div class="example" aria-hidden="true">
+          <div class="window">
+            <div class="bar"><i></i><i></i><i></i><strong>New Message</strong></div>
+            <div class="field">To <span>Maya Chen</span></div>
+            <div class="field">Subject <b>Design review</b></div>
+            <div class="message">
+              Hey Maya,<br /><br /><span id="dictated"
+                >Let’s move the design review to Thursday. I’ll send the new mockups this afternoon.</span
+              ><i class="cursor"></i>
+            </div>
+          </div>
+          <div class="window" hidden>
+            <div class="bar"><i></i><i></i><i></i><strong>Safari</strong></div>
+            <div class="browser">
+              <div class="compass"></div>
+              <div class="address">Search or enter website name</div>
+            </div>
+          </div>
+          <div class="window meeting-window" hidden>
+            <div class="call">
+              <div class="bar">
+                <i></i><i></i><i></i><strong>Zoom Meeting</strong>
+                <svg viewBox="0 0 24 24"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6" /></svg>
+              </div>
+              <div class="gallery">
+                <div>
+                  <video
+                    src="maya.mp4"
+                    poster="maya.webp"
+                    muted
+                    playsinline
+                    preload="none"
+                    disablepictureinpicture
+                  ></video>
+                  <span>Maya Chen</span>
+                </div>
+                <div>
+                  <video
+                    src="alex.mp4"
+                    poster="alex.webp"
+                    muted
+                    playsinline
+                    preload="none"
+                    disablepictureinpicture
+                  ></video>
+                  <span>Alex (You)</span>
+                </div>
+              </div>
+              <div class="call-tools">
+                <span
+                  ><svg><use href="#mic" /></svg>Audio</span
+                >
+                <span
+                  ><svg viewBox="0 0 24 24">
+                    <rect x="2" y="5" width="14" height="14" rx="3" />
+                    <path d="m16 10 6-4v12l-6-4" /></svg
+                  >Video</span
+                >
+                <span
+                  ><svg viewBox="0 0 24 24">
+                    <circle cx="9" cy="8" r="4" />
+                    <path d="M2 21v-2a7 5 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6" /></svg
+                  >Participants</span
+                >
+                <span
+                  ><svg viewBox="0 0 24 24">
+                    <path
+                      d="M6 3h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-6l-6 4v-4a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z"
+                    /></svg
+                  >Chat</span
+                >
+                <span
+                  ><svg viewBox="0 0 24 24">
+                    <rect x="2" y="4" width="20" height="16" rx="3" />
+                    <path d="M12 16V8m-4 4 4-4 4 4" /></svg
+                  >Share</span
+                >
+                <b>Leave</b>
+              </div>
+            </div>
+            <div id="summary">
+              <div class="bar"><i></i><i></i><i></i><strong>NN Earshot</strong></div>
+              <div class="notes">
+                <strong>Design review</strong>
+                <div>The design review moved to Thursday.</div>
+                <hr />
+                <b>Action items</b>
+                <div>▢ &nbsp; Maya to share mockups before Thursday.</div>
+              </div>
+            </div>
+          </div>
+          <div class="focus">
+            <div class="hud" hidden>
+              <div class="drawer"></div>
+              <div class="hud-row">
+                <div class="grip"></div>
+                <div class="meter"><i></i><i></i><i></i><i></i><i></i></div>
+                <span class="badge">Command</span>
+                <div class="spinner"></div>
+                <svg class="success" viewBox="0 0 18 18">
+                  <circle cx="9" cy="9" r="8" fill="currentColor" stroke="none" />
+                  <path d="m5.5 9 2.5 2.5 4.5-5" stroke="#1c1c1c" />
+                </svg>
+                <span class="speech"></span>
+                <svg class="phone" viewBox="0 0 20 20">
+                  <path
+                    fill="currentColor"
+                    stroke="none"
+                    d="M2 2Q4 0 5.5 1.5L8 5Q9 6.5 7 8L6 9Q7.5 12 11 14L12 13Q13.5 11 15 12L18.5 14.5Q20 16 18 18C13 23-3 7 2 2"
+                  />
+                </svg>
+                <i class="record-dot"></i>
+                <div class="call-info"><strong></strong><span></span></div>
+                <span class="decline">Not Now</span>
+                <span class="record-action"></span>
+              </div>
+            </div>
+            <svg class="pointer" viewBox="0 0 24 29">
+              <path d="M2 2v22l5-5 4 8 4-2-4-8h8Z" fill="#111" stroke="white" stroke-width="1.5" />
+            </svg>
+          </div>
+        </div>
+        <div class="controls">
+          <p>Hold <kbd>fn</kbd> and speak. Release to paste at your cursor.</p>
+          <p hidden>Hold <kbd>fn</kbd> + <kbd>⌃</kbd> and say “Open Safari.”</p>
+          <p hidden>Choose <b>Record</b> when a call is detected. Click <b>Stop</b> to generate notes.</p>
+          <button aria-label="Pause animations">
+            <svg><use href="#pause" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <section id="mcp" class="wrap section" aria-labelledby="mcp-title">
+        <div>
+          <h2 id="mcp-title">Your notes,<br /><em>in any agent.</em></h2>
+          <p>
+            Earshot’s built-in MCP server lets any compatible AI agent search your meeting notes, read
+            transcripts and find action items.
+          </p>
+          <p>
+            On your Mac, move NN Earshot to Applications and open <strong>Settings → Agents</strong>. Choose
+            the install option beside your agent or use <strong>Copy JSON Config</strong> for another local
+            MCP client.
+          </p>
+          <div class="setup-links">
+            <a href="#connect-agent"
+              >Choose your agent <svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
+            <a href="#remote-mcp"
+              >Connect over HTTP <svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
+            <a href="https://github.com/noisyneighborstudio/earshot#use-your-notes-from-any-agent"
+              >Local setup guide <svg aria-hidden="true"><use href="#arrow" /></svg
+            ></a>
+          </div>
+        </div>
+        <figure class="agent-example">
+          <figcaption>
+            <img src="mark.svg" alt="" width="24" height="24" /> Earshot MCP <span>Example</span>
+          </figcaption>
+          <blockquote>“What did we decide in the design review?”</blockquote>
+          <code>search_notes</code>
+          <p>We moved the review to Thursday. Maya will share the mockups before then.</p>
+          <small
+            ><svg aria-hidden="true"><use href="#note" /></svg> Design review · Meeting notes</small
+          >
+        </figure>
+        <section id="connect-agent" aria-labelledby="connect-title" data-downloads="pending">
+          <h3 id="connect-title">Connect your agent</h3>
+          <div class="agent-choices" role="group" aria-label="Choose your agent">
+            <button data-agent="claude" aria-pressed="true">Claude Code</button>
+            <button data-agent="codex" aria-pressed="false">Codex</button>
+            <button data-agent="desktop" aria-pressed="false">Claude Desktop</button>
+            <button data-agent="cursor" aria-pressed="false">Cursor</button>
+            <button data-agent="vscode" aria-pressed="false">VS Code</button>
+          </div>
+          <div class="installation">
+            <div>
+              <h4>On this Mac</h4>
+              <p>Move NN Earshot to <strong>/Applications</strong> first.</p>
+              <div id="plugin-help">
+                <p>
+                  The plugin includes local MCP, meeting prep, follow-up drafts, action items and note search.
+                  Remove any direct Earshot MCP registration in this client before switching.
+                </p>
+                <p>
+                  Run this command in Terminal to install from GitHub. Start a new session and ask
+                  “What are my open Earshot action items?”
+                </p>
+                <div class="command-copy">
+                  <code id="plugin-command"></code><button type="button">Copy</button>
+                </div>
+                <p>
+                  Prefer to skip Terminal? In Earshot, choose <strong>Settings → Agents → Install Plugin</strong>
+                  if available. For a manual offline install, use the instructions in the ZIP.
+                </p>
+                <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip">Download offline ZIP</a>
+              </div>
+              <div id="desktop-help" hidden>
+                <p>
+                  Open the signed extension in Claude Desktop and confirm installation. You can also choose
+                  <strong>Install</strong> beside Claude Desktop in Earshot’s Agents settings.
+                </p>
+                <a class="install-link download" href="NN-Earshot.mcpb" download="NN-Earshot.mcpb"
+                  >Download Claude Desktop extension</a
+                >
+              </div>
+              <div id="editor-help" hidden>
+                <p>
+                  Review the local server in the editor, then confirm installation. It runs the helper bundled
+                  with NN Earshot.
+                </p>
+                <a class="install-link" id="editor-install"></a>
+              </div>
+              <p class="source-only">
+                Build the website to include the downloads, or use Settings → Agents in Earshot.
+              </p>
+            </div>
+            <div>
+              <h4>Through the tunnel</h4>
+              <p>
+                For access from another computer, <a href="#remote-mcp">enable Remote MCP</a> and paste the
+                MCP URL below. The link is generated in this browser. Keep your Access Code private.
+              </p>
+              <label for="tunnel">Earshot MCP URL</label>
+              <input
+                id="tunnel"
+                type="url"
+                placeholder="https://your-name.earshot.tv/mcp"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="tunnel-error"
+              />
+              <p id="tunnel-error" role="status"></p>
+              <div id="remote-actions" hidden>
+                <a class="install-link" id="remote-install" hidden></a>
+                <div class="command-copy" hidden>
+                  <code id="remote-command"></code><button type="button">Copy</button>
+                </div>
+                <p id="remote-help"></p>
+              </div>
+            </div>
+          </div>
+          <p class="connection-note">
+            Only connect agents you trust. They can read your notes, transcripts, action items and dictations,
+            and propose voice commands for you to approve.
+          </p>
+        </section>
+        <section id="remote-mcp" aria-labelledby="remote-title">
+          <h3 id="remote-title">Remote MCP over HTTP</h3>
+          <p>
+            For a cloud agent or another computer, use Earshot’s built-in tunnel. Keep your Mac awake, online
+            and running Earshot while the agent needs access.
+          </p>
+          <ol>
+            <li>
+              <h4>Enable the tunnel</h4>
+              In <strong>Settings → Agents → Remote MCP (Cloud Agents)</strong>, leave the custom domain
+              switch off. Turn on <strong>Enable Remote MCP</strong>. Earshot assigns a subdomain
+              automatically.
+            </li>
+            <li>
+              <h4>Add the server</h4>
+              Once the status reads <strong>Connected</strong>, click <strong>Copy URL</strong>. In your
+              agent, add a remote MCP server, choose <strong>Streamable HTTP</strong> and paste the full URL,
+              including <code>/mcp</code>.
+              <code class="endpoint">https://&lt;subdomain&gt;.earshot.tv/mcp</code>
+            </li>
+            <li>
+              <h4>Authorize your agent</h4>
+              Choose <strong>OAuth</strong> if asked. On the Earshot authorization page, check the agent name,
+              enter the <strong>Access Code</strong> from Settings and click <strong>Authorize</strong>. Keep
+              the code out of chat and the URL.
+            </li>
+          </ol>
+          <p>
+            Try asking “What are my open action items?” To disconnect all authorized clients, choose
+            <strong>Revoke All</strong>. Turn off <strong>Enable Remote MCP</strong> to close the tunnel.
+          </p>
+        </section>
+      </section>
+      <section id="features" class="wrap section">
+        <h2>Beyond <em>dictation.</em></h2>
+        <div class="columns">
+          <article>
+            <div class="visual" aria-hidden="true"><kbd>fn</kbd><kbd>fn</kbd></div>
+            <h3>Go hands-free</h3>
+            <p>
+              Double-tap fn to keep dictating while you step away from the keyboard. Press it once more to
+              finish.
+            </p>
+          </article>
+          <article>
+            <div class="visual" aria-hidden="true"><span class="task">Send mockups</span></div>
+            <h3>Follow up on decisions</h3>
+            <p>
+              Keep track of action items from meeting notes. Mark them done and jump back to the meeting for
+              context.
+            </p>
+          </article>
+          <article>
+            <div class="visual" aria-hidden="true">
+              <span class="spelling"><s>Basha</s> → <b>Basia</b></span>
+            </div>
+            <h3>Teach it your vocabulary</h3>
+            <p>
+              Add names and product terms to your dictionary. Set a correction once to fix a word Earshot
+              keeps mishearing.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="faq" class="wrap section">
+        <h2>Questions<em>?</em></h2>
+        <div>
+          <details>
+            <summary>What do I need to run Earshot?</summary>
+            <p>
+              An Apple silicon Mac running macOS 14 or later. Unzip the download, move NN Earshot to
+              Applications and open it. Look for the microphone in your menu bar.
+            </p>
+          </details>
+          <details>
+            <summary>Which permissions does it need?</summary>
+            <p>
+              Earshot uses Microphone and Speech Recognition to transcribe, Input Monitoring for global
+              shortcuts, and Accessibility to paste text and run app commands. Recording call audio may also
+              require system audio recording permission.
+            </p>
+          </details>
+          <details>
+            <summary>Does my voice stay on my Mac?</summary>
+            <p>
+              Earshot uses Apple’s on-device speech recognition when supported for your language. Otherwise
+              Apple may process speech online. Your notes and dictation history are stored on your Mac.
+            </p>
+            <p>
+              Automatic summaries send transcript text and vocabulary to the summarization tool, Claude Code
+              by default. Its provider may process this information online. If you connect an AI agent, it can
+              read and process the data you make available to it.
+            </p>
+          </details>
+          <details>
+            <summary>Do I need Claude for dictation?</summary>
+            <p>
+              No. Dictation and direct commands like “Open Safari” work without Claude. Earshot uses Claude
+              Code by default for automatic meeting summaries. Install its command-line tool and sign in. Your
+              provider’s usage limits and charges may apply.
+            </p>
+          </details>
+          <details>
+            <summary>Can I choose the model and summary prompt?</summary>
+            <p>
+              Earshot 0.15.3 uses Claude Code with built-in prompts. In builds that include Settings →
+              Summaries, you can choose Claude Code, Codex, Gemini CLI, Ollama or a custom command-line tool.
+              Choose a model and customize the prompt, then save. Use a tool you trust with your transcript.
+            </p>
+          </details>
+          <details>
+            <summary>Can I change the fn shortcut?</summary>
+            <p>
+              Yes. Choose a different hotkey in Earshot Settings. If fn brings up the emoji picker, open
+              System Settings → Keyboard and set “Press 🌐 key to” to “Do Nothing.” Press Esc to cancel a
+              dictation.
+            </p>
+          </details>
+          <details>
+            <summary>What does the Earshot plugin add?</summary>
+            <p>
+              Claude Code and Codex plugins connect the local MCP server and include four skills. Ask for a
+              meeting brief, draft a follow-up, find your commitments or search past decisions. Use
+              <a href="#connect-agent">the installer</a> to pick a client. The Claude Desktop extension and
+              editor links connect MCP alone.
+            </p>
+          </details>
+          <details>
+            <summary>Can any AI agent access my notes through MCP?</summary>
+            <p>
+              You choose which agents to connect. Use <a href="#connect-agent">the agent installer</a> for
+              agents on your Mac. Cloud agents need Streamable HTTP and OAuth support. Follow the
+              <a href="#remote-mcp">Earshot tunnel instructions</a> to give them access.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="closing">
+        <img alt="" width="94" height="94" src="icon.png" loading="lazy" />
+        <h2>Start with <em>fn.</em></h2>
+        <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+          ><svg><use href="#apple" /></svg>Download for Mac</a
+        >
+        <div class="meta">macOS 14+ <b>·</b> Apple silicon</div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a class="brand" href="#top"><img alt="" src="mark.svg" />Earshot</a>
+      <a href="https://github.com/noisyneighborstudio/earshot/releases">Releases</a>
+      <a href="https://github.com/noisyneighborstudio/earshot/issues">Support</a>
+      <a href="https://github.com/noisyneighborstudio/earshot"
+        >GitHub <svg><use href="#arrow" /></svg
+      ></a>
+    </footer>
+  </body>
+</html>

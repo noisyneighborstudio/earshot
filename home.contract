@@ -177,11 +177,6 @@ component HomeView
   derive keyLabel = snap.hotkeyShort == "" ? "fn" : snap.hotkeyShort
   derive greetingText = snap.greeting == "" ? "Good morning" : snap.greeting
   derive speechLabel = snap.speechStatusText == "" ? "Speech model ready" : snap.speechStatusText
-  derive claudeLabel = (
-    snap.claudeStatusText == ""
-    ? (snap.claudeFound ? "Claude Code found" : "Claude Code not installed")
-    : snap.claudeStatusText
-  )
   view
     scroll flex=1
       min-height=0
@@ -200,7 +195,7 @@ component HomeView
               if snap.todayLabel != ""
                 text snap.todayLabel font-size=11 color="-exact-secondary-label" testId="home-date"
               StatusDot(ok=snap.speechReady, label=speechLabel)
-              StatusDot(ok=snap.claudeFound, label=claudeLabel)
+              StatusDot(ok=snap.summaryCliFound, label=snap.summaryStatusText)
           row gap=6 align-items="center"
             text "Hold" font-size=11 color="-exact-secondary-label"
             Keycap(label=keyLabel)
@@ -242,8 +237,8 @@ component HomeView
               SetupRow(done=snap.speechReady, title=speechLabel, grantKind="", onGrant=onGrant)
               box height=1 background-color="border.hairline"
               SetupRow(
-                done=snap.claudeFound,
-                title=(snap.claudeFound ? "Claude Code found for meeting notes" : "Install Claude Code for meeting notes"),
+                done=snap.summaryCliFound,
+                title=(snap.summaryCliFound ? `${snap.summaryStatusText} for meeting notes` : "Choose an installed CLI in Settings › Summaries"),
                 grantKind="",
                 onGrant=onGrant
               )
@@ -300,7 +295,7 @@ component HomeView
               column flex=1 min-width=0 gap=2
                 text font-size=12 color="-exact-label"
                   text snap.needsNotesTitle font-weight=600
-                  text (snap.recorderState == "summarizing" ? " — Claude is writing notes…" : " was saved without notes.")
+                  text (snap.recorderState == "summarizing" ? " — Writing notes…" : " was saved without notes.")
                 if snap.needsNotesError != "" and snap.recorderState != "summarizing"
                   text snap.needsNotesError font-size=11 color="-exact-secondary-label" testId="home-needs-notes-error"
               button press=onResummarize(snap.needsNotesId)

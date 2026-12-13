@@ -31,11 +31,15 @@ pub enum AgentStatus {
     NotConnected,
     Connected,
     ConnectedElsewhere,
+    Plugin,
+    Updating,
 }
 
 impl AgentStatus {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Plugin => "plugin",
+            Self::Updating => "updating",
             Self::Missing => "missing",
             Self::NotConnected => "notConnected",
             Self::Connected => "connected",
@@ -45,6 +49,8 @@ impl AgentStatus {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Plugin => "Plugin installed",
+            Self::Updating => "Updating plugin…",
             Self::Missing => "Not installed on this Mac",
             Self::NotConnected => "Not connected",
             Self::Connected => "Connected",
@@ -350,43 +356,8 @@ impl ClaudeCLI {
     ) -> Result<String, String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut envs: Vec<(String, String)> = std::env::vars().collect();
-            // GUI apps launched from Finder inherit a minimal PATH; ensure common CLI dirs are present.
-            let home = std::env::var("HOME").unwrap_or_default();
-            let mut extra_paths = vec![
-                "/opt/homebrew/bin".to_string(),
-                "/usr/local/bin".to_string(),
-            ];
-            if !home.is_empty() {
-                extra_paths.insert(0, format!("{home}/.local/bin"));
-                extra_paths.insert(1, format!("{home}/.claude/local"));
-            }
-            if let Some((_, path_val)) = envs.iter_mut().find(|(k, _)| k == "PATH") {
-                for dir in extra_paths {
-                    if !path_val.split(':').any(|p| p == dir) {
-                        if !path_val.is_empty() {
-                            path_val.push(':');
-                        }
-                        path_val.push_str(&dir);
-                    }
-                }
-            } else {
-                extra_paths.extend([
-                    "/usr/bin".to_string(),
-                    "/bin".to_string(),
-                    "/usr/sbin".to_string(),
-                    "/sbin".to_string(),
-                ]);
-                envs.push(("PATH".into(), extra_paths.join(":")));
-            }
-            // Sanitize TMPDIR and choose an existing neutral working directory so a stale or
-            // cleaned-up TMPDIR inherited from a launcher never causes `chdir` ENOENT (os error 2).
             let cwd = safe_temp_dir();
-            if let Some((_, tmp_val)) = envs.iter_mut().find(|(k, _)| k == "TMPDIR") {
-                if !Path::new(tmp_val.as_str()).is_dir() {
-                    *tmp_val = cwd.to_string_lossy().into_owned();
-                }
-            }
+            let mut envs = cli_environment(&self.executable, &cwd);
             envs.push(("CLAUDE_CODE_DISABLE_CLAUDE_MDS".into(), "1".into()));
             envs.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
             let out = run_subprocess(
@@ -399,7 +370,7 @@ impl ClaudeCLI {
             )?;
             let parsed: ClaudeJsonResult = serde_json::from_slice(&out.stdout)
                 .map_err(|_| format!("Claude: {}", out.message()))?;
-            if parsed.is_error {
+            if parsed.is_error || out.status != 0 {
                 return Err(format!(
                     "Claude: {}",
                     parsed
@@ -521,7 +492,7 @@ pub fn run_subprocess(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("Claude took too long to respond.".to_string());
+                    return Err("The CLI took too long to respond.".to_string());
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -623,6 +594,9 @@ fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -> AgentStat
             let Some(cli) = ClaudeCLI::locate() else {
                 return AgentStatus::Missing;
             };
+            if crate::agent_plugins::has_plugin(agent, &cli.executable, home) {
+                return AgentStatus::Plugin;
+            }
             match run_subprocess(
                 &cli.executable,
                 &AgentSetup::claude_get(),
@@ -641,6 +615,9 @@ fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -> AgentStat
             let Some(codex) = locate_codex(home) else {
                 return AgentStatus::Missing;
             };
+            if crate::agent_plugins::has_plugin(agent, &codex, home) {
+                return AgentStatus::Plugin;
+            }
             match run_subprocess(&codex, &AgentSetup::codex_get(), None, Some(home), b"", 15) {
                 Ok(out) if out.status == 0 => {
                     AgentSetup::status_of_config(&String::from_utf8_lossy(&out.stdout), helper)
@@ -684,21 +661,64 @@ fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -> AgentStat
 
 #[cfg(not(target_arch = "wasm32"))]
 fn locate_codex(home: &Path) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
+    locate_cli("codex", home)
+}
+
+// Finder gives apps a minimal PATH. Use the same directories for lookup and
+// launch so that scripts with e.g. #!/usr/bin/env node can find their runtime.
+#[cfg(not(target_arch = "wasm32"))]
+fn cli_dirs(home: &Path) -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    let mut dirs: Vec<_> = std::env::split_paths(&path)
+        .filter(|p| p.is_absolute())
         .collect();
+    if home.is_absolute() {
+        dirs.extend([
+            home.join(".local/bin"),
+            home.join(".local/share/mise/shims"),
+            home.join(".claude/local"),
+            home.join(".bun/bin"),
+            home.join(".cargo/bin"),
+            home.join(".npm-global/bin"),
+        ]);
+    }
     dirs.extend([
-        home.join(".local/bin"),
-        home.join(".local/share/mise/shims"),
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ]);
-    dirs.into_iter()
-        .map(|d| d.join("codex"))
+    dirs
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn locate_cli(name: &str, home: &Path) -> Option<PathBuf> {
+    if name.contains('/') {
+        let path = match name.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => PathBuf::from(name),
+        };
+        return (path.is_absolute() && is_executable(&path)).then_some(path);
+    }
+    cli_dirs(home)
+        .into_iter()
+        .map(|d| d.join(name))
         .find(|p| is_executable(p))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn cli_environment(executable: &Path, cwd: &Path) -> Vec<(String, String)> {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let mut dirs = cli_dirs(&home);
+    if let Some(parent) = executable.parent() {
+        dirs.push(parent.to_owned());
+    }
+    let mut envs: Vec<_> = std::env::vars().collect();
+    if let Ok(path) = std::env::join_paths(dirs) {
+        envs.push(("PATH".into(), path.to_string_lossy().into_owned()));
+    }
+    if !std::env::temp_dir().is_dir() {
+        envs.push(("TMPDIR".into(), cwd.to_string_lossy().into_owned()));
+    }
+    envs
 }
 
 pub fn install_agent(

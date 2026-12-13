@@ -1,0 +1,16 @@
+{
+  "name": "noisyneighbor-earshot",
+  "owner": {
+    "name": "Noisy Neighbor"
+  },
+  "plugins": [
+    {
+      "name": "earshot",
+      "source": "./plugins/earshot",
+      "description": "Search Earshot notes, prepare for meetings and follow up on commitments."
+    }
+  ],
+  "metadata": {
+    "description": "Connect to NN Earshot on your Mac and work with your meeting notes."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "noisyneighbor-earshot",
+  "interface": { "displayName": "Noisy Neighbor · Earshot" },
+  "plugins": [
+    {
+      "name": "earshot",
+      "source": { "source": "local", "path": "./plugins/earshot" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

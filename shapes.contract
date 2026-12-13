@@ -239,6 +239,17 @@ shape PillStateView
   bar4: number
   previewDock: string
 
+shape SummaryModelView
+  id: string
+  label: string
+
+shape SummaryProviderView
+  id: string
+  installed: bool
+  models: SummaryModelView[]
+  detail: string
+  loading: bool
+
 shape AppSnapshot
   menuBarIcon: string
   trayStatusLabel: string
@@ -247,8 +258,13 @@ shape AppSnapshot
   todayLabel: string
   speechReady: bool
   speechStatusText: string
-  claudeFound: bool
-  claudeStatusText: string
+  summaryCliFound: bool
+  summaryStatusText: string
+  summaryCli: string
+  summaryModel: string
+  summaryArgs: string
+  summaryPrompt: string
+  summaryProviders: SummaryProviderView[]
   micGranted: bool
   axGranted: bool
   inputGranted: bool

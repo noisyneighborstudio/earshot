@@ -239,8 +239,8 @@ component TrayBar
     snap.recorderState == "recording"
     ? (snap.recordingElapsed != "" ? `Recording ${snap.recordingElapsed}` : "Recording")
     : snap.recorderState == "summarizing"
-    ? "Claude is reading the transcript"
-    : (snap.recordCardSubtitle == "" ? "Your thoughts, summarized by Claude" : snap.recordCardSubtitle)
+    ? "Reading the transcript…"
+    : (snap.recordCardSubtitle == "" ? "Your thoughts, summarized" : snap.recordCardSubtitle)
   )
   derive recordBtnLabel = snap.recordButtonTitle == "" ? "Record Note" : snap.recordButtonTitle
   derive recordBtnIcon = (
@@ -401,13 +401,13 @@ component TrayBar
                     aria-label="Include computer audio"
                     testId="tray-computer-audio"
 
-            if snap.meetingMode != "off" and not snap.claudeFound
+            if snap.meetingMode != "off" and not snap.summaryCliFound
               row gap=6 align-items="center"
                 image "symbol:icon.terminal" width=12
                   height=12
                   color="status.warning"
                   aria-hidden=true
-                text "Install Claude Code for meeting notes." font-size=11 color="status.warning"
+                text "Choose a CLI in Settings › Summaries." font-size=11 color="status.warning"
 
             if snap.recorderLastError != ""
               text snap.recorderLastError font-size=11

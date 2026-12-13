@@ -711,6 +711,12 @@ component App
   action setMeetingMode(v: string)
     send act = dispatchAction("set_setting", "meetingMode", v, "", time.epochAtZero + round(performanceNow()))
 
+  action refreshModels(v: string)
+    send act = dispatchAction("refresh_summary_models", v, "", "", time.epochAtZero + round(performanceNow()))
+
+  action saveSummary(v: string)
+    send act = dispatchAction("set_setting", "summary", v, "", time.epochAtZero + round(performanceNow()))
+
   action setAutoCaptions(on: bool)
     send act = dispatchAction("set_setting", "autoCaptions", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
 
@@ -873,6 +879,9 @@ component App
   action installAgent(agentId: string)
     send act = dispatchAction("install_agent", agentId, "", "", time.epochAtZero + round(performanceNow()))
 
+  action changeAgentPlugin(agentId: string, install: bool)
+    send act = dispatchAction(install ? "install_plugin" : "remove_plugin", agentId, "", "", time.epochAtZero + round(performanceNow()))
+
   action removeAgent(agentId: string)
     send act = dispatchAction("remove_agent", agentId, "", "", time.epochAtZero + round(performanceNow()))
 
@@ -938,6 +947,8 @@ component App
               onSetLocale=setLocaleSetting,
               onSetPlaySounds=setPlaySounds,
               onSetMeetingMode=setMeetingMode,
+              onSaveSummary=saveSummary,
+              onRefreshModels=refreshModels,
               onSetAutoCaptions=setAutoCaptions,
               onCheckUpdates=checkUpdates,
               onDictTextInput=onDictTextInput,
@@ -950,6 +961,7 @@ component App
               onDeleteCommand=deleteCommand,
               onOpenActionsFolder=openActionsFolder,
               onInstallAgent=installAgent,
+              onChangePlugin=changeAgentPlugin,
               onRemoveAgent=removeAgent,
               onRefreshAgents=refreshAgents,
               onSetRemoteMcpEnabled=setRemoteMcpEnabled,

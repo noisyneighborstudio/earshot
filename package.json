@@ -2,6 +2,8 @@
   "name": "earshot",
   "private": true,
   "scripts": {
+    "build:plugins": "bun scripts/package-plugins.mjs",
+    "build:site": "bun scripts/build-site.mjs",
     "build": "bun exact.mjs web-build --out dist",
     "start": "bun exact.mjs serve dist"
   },

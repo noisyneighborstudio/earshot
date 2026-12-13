@@ -77,6 +77,10 @@ codesign --verify --deep --strict --verbose=2 "$app"
     || { echo "✗ SUPublicEDKey missing from Info.plist" >&2; exit 1; }
 [[ -d "$app/Contents/Frameworks/Sparkle.framework" ]] \
     || { echo "✗ Sparkle.framework was not embedded in $app" >&2; exit 1; }
+catalog="$app/Contents/Resources/mcpb/agent-plugins"
+for file in .claude-plugin/marketplace.json .agents/plugins/marketplace.json plugins/earshot/.mcp.json plugins/earshot/.codex-plugin/plugin.json plugins/earshot/.claude-plugin/plugin.json; do
+    [[ -f "$catalog/$file" ]] || { echo "Missing bundled plugin file: $file" >&2; exit 1; }
+done
 signer=$(scripts/verify-mcpb.sh "$app/Contents/Resources/mcpb/NN Earshot.mcpb")
 [[ $signer == "Developer ID Application:"* ]] || { echo "✗ NN Earshot.mcpb signed by $signer, not Developer ID" >&2; exit 1; }
 

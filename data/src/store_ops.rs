@@ -442,6 +442,27 @@ impl EarshotStore {
                 };
                 self.settings.meeting_mode = mm;
             }
+            // Commit the whole form together. A recording can finish while the user edits
+            // these fields, and must never use the new executable with the old arguments.
+            "summary" => {
+                #[derive(Deserialize)]
+                struct SummaryForm {
+                    cli: String,
+                    model: String,
+                    args: String,
+                    prompt: String,
+                }
+                let Ok(form) = serde_json::from_str::<SummaryForm>(val) else {
+                    return ActionReplyData::err("Invalid summary settings.");
+                };
+                if form.cli.trim().is_empty() {
+                    return ActionReplyData::err("Choose a summary CLI.");
+                }
+                self.settings.summary_cli = form.cli.trim().to_string();
+                self.settings.summary_model = form.model.trim().to_string();
+                self.settings.summary_args = form.args;
+                self.settings.summary_prompt = form.prompt;
+            }
             "noteIncludesComputerAudio" => {
                 self.settings.note_includes_computer_audio = if val.is_empty() {
                     !self.settings.note_includes_computer_audio
@@ -878,7 +899,7 @@ impl EarshotStore {
                         .map(|m| m.title.clone())
                         .unwrap_or_else(|| "Recording".to_string()),
                     String::new(),
-                    "Claude is writing notes…".to_string(),
+                    "Writing notes…".to_string(),
                     false,
                     String::new(),
                 )

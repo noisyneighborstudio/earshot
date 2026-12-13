@@ -1,6 +1,6 @@
 //! Projects `EarshotStore` into `shapes::AppSnapshot`, `shapes::MeetingDetailView`, and `shapes::ActionReply`.
 
-use crate::agents_cli::{current_app_and_helper, AgentKind, AgentSetup, AgentStatus, ClaudeCLI};
+use crate::agents_cli::{current_app_and_helper, AgentKind, AgentSetup, AgentStatus};
 use crate::cfa_date::{CfDate, UpperUuid};
 use crate::macos_ffi;
 use crate::model::{
@@ -37,16 +37,21 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
     };
 
     let perms = store.permissions();
-    let claude_found = if std::env::var_os("EXACT_AGENT").is_some() || cfg!(target_arch = "wasm32")
-    {
-        true
-    } else {
-        ClaudeCLI::locate().is_some()
+    let summary_cli = &store.settings.summary_cli;
+    let summary_cli_found = std::env::var_os("EXACT_AGENT").is_some()
+        || cfg!(target_arch = "wasm32")
+        || crate::summary_cli::is_installed(summary_cli);
+    let summary_name = match summary_cli.as_str() {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "gemini" => "Gemini CLI",
+        "ollama" => "Ollama",
+        _ => "Custom CLI",
     };
-    let claude_status_text = if claude_found {
-        "Claude Code found".to_string()
+    let summary_status_text = if summary_cli_found {
+        format!("{summary_name} found")
     } else {
-        "Claude Code not installed".to_string()
+        format!("{summary_name} not found")
     };
 
     let menu_bar_icon = if store.recorder.state == RecorderState::Recording {
@@ -112,7 +117,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         ),
         RecorderState::Summarizing => (
             "Writing notes…".to_string(),
-            "Claude is reading the transcript".to_string(),
+            "Reading the transcript…".to_string(),
             "Writing notes…".to_string(),
             "sparkles".to_string(),
             false,
@@ -133,7 +138,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
             } else {
                 (
                     "Record a note".to_string(),
-                    "Your thoughts, summarized by Claude".to_string(),
+                    "Your thoughts, summarized".to_string(),
                     "Record Note".to_string(),
                     "mic.fill".to_string(),
                     true,
@@ -339,7 +344,10 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
                 .unwrap_or(AgentStatus::NotConnected);
             let can_remove = kind.can_remove()
                 && matches!(st, AgentStatus::Connected | AgentStatus::ConnectedElsewhere);
-            let can_install = st != AgentStatus::Missing;
+            let can_install = !matches!(
+                st,
+                AgentStatus::Missing | AgentStatus::Updating | AgentStatus::Plugin
+            );
             let install_label = if st == AgentStatus::NotConnected {
                 "Install"
             } else {
@@ -402,8 +410,13 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         today_label: now.format_today_label(),
         speech_ready: store.speech_ready,
         speech_status_text: store.speech_status_text.clone(),
-        claude_found,
-        claude_status_text,
+        summary_cli_found,
+        summary_status_text,
+        summary_cli: summary_cli.clone(),
+        summary_model: store.settings.summary_model.clone(),
+        summary_args: store.settings.summary_args.clone(),
+        summary_prompt: store.settings.summary_prompt.clone(),
+        summary_providers: store.summary_providers.clone(),
         mic_granted: perms.microphone,
         ax_granted: perms.accessibility,
         input_granted: perms.input_monitoring,
@@ -1355,7 +1368,7 @@ fn build_pill_view(store: &EarshotStore, recording_elapsed: &str) -> PillStateVi
             };
             status_part.to_string()
         }
-        RecorderState::Summarizing => "Claude is writing notes…".to_string(),
+        RecorderState::Summarizing => "Writing notes…".to_string(),
         RecorderState::Idle => String::new(),
     };
 

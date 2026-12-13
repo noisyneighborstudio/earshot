@@ -364,7 +364,7 @@ component MeetingNotesView
                 height=14
                 color="-exact-secondary-label"
                 aria-hidden=true
-              text "Claude is writing notes…" font-size=13 color="-exact-secondary-label"
+              text "Writing notes…" font-size=13 color="-exact-secondary-label"
           else if detail.sections.length > 0
             column gap=14 testId="notes-markdown"
               for sec in detail.sections key=sec.id
@@ -376,7 +376,7 @@ component MeetingNotesView
                   onAimOwner=onAimOwner
                 )
 
-          text "Transcribed on this Mac · Notes written by Claude"
+          text "Transcribed on this Mac"
             font-size=10
             color="-exact-secondary-label"
             padding-top=8
@@ -525,7 +525,7 @@ component LiveMeetingView
             LivePendingRow(pending=pl)
 
       row padding="10px 32px" border-top="1px solid -exact-separator"
-        text "Names come from the call app's active-speaker label; lines it couldn't match say \"Others\". Claude writes notes when you stop."
+        text "Names come from the call app's active-speaker label; lines it couldn't match say \"Others\". Earshot summarizes the transcript when you stop."
           font-size=10
           color="-exact-secondary-label"
 

@@ -1,0 +1,15 @@
+{
+  "name": "earshot",
+  "version": "1.0.0",
+  "author": { "name": "Noisy Neighbor" },
+  "description": "Search Earshot notes, prepare for meetings and follow up on commitments. Requires NN Earshot in /Applications.",
+  "repository": "https://github.com/noisyneighborstudio/earshot",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Earshot",
+    "shortDescription": "Search your meeting notes and follow up on decisions.",
+    "category": "Productivity",
+    "defaultPrompt": ["Brief me for my next design review.", "What did we decide about pricing?", "What did I promise to deliver this week?"]
+  }
+}
