@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build:plugins": "bun scripts/package-plugins.mjs",
+    "deploy:site": "bun run build:site && wrangler deploy --config relay/wrangler.toml --keep-vars",
     "build:site": "bun scripts/build-site.mjs",
     "build": "bun exact.mjs web-build --out dist",
     "start": "bun exact.mjs serve dist"

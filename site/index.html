@@ -62,6 +62,20 @@
       ></a>
     </header>
 
+    <dialog id="first-run" aria-labelledby="start-title">
+      <form method="dialog"><button aria-label="Close setup guide">×</button></form>
+      <img src="icon.png" alt="" width="62" height="62" />
+      <h2 id="start-title">Get started with <em>Earshot.</em></h2>
+      <ol>
+        <li>
+          Open the ZIP, move <strong>NN Earshot</strong> to <strong>Applications</strong>, then open it.
+        </li>
+        <li>Click the microphone in your Mac’s menu bar and follow the permission prompts.</li>
+        <li>Place your cursor in a text field, hold <kbd>fn</kbd> and speak. Release to paste.</li>
+      </ol>
+      <a class="button" href="#connect-agent">Connect your agent</a>
+    </dialog>
+
     <main>
       <section class="hero">
         <div class="wrap">
@@ -291,17 +305,20 @@
                   Remove any direct Earshot MCP registration in this client before switching.
                 </p>
                 <p>
-                  Run this command in Terminal to install from GitHub. Start a new session and ask
-                  “What are my open Earshot action items?”
+                  Run this command in Terminal to install from GitHub. Start a new session and ask “What are
+                  my open Earshot action items?”
                 </p>
                 <div class="command-copy">
                   <code id="plugin-command"></code><button type="button">Copy</button>
                 </div>
                 <p>
-                  Prefer to skip Terminal? In Earshot, choose <strong>Settings → Agents → Install Plugin</strong>
+                  Prefer to skip Terminal? In Earshot, choose
+                  <strong>Settings → Agents → Install Plugin</strong>
                   if available. For a manual offline install, use the instructions in the ZIP.
                 </p>
-                <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip">Download offline ZIP</a>
+                <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip"
+                  >Download offline ZIP</a
+                >
               </div>
               <div id="desktop-help" hidden>
                 <p>
@@ -381,8 +398,9 @@
             </li>
           </ol>
           <p>
-            Try asking “What are my open action items?” To disconnect all authorized clients, choose
-            <strong>Revoke All</strong>. Turn off <strong>Enable Remote MCP</strong> to close the tunnel.
+            <a href="#connect-agent">Return to your agent</a> and try asking “What are my open action items?”
+            To disconnect all authorized clients, choose <strong>Revoke All</strong>. Turn off
+            <strong>Enable Remote MCP</strong> to close the tunnel.
           </p>
         </section>
       </section>
@@ -452,16 +470,16 @@
             <summary>Do I need Claude for dictation?</summary>
             <p>
               No. Dictation and direct commands like “Open Safari” work without Claude. Earshot uses Claude
-              Code by default for automatic meeting summaries. Install its command-line tool and sign in. Your
-              provider’s usage limits and charges may apply.
+              Code by default for automatic meeting summaries. Install and sign in to your preferred tool.
+              Your provider’s usage limits and charges may apply.
             </p>
           </details>
           <details>
             <summary>Can I choose the model and summary prompt?</summary>
             <p>
-              Earshot 0.15.3 uses Claude Code with built-in prompts. In builds that include Settings →
-              Summaries, you can choose Claude Code, Codex, Gemini CLI, Ollama or a custom command-line tool.
-              Choose a model and customize the prompt, then save. Use a tool you trust with your transcript.
+              In Settings → Summaries, choose Claude Code, Codex, Gemini CLI, Ollama or a custom command-line
+              tool. Select a model, click Customize to edit the prompt, then save. Use a tool you trust with
+              your transcript. If you don’t see Summaries, check for updates in Settings → General.
             </p>
           </details>
           <details>

@@ -288,6 +288,37 @@ fn voice_commands_phrase_matcher_router_and_learning() {
 // ============================================================================
 
 #[test]
+fn new_mcp_library_is_empty_until_the_first_recording() {
+    let root = temp_dir("new-library");
+    let mut lib = NotesLibrary::new(&root);
+    let args = ToolArguments::default();
+    assert!(lib.list(&args).unwrap().items.is_empty());
+    assert!(lib.action_items(&args).unwrap().items.is_empty());
+    assert!(lib.dictations(&args).unwrap().items.is_empty());
+    let query = ToolArguments {
+        query: Some("Design".into()),
+        ..Default::default()
+    };
+    assert!(lib.search(&query).unwrap().items.is_empty());
+    let dir = root.join("Meetings");
+    assert!(!dir.exists());
+    std::fs::create_dir(&dir).unwrap();
+    let meeting = Meeting::new("Design review", "Zoom", CfDate::DISTANT_PAST);
+    atomic_write(
+        &dir.join(format!("{}.json", meeting.id.as_upper_string())),
+        &serde_json::to_vec(&meeting).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(lib.list(&args).unwrap().items.len(), 1);
+    std::fs::rename(&dir, root.join("archived")).unwrap();
+    assert!(lib.list(&args).unwrap().items.is_empty());
+    std::fs::write(&dir, b"unexpected file").unwrap();
+    assert!(lib.list(&args).is_err());
+    std::fs::write(root.join("history.json"), b"bad json").unwrap();
+    assert!(lib.dictations(&args).is_err());
+}
+
+#[test]
 fn notes_library_search_filters_and_brief() {
     assert_eq!(
         crate::notes_index::Terms::of("Meetings with José's TEAM"),

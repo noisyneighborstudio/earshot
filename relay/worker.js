@@ -154,52 +154,6 @@ function extractSubdomain(hostname) {
   return sub;
 }
 
-function landingHtml() {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>NN Earshot — Remote MCP Relay</title>
-<style>
-  :root { color-scheme: dark; }
-  body {
-    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(circle at top, #1b1d27 0%, #0d0e13 65%);
-    color: #f3f4f6; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    padding: 24px;
-  }
-  .card {
-    max-width: 460px; width: 100%; background: rgba(24,26,34,0.92);
-    border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 30px;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
-  }
-  h1 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.02em; }
-  p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; color: #a1a1aa; }
-  code {
-    background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 6px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #e4e4e7;
-  }
-  .pill {
-    display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600;
-    color: #34d399; background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.28);
-    padding: 4px 10px; border-radius: 999px; margin-bottom: 16px;
-  }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="pill"><span class="dot"></span>Relay Online</div>
-    <h1>NN Earshot Remote MCP</h1>
-    <p>This relay connects cloud agents like Claude Duet to your local NN Earshot app on macOS over an encrypted tunnel.</p>
-    <p>Meeting notes, transcripts, and OAuth tokens stay strictly on your Mac — nothing is stored in the cloud.</p>
-    <p>Open <strong>NN Earshot → Settings → Agents</strong> and turn on <strong>Remote MCP</strong> to claim your personal <code>https://&lt;name&gt;.earshot.tv/mcp</code> URL.</p>
-  </div>
-</body>
-</html>`;
-}
-
 function offlineHtml(slug) {
   const safe = slug.replace(/[^a-z0-9-]/g, "");
   return `<!doctype html>
@@ -652,11 +606,18 @@ export default {
       });
     }
 
-    if (url.pathname === "/" && request.method === "GET") {
-      return new Response(landingHtml(), {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      });
+    // Only the public website may serve assets. Tenant hosts always go to
+    // TunnelDO, even when a requested path also exists in the static build.
+    if ((url.hostname === APEX_DOMAIN || url.hostname === `www.${APEX_DOMAIN}`) &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        !url.pathname.startsWith("/api/")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.ok && ["/NN-Earshot.mcpb", "/earshot-plugins.zip"].includes(url.pathname)) {
+        const response = new Response(asset.body, asset);
+        response.headers.set("Content-Disposition", `attachment; filename="${url.pathname.slice(1)}"`);
+        return response;
+      }
+      return asset;
     }
 
     return jsonResp({ error: "not_found" }, 404);

@@ -1072,12 +1072,18 @@ Use the Earshot tools (search_notes, get_meeting) if you need more detail.\n\n"
     // MARK: Loading & Helpers
 
     fn refresh(&mut self) -> Result<Vec<NotesDocument>, String> {
-        let read_dir = std::fs::read_dir(&self.meetings_dir).map_err(|e| {
-            format!(
-                "No Earshot meetings at {} ({e}). Has Earshot recorded anything yet?",
-                self.meetings_dir.display()
-            )
-        })?;
+        // Earshot creates this directory on the first recording. A new install
+        // and a cleared library both have zero results, even in a long-lived server.
+        let read_dir = match std::fs::read_dir(&self.meetings_dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.documents.clear();
+                self.failures.clear();
+                self.semantic.retain(&HashSet::new());
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(format!("Earshot meetings are unreadable: {e}")),
+        };
 
         let mut present = HashSet::new();
         for entry in read_dir.flatten() {
@@ -1245,12 +1251,14 @@ Use the Earshot tools (search_notes, get_meeting) if you need more detail.\n\n"
     }
 
     fn history_entries(&mut self) -> Result<Vec<HistoryEntry>, String> {
-        let meta = std::fs::metadata(&self.history_url).map_err(|_| {
-            format!(
-                "No dictation history at {}. Has Earshot been used for dictation yet?",
-                self.history_url.display()
-            )
-        })?;
+        let meta = match std::fs::metadata(&self.history_url) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.history = None;
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(format!("Dictation history is unreadable: {e}")),
+        };
         let stamp = FileStamp {
             modified: meta.modified().ok(),
             size: meta.len(),

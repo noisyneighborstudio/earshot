@@ -458,3 +458,9 @@ installer.querySelectorAll('.command-copy button').forEach((button) => {
   })
 })
 configureInstaller(agents[0])
+
+const setupGuide = document.querySelector('#first-run')
+document.querySelectorAll('a.button[href$=".zip"]').forEach((link) => {
+  link.addEventListener('click', () => setupGuide.showModal())
+})
+setupGuide.querySelector('a').addEventListener('click', () => setupGuide.close())

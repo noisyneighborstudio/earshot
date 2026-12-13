@@ -170,6 +170,10 @@ A meeting with status `recording` is still being recorded, or Earshot quit durin
 
 Run `bun run build:site` with Bun, zip and unzip, then serve `dist.site/` on a static host. The build verifies the Mac release ZIP against the Sparkle feed and Ed25519 key, extracts the signed Claude Desktop extension unchanged, and packages the Claude Code and Codex marketplace as `earshot-plugins.zip`. Opening [site/index.html](site/index.html) directly previews the page without generated downloads. To test both plugin installations and removals in temporary CLI profiles, run `scripts/test-plugins.sh` after building the site.
 
+### Deploy earshot.tv
+
+Run `bun run deploy:site` with Wrangler authenticated to the Earshot account after the new Sparkle feed is live. This refreshes the versioned app links and signed extension, then deploys the site and relay together. The Worker handles tenant subdomains, `/health` and tunnel APIs before serving static assets on the apex and www. Check `https://earshot.tv/health` and the download links after deployment.
+
 ## Releases
 
 Every push to `main` runs `.github/workflows/release.yml`: Rust + AppKit Contract tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `!` major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
