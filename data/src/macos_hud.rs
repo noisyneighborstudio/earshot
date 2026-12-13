@@ -79,6 +79,14 @@ pub fn set_tray_popover_open(open: bool) {
 pub fn set_tray_popover_open(_open: bool) {}
 
 #[cfg(target_os = "macos")]
+pub fn refresh_settings_scrollers() {
+    imp::refresh_settings_scrollers();
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn refresh_settings_scrollers() {}
+
+#[cfg(target_os = "macos")]
 mod imp {
     use super::*;
     use crate::hud_anim::{
@@ -102,9 +110,18 @@ mod imp {
     #[link(name = "QuartzCore", kind = "framework")]
     extern "C" {}
 
+    const DISPATCH_TIME_NOW: u64 = 0;
+
     extern "C" {
         static _dispatch_main_q: c_void;
         fn dispatch_async_f(
+            queue: *const c_void,
+            context: *mut c_void,
+            work: unsafe extern "C" fn(*mut c_void),
+        );
+        fn dispatch_time(when: u64, delta: i64) -> u64;
+        fn dispatch_after_f(
+            when: u64,
             queue: *const c_void,
             context: *mut c_void,
             work: unsafe extern "C" fn(*mut c_void),
@@ -118,6 +135,8 @@ mod imp {
         fn objc_registerClassPair(cls: Class);
         fn class_addMethod(cls: Class, name: Sel, imp: *const c_void, types: *const c_char)
             -> bool;
+        fn class_getClassMethod(cls: Class, name: Sel) -> *mut c_void;
+        fn method_setImplementation(method: *mut c_void, imp: *const c_void) -> *const c_void;
         fn objc_retain(obj: Id) -> Id;
         fn objc_release(obj: Id);
         fn object_getClassName(obj: Id) -> *const c_char;
@@ -258,6 +277,7 @@ mod imp {
     static WINDOW_BECAME_KEY_BLOCK: OnceLock<usize> = OnceLock::new();
     static WINDOW_RESIGN_BLOCK: OnceLock<usize> = OnceLock::new();
     static WINDOW_CLOSE_BLOCK: OnceLock<usize> = OnceLock::new();
+    static SCROLLER_STYLE_BLOCK: OnceLock<usize> = OnceLock::new();
     static SIZED_SETTINGS_WINDOWS: OnceLock<Mutex<std::collections::HashSet<usize>>> =
         OnceLock::new();
 
@@ -511,6 +531,116 @@ mod imp {
         }
     }
 
+    unsafe extern "C" fn always_overlay_scroller_style(_self: Id, _cmd: Sel) -> isize {
+        1 // NSScrollerStyleOverlay
+    }
+
+    /// Forces `+[NSScroller preferredScrollerStyle]` to return `.overlay` (1) for this process
+    /// so every `NSScrollView`, `PageScrollView`, and `ChainingScrollView` created anywhere in
+    /// the app only reveals scrollbars while actively scrolling (even with an external mouse).
+    unsafe fn install_overlay_scroller_preference() {
+        let scroller_cls = cls(c"NSScroller");
+        if scroller_cls.is_null() {
+            return;
+        }
+        let m = class_getClassMethod(scroller_cls, sel(c"preferredScrollerStyle"));
+        if !m.is_null() {
+            method_setImplementation(m, always_overlay_scroller_style as *const c_void);
+        }
+    }
+
+    /// Forces macOS overlay scrollbars (`NSScrollerStyleOverlay = 1`) on every `NSScrollView`
+    /// inside any app document window (Main and Settings) so scrollbars only appear while
+    /// actively scrolling (even when an external mouse switches system style to `.legacy`).
+    unsafe fn apply_overlay_scrollers_in_view(view: Id, scroll_view_cls: Class) {
+        if view.is_null() {
+            return;
+        }
+        let is_sv: bool = msg1(view, sel(c"isKindOfClass:"), scroll_view_cls as Id);
+        if is_sv {
+            let cur_style: isize = msg0(view, sel(c"scrollerStyle"));
+            if cur_style != 1 {
+                let _: () = msg1(view, sel(c"setScrollerStyle:"), 1isize);
+                let _: () = msg1(view, sel(c"setAutohidesScrollers:"), true);
+                let _: () = msg0(view, sel(c"tile"));
+            } else {
+                let _: () = msg1(view, sel(c"setAutohidesScrollers:"), true);
+            }
+        }
+        let subviews: Id = msg0(view, sel(c"subviews"));
+        if subviews.is_null() {
+            return;
+        }
+        let count: usize = msg0(subviews, sel(c"count"));
+        for i in 0..count {
+            let sub: Id = msg1(subviews, sel(c"objectAtIndex:"), i);
+            apply_overlay_scrollers_in_view(sub, scroll_view_cls);
+        }
+    }
+
+    unsafe fn apply_overlay_scrollers_in_window(win: Id) {
+        if !is_exact_document_window(win) {
+            return;
+        }
+        let sv_cls = cls(c"NSScrollView");
+        if sv_cls.is_null() {
+            return;
+        }
+        let content: Id = msg0(win, sel(c"contentView"));
+        apply_overlay_scrollers_in_view(content, sv_cls);
+    }
+
+    unsafe extern "C" fn apply_settings_overlay_scrollers_main(_ctx: *mut c_void) {
+        let _pool = AutoreleasePool::new();
+        let app: Id = msg0(cls(c"NSApplication"), sel(c"sharedApplication"));
+        if app.is_null() {
+            return;
+        }
+        let wins: Id = msg0(app, sel(c"windows"));
+        if wins.is_null() {
+            return;
+        }
+        let count: usize = msg0(wins, sel(c"count"));
+        for i in 0..count {
+            let w: Id = msg1(wins, sel(c"objectAtIndex:"), i);
+            apply_overlay_scrollers_in_window(w);
+        }
+    }
+
+    unsafe fn schedule_settings_overlay_scrollers() {
+        dispatch_async_f(
+            &raw const _dispatch_main_q,
+            ptr::null_mut(),
+            apply_settings_overlay_scrollers_main,
+        );
+        let when = dispatch_time(DISPATCH_TIME_NOW, 80_000_000);
+        dispatch_after_f(
+            when,
+            &raw const _dispatch_main_q,
+            ptr::null_mut(),
+            apply_settings_overlay_scrollers_main,
+        );
+    }
+
+    pub fn refresh_settings_scrollers() {
+        if std::env::var_os("EXACT_AGENT").is_some() {
+            return;
+        }
+        unsafe {
+            schedule_settings_overlay_scrollers();
+        }
+    }
+
+    unsafe extern "C" fn on_preferred_scroller_style_changed(_blk: *mut c_void, _notif: Id) {
+        let _pool = AutoreleasePool::new();
+        // Run right after PageScrollView/ChainingScrollView's own style observer finishes.
+        dispatch_async_f(
+            &raw const _dispatch_main_q,
+            ptr::null_mut(),
+            apply_settings_overlay_scrollers_main,
+        );
+    }
+
     unsafe extern "C" fn on_window_became_key(_blk: *mut c_void, notif: Id) {
         let _pool = AutoreleasePool::new();
         if notif.is_null() {
@@ -523,6 +653,10 @@ mod imp {
         let visible: bool = msg0(win, sel(c"isVisible"));
         if visible {
             size_settings_window_if_needed(win);
+            if is_exact_document_window(win) {
+                apply_overlay_scrollers_in_window(win);
+                schedule_settings_overlay_scrollers();
+            }
         }
         if is_exact_document_window(win) {
             let _: () = msg1(win, sel(c"setHidesOnDeactivate:"), false);
@@ -570,6 +704,7 @@ mod imp {
 
     unsafe fn ensure_window_lifecycle_hooks() {
         WINDOW_HOOKS_INSTALLED.get_or_init(|| {
+            install_overlay_scroller_preference();
             let nc: Id = msg0(cls(c"NSNotificationCenter"), sel(c"defaultCenter"));
             if nc.is_null() {
                 return;
@@ -601,6 +736,15 @@ mod imp {
                     descriptor: &TRAY_VOID_DESC,
                 })) as usize
             });
+            let sblk = *SCROLLER_STYLE_BLOCK.get_or_init(|| {
+                Box::into_raw(Box::new(GlobalVoidBlock {
+                    isa: (&raw const _NSConcreteGlobalBlock).cast(),
+                    flags: BLOCK_IS_GLOBAL,
+                    reserved: 0,
+                    invoke: on_preferred_scroller_style_changed,
+                    descriptor: &TRAY_VOID_DESC,
+                })) as usize
+            });
             let add_obs: unsafe extern "C" fn(Id, Sel, Id, Id, Id, Id) -> Id =
                 std::mem::transmute(objc_msgSend as *const ());
             for (name, blk) in [
@@ -609,6 +753,7 @@ mod imp {
                 ("NSWindowDidResignKeyNotification", rblk),
                 ("NSWindowDidResignMainNotification", rblk),
                 ("NSWindowWillCloseNotification", cblk),
+                ("NSPreferredScrollerStyleDidChangeNotification", sblk),
             ] {
                 let obs = add_obs(
                     nc,
@@ -630,6 +775,7 @@ mod imp {
                 for i in 0..count {
                     let w: Id = msg1(wins, sel(c"objectAtIndex:"), i);
                     size_settings_window_if_needed(w);
+                    apply_overlay_scrollers_in_window(w);
                 }
             }
             sync_activation_policy_now(ptr::null_mut());

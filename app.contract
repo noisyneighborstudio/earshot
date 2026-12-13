@@ -722,6 +722,7 @@ component App
 
   action selectSettingsTab(t: string)
     settingsTab = t
+    send act = dispatchAction("settings_tab_changed", t, "", "", time.epochAtZero + round(performanceNow()))
     if t == "dictionary"
       dictDraft = snap.dictionaryText
       dictDraftDirty = false

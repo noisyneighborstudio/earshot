@@ -614,6 +614,10 @@ impl EarshotStore {
                 self.tray_dismiss_nonce = self.tray_dismiss_nonce.wrapping_add(1);
                 ActionReplyData::ok()
             }
+            "settings_tab_changed" => {
+                crate::macos_hud::refresh_settings_scrollers();
+                ActionReplyData::ok()
+            }
             "seed_scenario" => self.seed_scenario(a, now),
 
             // Recording & Call Prompt

@@ -164,7 +164,7 @@ component ActionItemsScreen
           )
       else
         scroll flex=1 min-height=0
-          column padding="0px 32px 26px 32px" max-width="47.5rem" gap=18
+          column padding="0px 32px 26px 32px" gap=18
             for g in groups key=g.id
               ActionGroupCard(
                 group=g,
@@ -370,7 +370,7 @@ component DictionaryScreen
       height="100%"
       background-color="-exact-background"
       testId="dictionary-screen"
-      column padding="26px 32px" max-width="40rem" gap=20
+      column padding="26px 32px" gap=20
         column gap=6
           text "Dictionary" font-size=22
             font-weight=700
