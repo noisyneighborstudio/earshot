@@ -289,14 +289,15 @@ test "cloud access starts on Connect and keeps the access code in Advanced"
   expect tree has "remote-mcp-toggle"
 
 test "pending updates can be reviewed from the menu bar"
-  size 1800x2000
+  size 1140x720
   at "/?scenario=update"
   clock data
   expect state snap.menuBarIcon == "MenuBarUpdate"
   tap "status-item"
   clock settle
   expect text "tray-update-version" == "Earshot 1.2.3 available"
-  tap "tray-update"
+  expect enabled "tray-update"
+  type "tray-update" key "Space"
   clock data
   expect state snap.menuBarIcon == "MenuBarIdle"
   expect state snap.pendingUpdateVersion == ""
