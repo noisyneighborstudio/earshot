@@ -169,7 +169,7 @@ pub fn release_tunnel(_relay_base: &str, _slug: &str, _secret: &str) -> Result<(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{claim_tunnel, release_tunnel, TunnelHandle};
+pub use native::{claim_tunnel, release_tunnel, test_endpoint, TunnelHandle};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -351,6 +351,22 @@ mod native {
         }
         fn flush(&mut self) -> io::Result<()> {
             self.inner.flush()
+        }
+    }
+
+    pub fn test_endpoint(origin: &str) -> Result<(), String> {
+        let (status, metadata) = http_json_request(
+            "GET",
+            &format!("{origin}/.well-known/oauth-protected-resource"),
+            &[],
+            None,
+        )?;
+        if status == 200 && metadata["resource"] == format!("{origin}/mcp") {
+            Ok(())
+        } else {
+            Err(format!(
+                "Could not verify the Earshot endpoint (HTTP {status})."
+            ))
         }
     }
 

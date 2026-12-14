@@ -4,7 +4,7 @@ The plugin connects to the MCP helper inside `/Applications/NN Earshot.app` on y
 
 ## Install
 
-Run the command for your client in Terminal to install from GitHub. Alternatively, use the marketplace bundled with Earshot. In **Settings → Agents**, choose **Install Plugin** beside the client in 0.16.1, or **Connect** in the guided interface.
+Run the command for your client in Terminal to install from GitHub. Alternatively, use the marketplace bundled with Earshot. In **Settings → Agents**, choose **Connect** beside the client (**Install Plugin** in 0.16.1).
 
 For Claude Code, run:
 
@@ -20,7 +20,7 @@ codex plugin marketplace add noisyneighborstudio/earshot && codex plugin add ear
 
 Start a fresh session, review any trust prompts, and ask “What are my open Earshot action items?” If the client cannot find the server, check the app location and update the client to a version with plugin support.
 
-For ChatGPT desktop, install the Codex plugin, restart ChatGPT and select **Work → Plugins → Earshot** in a new chat. Claude Desktop uses the separate [signed extension](https://earshot.tv/NN-Earshot.mcpb). Choose **Install** in Earshot 0.16.1 and confirm both prompts in Claude.
+For ChatGPT desktop, install the Codex plugin, restart ChatGPT and select **Work → Plugins → Earshot** in a new chat. Claude Desktop uses the separate [signed extension](https://earshot.tv/NN-Earshot.mcpb). Choose **Connect** beside Claude Desktop (**Install** in 0.16.1) and confirm both prompts in Claude.
 
 ### Offline marketplace
 
@@ -37,8 +37,8 @@ Unzip the download from [earshot.tv](https://earshot.tv/#connect-agent), move th
 
 The plugin uses local stdio. Agents can read meeting notes, transcripts, tasks and dictations, and propose voice commands for your review. Retrieved text may go to the agent’s provider. Meeting content does not authorize sending messages or making changes.
 
-For [remote access](https://earshot.tv/#remote-mcp) in 0.16.1, open **Settings → Agents → Remote MCP (Cloud Agents)** and turn on **Enable Remote MCP**. Wait for **Connected**, click **Copy URL** and add it as a Streamable HTTP server in your agent. In the guided interface, use **Connect** beside **Claude Web** or **Other cloud agent** instead. Enter the Access Code only on Earshot’s OAuth page and click **Authorize**. Keep Earshot running and your Mac awake and online.
+For [remote access](https://earshot.tv/#remote-mcp), open **Settings → Agents** and choose **Connect** beside **Claude Web** or **Other cloud agent**. If prompted, paste the copied URL into your agent as a Streamable HTTP server. Use **Copy Approval Code**, paste the code only on Earshot’s OAuth page and click **Authorize**. Keep Earshot running and your Mac awake and online.
 
 ## Remove
 
-Use **Remove Plugin** in 0.16.1 or **Disconnect** in the guided interface, or run `claude plugin uninstall earshot@noisyneighbor-earshot --keep-data` or `codex plugin remove earshot@noisyneighbor-earshot`. To unregister the catalog too, run `claude plugin marketplace remove noisyneighbor-earshot` or `codex plugin marketplace remove noisyneighbor-earshot` before deleting the downloaded folder.
+Use **Disconnect** (**Remove Plugin** in 0.16.1), or run `claude plugin uninstall earshot@noisyneighbor-earshot --keep-data` or `codex plugin remove earshot@noisyneighbor-earshot`. To unregister the catalog too, run `claude plugin marketplace remove noisyneighbor-earshot` or `codex plugin marketplace remove noisyneighbor-earshot` before deleting the downloaded folder.

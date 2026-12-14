@@ -214,7 +214,7 @@ component CommandGroupBlock
             font-weight=600
             color="-exact-secondary-label"
         column border-radius=10
-          background-color="-exact-secondary-grouped-background"
+          background-color="surface.stat"
           border-width=1
           border-style="solid"
           border-color="-exact-separator"
@@ -245,31 +245,55 @@ component AgentItemRow
     showDivider: bool
     onInstall: action
     onRemove: action
+    onConnection: action
+    busy: bool
+    ready: bool
+    advanced: bool
+  state guide = ""
+  derive supportsPlugin = agent.id == "claudeCode" or agent.id == "codex"
+  derive connected = agent.status == "plugin" or agent.status == "connected"
+  derive needsApproval = not supportsPlugin and agent.status == "notConnected" and guide == "install"
+  action connect
+    guide = "install"
+    if supportsPlugin
+      onPlugin(agent.id, true)
+    else
+      onInstall(agent.id)
+  action disconnect
+    if agent.status == "plugin"
+      onPlugin(agent.id, false)
+    else if agent.canRemove
+      onRemove(agent.id)
+    else
+      guide = "remove"
+  action check
+    guide = ""
+    onConnection("test", agent.id)
   view
     column
       if showDivider
-        hr border-color="-exact-separator"
-      row padding="10px 14px" gap=10 align-items="center" testId=`agent-row-${agent.id}`
+        box height=1 margin="0 12px" background-color="border.hairline"
+      row padding="9px 12px" gap=8 align-items="center" testId=`agent-row-${agent.id}`
+        box width=7 height=7 border-radius=4 background-color=(connected ? "status.detected" : "surface.keycap")
         column flex=1 min-width=0 gap=2
-          text agent.name font-size=13 font-weight=500 color="-exact-label"
-          text agent.statusLabel font-size=11
-            color="-exact-secondary-label"
-            testId=`agent-status-${agent.id}`
-        row gap=6 align-items="center"
-          if agent.status == "plugin"
-            button press=onPlugin(agent.id, false) buttonStyle="bordered" testId=`plugin-remove-${agent.id}`
-              text "Remove Plugin"
-          if agent.canRemove
-            button press=onRemove(agent.id) buttonStyle="bordered" testId=`agent-remove-${agent.id}`
-              text "Remove"
-          if agent.canInstall
-            button press=onInstall(agent.id)
-              buttonStyle="bordered"
-              testId=`agent-install-${agent.id}`
-              text ((agent.id == "claudeCode" or agent.id == "codex") and agent.status == "notConnected" ? "MCP Only" : agent.installLabel)
-          if (agent.id == "claudeCode" or agent.id == "codex") and agent.status == "notConnected"
-            button press=onPlugin(agent.id, true) buttonStyle="filled" testId=`plugin-install-${agent.id}`
-              text "Install Plugin"
+          text agent.name font-size="1rem" font-weight=500
+          text (needsApproval ? "Confirm in the app, then test" : agent.statusLabel)
+            font-size="0.875rem" color="-exact-secondary-label" testId=`agent-status-${agent.id}`
+        if connected or needsApproval
+          button press=check disabled=busy buttonStyle="bordered" testId=`agent-test-${agent.id}`
+            text "Test Connection"
+        if connected or agent.canRemove
+          button press=disconnect disabled=busy buttonStyle="bordered" testId=`agent-disconnect-${agent.id}`
+            text "Disconnect"
+        else if agent.canInstall
+          if advanced and supportsPlugin
+            button press=onInstall(agent.id) disabled=(not ready or busy) buttonStyle="bordered" testId=`agent-install-${agent.id}`
+              text "MCP Only"
+          button press=connect disabled=(not ready or busy) buttonStyle="bordered" testId=`agent-connect-${agent.id}`
+            text (needsApproval ? "Open Again" : "Connect")
+      if guide == "remove" and connected
+        text (agent.id == "claudeDesktop" ? "In Claude Desktop, remove NN Earshot from Extensions, then check again." : agent.id == "cursor" ? "In Cursor’s MCP settings, remove earshot, then check again." : "In VS Code, run MCP: List Servers, select earshot and remove its configuration. Then check again.")
+          font-size="0.875rem" line-height=1.4 color="-exact-secondary-label" padding="0 12px 10px"
 
 component EditorPhraseRow
   props
@@ -549,6 +573,7 @@ component SettingsWindow
     onApproveProposal: action
     onDeleteCommand: action
     onOpenActionsFolder: action
+    onConnection: action
     onInstallAgent: action
     onChangePlugin: action
     onRemoveAgent: action
@@ -561,6 +586,51 @@ component SettingsWindow
     onRegenerateRemoteMcpCode: action
     onRevokeRemoteMcpTokens: action
     onCopy: action
+  state advanced = false
+  state cloudPending = ""
+  state previousClients: string[] = []
+  state copiedConnection = ""
+  action copyConnection(field: string)
+    copiedConnection = field
+    onCopy(field == "approval" ? snap.remoteMcpAccessCode : snap.remoteMcpEndpointUrl)
+  task resetCopied when copiedConnection != "" key=copiedConnection
+    after(1800, clearCopy)
+  action clearCopy
+    copiedConnection = ""
+  derive newClient = snap.remoteClients.filter(c => not previousClients.includes(c.id)).length > 0
+  task approvalDone when not snap.agentBusy and ((snap.cloudSetup == "other" and newClient) or (hasClaude and claudeSetup)) key=snap.cloudSetup
+    after(1, closeSetup)
+  action closeSetup
+    onConnection("close", "")
+
+  action toggleAdvanced
+    advanced = not advanced
+  action stopCloud
+    cloudPending = ""
+    onSetRemoteMcpEnabled(false)
+  action connectCloud(target: string)
+    previousClients = snap.remoteClients.map(c => c.id)
+    copiedConnection = ""
+    if remoteIsConnected
+      if waitingClaude and target == "claude"
+        onConnection("connect", "manual")
+      else
+        onConnection("connect", target)
+    else
+      cloudPending = target
+      onSetRemoteMcpEnabled(true)
+  task cloudReady when cloudPending != "" and remoteIsConnected and not snap.agentBusy key=cloudPending
+    after(1, finishCloud)
+  action finishCloud
+    let target = cloudPending
+    cloudPending = ""
+    onConnection("connect", target)
+  task cloudTimeout when cloudPending != "" key=cloudPending
+    after(30000, clearPending)
+  task cloudFailed when cloudPending != "" and not remoteIsClaiming and snap.remoteMcpError != "" key=cloudPending
+    after(1, clearPending)
+  action clearPending
+    cloudPending = ""
   state remoteSlugEdited: bool = false
   state remoteSlugInput: string = ""
   state remoteSlugLastSynced: string = ""
@@ -577,6 +647,11 @@ component SettingsWindow
     ? remoteSlugInput
     : snap.remoteMcpTunnelSlug
   )
+  derive localReady = snap.agentPlacement == "" or snap.agentPlacement == "ok"
+  derive hasClaude = snap.remoteClients.filter(c => c.claudeWeb).length > 0
+  derive claudeSetup = snap.cloudSetup == "registered" or snap.cloudSetup == "manual"
+  derive waitingClaude = not hasClaude and claudeSetup
+  derive cloudBusy = snap.agentBusy or remoteIsClaiming or cloudPending != ""
   derive remoteIsClaiming = snap.remoteMcpTunnelState == "claiming"
   derive remoteIsConnected = (
     snap.remoteMcpEnabled
@@ -629,6 +704,10 @@ component SettingsWindow
       min-width=540
       min-height=520
       background-color="-exact-grouped-background"
+      // Start on the panel, so the first tab does not keep an AppKit ring
+      // after a different tab is clicked. Tab still reaches the actual controls.
+      tabindex=-1
+      autofocus=true
       testId="settings-window"
       row role="tablist"
         aria-label="Settings"
@@ -808,7 +887,7 @@ component SettingsWindow
                     font-weight=600
                     color="-exact-secondary-label"
                   column border-radius=10
-                    background-color="-exact-secondary-grouped-background"
+                    background-color="surface.stat"
                     border-width=1
                     border-style="solid"
                     border-color="-exact-separator"
@@ -834,7 +913,7 @@ component SettingsWindow
 
               if snap.invalidActionFiles.length > 0
                 column border-radius=10
-                  background-color="-exact-secondary-grouped-background"
+                  background-color="surface.stat"
                   border-width=1
                   border-style="solid"
                   border-color="-exact-separator"
@@ -869,201 +948,240 @@ component SettingsWindow
           testId="settings-pane-agents"
           scroll flex=1 min-height=0 padding=20
             column gap=12
-              text "Connect to Agents" font-size=12 font-weight=600 color="-exact-secondary-label"
-              if snap.agentPlacement == "" or snap.agentPlacement == "ok"
-                column border-radius=10
-                  background-color="-exact-secondary-grouped-background"
-                  border-width=1
-                  border-style="solid"
-                  border-color="-exact-separator"
-                  testId="agents-list"
+              column gap=6
+                text "Connect an agent" font-size="1.1rem" font-weight=600
+                text "Allow agents to read your notes, transcripts, action items and dictations, and propose voice commands for review."
+                  font-size="0.9rem" line-height=1.35 color="-exact-secondary-label"
+              column gap=8
+                row align-items="center" gap=6
+                  text "In the cloud" font-size="1rem" font-weight=600 flex=1
+                  if not snap.remoteMcpEnabled and snap.remoteClients.length > 0
+                    button press=onSetRemoteMcpEnabled(true) disabled=cloudBusy buttonStyle="bordered" testId="cloud-resume"
+                      text "Resume Cloud Access"
+                  else if snap.remoteMcpEnabled and not remoteIsClaiming
+                    button press=stopCloud disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-stop"
+                      text "Turn Off Cloud Access"
+                column border-radius=10 background-color="surface.stat" border-width=1 border-style="solid" border-color="border.hairline"
+                  if not hasClaude
+                    row padding="10px 12px" gap=8 align-items="center"
+                      image "symbol:globe" width=16 height=16 color="AccentColor" aria-hidden=true
+                      column flex=1 gap=2 min-width=0
+                        text "Claude Web" font-size="1rem" font-weight=500
+                        text (cloudPending == "claude" ? "Preparing connection…" : waitingClaude ? "Waiting for approval" : "Uses your Claude CLI sign-in if available")
+                          font-size="0.875rem" color="-exact-secondary-label"
+                      button press=connectCloud("claude") disabled=cloudBusy buttonStyle="filled" testId="cloud-claude"
+                        text (waitingClaude ? "Open Claude" : "Connect")
+                  for client in snap.remoteClients key=client.id
+                    row padding="10px 12px" gap=8 align-items="center" testId=`cloud-client-${client.id}`
+                      box width=7 height=7 border-radius=4 background-color=(remoteIsConnected ? "status.detected" : "status.warning")
+                      column flex=1 min-width=0 gap=2
+                        text (client.claudeWeb ? "Claude Web" : client.name) font-size="1rem" font-weight=500
+                        text (remoteIsConnected ? "Connected" : remoteStatusLabel) font-size="0.875rem" color="-exact-secondary-label"
+                      button press=onConnection("test", "remote") disabled=(cloudBusy or not remoteIsConnected) buttonStyle="bordered" testId=`cloud-test-${client.id}`
+                        text "Test Connection"
+                      button press=onConnection("disconnect", client.id) disabled=cloudBusy buttonStyle="bordered" testId=`cloud-disconnect-${client.id}`
+                        text "Disconnect"
+                  box height=1 background-color="border.hairline" margin="0 12px"
+                  row padding="9px 12px" gap=8 align-items="center"
+                    image "symbol:icon.point-3-connected-trianglepath-dotted" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
+                    text "Other cloud agent" flex=1 font-size="1rem"
+                    button press=connectCloud("other") disabled=cloudBusy buttonStyle="bordered" testId="cloud-other"
+                      text "Connect"
+                if cloudPending != "" or snap.cloudSetup == "opening"
+                  text (snap.cloudSetup == "opening" ? "Opening the connector…" : "Preparing cloud access…")
+                    font-size="0.9rem" color="-exact-secondary-label" testId="cloud-progress"
+                if snap.remoteMcpError != ""
+                  text snap.remoteMcpError font-size="0.875rem" color="-exact-system-red" testId="remote-mcp-error"
+                if remoteIsConnected and (waitingClaude or snap.cloudSetup == "other")
+                  column gap=9 padding=12 border-radius=10 background-color="status.accent.bg" testId="cloud-approval"
+                    text (snap.cloudSetup == "other" ? "Finish in your agent" : "Finish in Claude") font-size="1rem" font-weight=600
+                    text (snap.cloudSetup == "registered" ? "Choose Earshot in Claude’s Connectors and sign in." : snap.cloudSetup == "other" ? "Earshot copied the URL. Add a remote MCP server in your agent, paste the URL and choose Streamable HTTP with OAuth." : "Earshot copied the URL. In Claude’s Connectors, add a custom web connector named Earshot and paste the URL. Choose OAuth and automatic registration if asked.")
+                      font-size="0.9rem" line-height=1.4
+                    text "Paste the approval code only on the Earshot authorization page, then select Authorize." font-size="0.875rem" color="-exact-secondary-label"
+                    row gap=6 align-items="center" flex-wrap="wrap"
+                      button press=copyConnection("url") buttonStyle="bordered" testId="cloud-copy-url"
+                        text (copiedConnection == "url" ? "URL Copied" : "Copy URL")
+                      button press=copyConnection("approval") buttonStyle="filled" testId="cloud-copy-approval"
+                        text (copiedConnection == "approval" ? "Code Copied" : "Copy Approval Code")
+                      button press=onConnection("test", "remote") disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-check"
+                        text "Test Connection"
+                      button press=onConnection("close", "") disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-hide"
+                        text "Hide"
+                else if not snap.remoteMcpEnabled
+                  text "Connecting a cloud agent enables remote access through Earshot’s relay. Keep your Mac awake and online."
+                    font-size="0.875rem" line-height=1.35 color="-exact-secondary-label"
+                else if not remoteIsClaiming
+                  text (remoteIsConnected ? "Cloud access is on. Keep Earshot running and your Mac awake." : remoteStatusLabel)
+                    font-size="0.875rem" color="-exact-secondary-label"
+              if snap.agentError != "" or snap.agentFeedback != "" or (snap.agentBusy and snap.cloudSetup != "opening")
+                text (snap.agentBusy ? "Checking connection…" : snap.agentError != "" ? snap.agentError : snap.agentFeedback)
+                  font-size="0.9rem" line-height=1.4 color=(snap.agentError != "" ? "-exact-system-red" : "-exact-label") testId="agents-feedback"
+              column gap=7
+                row align-items="center"
+                  text "On this Mac" font-size="1rem" font-weight=600 flex=1
+                  button press=onRefreshAgents disabled=snap.agentBusy buttonStyle="bordered" testId="agents-check-again"
+                    text "Check Again"
+                if not localReady
+                  text "Move NN Earshot to Applications and reopen it to connect local agents." font-size="0.9rem" color="-exact-secondary-label" testId="agents-placement-warning"
+                column border-radius=10 background-color="surface.stat" border-width=1 border-style="solid" border-color="border.hairline" testId="agents-list"
                   for ag, idx in snap.agents key=ag.id
                     AgentItemRow(
                       agent=ag,
                       showDivider=(idx > 0),
                       onInstall=onInstallAgent,
                       onPlugin=onChangePlugin,
+                      onConnection=onConnection,
+                      busy=snap.agentBusy,
+                      ready=localReady,
+                      advanced=advanced,
                       onRemove=onRemoveAgent
                     )
-                row gap=8 align-items="center" flex-wrap="wrap"
-                  button press=onCopy(snap.agentJsonConfig)
-                    buttonStyle="bordered"
-                    testId="agents-copy-json"
-                    text "Copy JSON Config"
-                  button press=onCopy(snap.agentCliCommand)
-                    buttonStyle="bordered"
-                    testId="agents-copy-cmd"
-                    text "Copy Command"
-                  box flex=1
-                  button press=onRefreshAgents buttonStyle="bordered" testId="agents-check-again"
-                    text "Check Again"
-                if snap.agentError != ""
-                  text snap.agentError font-size=12
-                    font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
-                    color="-exact-system-red"
-                    testId="agents-error"
-              else
-                column padding=14
-                  border-radius=10
-                  background-color="-exact-secondary-grouped-background"
-                  border-width=1
-                  border-style="solid"
-                  border-color="-exact-separator"
-                  testId="agents-placement-warning"
-                  text (snap.agentPlacement == "translocated"
-                    ? "macOS is running Earshot from a temporary location. Move NN Earshot to your Applications folder and reopen it before connecting agents."
-                    : "Move NN Earshot to your Applications folder before connecting agents; agents launch it from its current location.")
-                    font-size=13
-                    color="-exact-secondary-label"
-
-              text "Claude Code and Codex plugins include MCP and four meeting skills. To switch from MCP Only, remove the direct connection first. Start a new agent session after installing. Connected agents can read notes, transcripts, action items and dictations and propose voice commands."
-                font-size=11
-                line-height=1.4
-                color="-exact-secondary-label"
-
-              column gap=8 padding-top=8 testId="remote-mcp-section"
-                row gap=8 align-items="center"
-                  text "Remote MCP (Cloud Agents)" font-size=12 font-weight=600 color="-exact-secondary-label" flex=1
-                  row gap=5
-                    padding="2px 8px"
-                    border-radius=999
-                    background-color=(remoteIsConnected ? "status.detected.bg" : "surface.keycap")
-                    align-items="center"
-                    box width=6
-                      height=6
-                      border-radius=999
-                      background-color=remoteStatusColor
-                    text remoteStatusLabel
-                      font-size=11
-                      font-weight=500
-                      color=remoteStatusColor
-                      testId="remote-mcp-status"
-
-                column padding=12
-                  gap=10
-                  border-radius=10
-                  background-color="-exact-secondary-grouped-background"
-                  border-width=1
-                  border-style="solid"
-                  border-color="-exact-separator"
+                text "Claude Code and Codex include four meeting skills. Start a new session after connecting." font-size="0.875rem" color="-exact-secondary-label"
+              button press=toggleAdvanced appearance="none" testId="agents-advanced" aria-expanded=advanced
+                row gap=6 align-items="center"
+                  image (advanced ? "symbol:icon.chevron-down" : "symbol:forward-chevron") width=10 height=10 color="-exact-secondary-label" aria-hidden=true
+                  text "Advanced" font-size="1rem" font-weight=600
+              if advanced
+                if localReady
+                  row gap=8
+                    button press=onCopy(snap.agentJsonConfig) buttonStyle="bordered" testId="agents-copy-json"
+                      text "Copy JSON Config"
+                    button press=onCopy(snap.agentCliCommand) buttonStyle="bordered" testId="agents-copy-cmd"
+                      text "Copy Command"
+                column gap=8 padding-top=8 testId="remote-mcp-section"
                   row gap=8 align-items="center"
-                    column gap=1 flex=1 min-width=0
-                      text "Enable Remote MCP" font-size=13 font-weight=500 color="-exact-label"
-                      text "Connect cloud agents through the Earshot tunnel. Requests and results pass through the relay."
+                    text "Remote MCP (Cloud Agents)" font-size=12 font-weight=600 color="-exact-secondary-label" flex=1
+                    row gap=5
+                      padding="2px 8px"
+                      border-radius=999
+                      background-color=(remoteIsConnected ? "status.detected.bg" : "surface.keycap")
+                      align-items="center"
+                      box width=6
+                        height=6
+                        border-radius=999
+                        background-color=remoteStatusColor
+                      text remoteStatusLabel
                         font-size=11
-                        color="-exact-secondary-label"
-                    input type="checkbox" switch
-                      checked=snap.remoteMcpEnabled
-                      change=onSetRemoteMcpEnabled
-                      aria-label="Enable Remote MCP"
-                      testId="remote-mcp-toggle"
+                        font-weight=500
+                        color=remoteStatusColor
+                        testId="remote-mcp-status"
 
-                  if not snap.remoteMcpUseCustomUrl
-                    row gap=6 align-items="center"
-                      text "Subdomain" font-size=12 color="-exact-secondary-label" width="5.5rem"
-                      input value=remoteSlugDraft
-                        input=onRemoteSlugInput
-                        placeholder="your-name (or auto)"
-                        aria-label="Earshot subdomain"
-                        flex=1
-                        min-width=0
-                        testId="remote-mcp-slug"
-                      text ".earshot.tv" font-size=12 color="-exact-secondary-label"
-                      button press=onSubmitRemoteSlug
-                        disabled=remoteIsClaiming
-                        buttonStyle="bordered"
-                        testId="remote-mcp-claim-slug"
-                        text (remoteIsClaiming ? "Claiming…" : (snap.remoteMcpTunnelSlug == "" ? "Connect" : (remoteIsError ? "Reconnect" : "Update")))
+                  column padding=12
+                    gap=10
+                    border-radius=10
+                    background-color="surface.stat"
+                    border-width=1
+                    border-style="solid"
+                    border-color="-exact-separator"
+                    row gap=8 align-items="center"
+                      column gap=1 flex=1 min-width=0
+                        text "Enable Remote MCP" font-size=13 font-weight=500 color="-exact-label"
+                        text "Connect cloud agents through the Earshot tunnel. Requests and results pass through the relay."
+                          font-size=11
+                          color="-exact-secondary-label"
+                      input type="checkbox" switch
+                        checked=snap.remoteMcpEnabled
+                        disabled=cloudBusy
+                        change=onSetRemoteMcpEnabled
+                        aria-label="Enable Remote MCP"
+                        testId="remote-mcp-toggle"
 
-                    if snap.remoteMcpTunnelSlug != ""
+                    if not snap.remoteMcpUseCustomUrl
+                      row gap=6 align-items="center"
+                        text "Subdomain" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                        input value=remoteSlugDraft
+                          input=onRemoteSlugInput
+                          placeholder="your-name (or auto)"
+                          aria-label="Earshot subdomain"
+                          flex=1
+                          min-width=0
+                          testId="remote-mcp-slug"
+                        text ".earshot.tv" font-size=12 color="-exact-secondary-label"
+                        button press=onSubmitRemoteSlug
+                          disabled=cloudBusy
+                          buttonStyle="bordered"
+                          testId="remote-mcp-claim-slug"
+                          text (remoteIsClaiming ? "Claiming…" : (snap.remoteMcpTunnelSlug == "" ? "Connect" : (remoteIsError ? "Reconnect" : "Update")))
+
+                      if snap.remoteMcpTunnelSlug != ""
+                        row gap=8 align-items="center"
+                          text "MCP URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                          text snap.remoteMcpEndpointUrl
+                            font-size=12
+                            font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+                            color="-exact-label"
+                            flex=1
+                            min-width=0
+                            testId="remote-mcp-endpoint-url"
+                          button press=onCopy(snap.remoteMcpEndpointUrl)
+                            buttonStyle="bordered"
+                            testId="remote-mcp-copy-url"
+                            text "Copy URL"
+
+                    if snap.remoteMcpAccessCode != ""
                       row gap=8 align-items="center"
-                        text "MCP URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
-                        text snap.remoteMcpEndpointUrl
+                        text "Access Code" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                        text snap.remoteMcpAccessCode
                           font-size=12
                           font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
                           color="-exact-label"
                           flex=1
                           min-width=0
-                          testId="remote-mcp-endpoint-url"
+                          testId="remote-mcp-access-code"
+                        button press=onCopy(snap.remoteMcpAccessCode)
+                          buttonStyle="bordered"
+                          testId="remote-mcp-copy-code"
+                          text "Copy"
+                        button press=onRegenerateRemoteMcpCode
+                          buttonStyle="bordered"
+                          testId="remote-mcp-regen-code"
+                          text "New"
+
+                    if snap.remoteMcpConnectedCount > 0
+                      row gap=8 align-items="center"
+                        text `${snap.remoteMcpConnectedCount} authorized token${snap.remoteMcpConnectedCount == 1 ? "" : "s"}`
+                          font-size=11
+                          color="-exact-secondary-label"
+                          flex=1
+                        button press=onRevokeRemoteMcpTokens
+                          destructive=true
+                          buttonStyle="bordered"
+                          testId="remote-mcp-revoke"
+                          text "Revoke All"
+
+                    row gap=8 align-items="center" padding-top=2
+                      text "Use custom domain / self-hosted tunnel" font-size=11 color="-exact-secondary-label" flex=1
+                      input type="checkbox" switch
+                        checked=snap.remoteMcpUseCustomUrl
+                        change=onSetRemoteMcpUseCustomUrl
+                        aria-label="Use custom domain"
+                        testId="remote-mcp-custom-toggle"
+
+                    if snap.remoteMcpUseCustomUrl
+                      row gap=8 align-items="center"
+                        text "Public URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                        input value=snap.remoteMcpPublicUrl
+                          change=onSetRemoteMcpPublicUrl
+                          placeholder="https://earshot-mcp.example.com"
+                          aria-label="Public URL"
+                          flex=1
+                          min-width=0
+                          testId="remote-mcp-public-url"
+
+                      row gap=8 align-items="center"
+                        text "Local Port" font-size=12 color="-exact-secondary-label" width="5.5rem"
+                        input value=snap.remoteMcpPort
+                          change=onSetRemoteMcpPort
+                          placeholder="8787"
+                          aria-label="Local Port"
+                          width="6rem"
+                          testId="remote-mcp-port"
+                        box flex=1
                         button press=onCopy(snap.remoteMcpEndpointUrl)
                           buttonStyle="bordered"
-                          testId="remote-mcp-copy-url"
-                          text "Copy URL"
+                          testId="remote-mcp-copy-custom-url"
+                          text "Copy MCP URL"
 
-                  if snap.remoteMcpAccessCode != ""
-                    row gap=8 align-items="center"
-                      text "Access Code" font-size=12 color="-exact-secondary-label" width="5.5rem"
-                      text snap.remoteMcpAccessCode
-                        font-size=12
-                        font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
-                        color="-exact-label"
-                        flex=1
-                        min-width=0
-                        testId="remote-mcp-access-code"
-                      button press=onCopy(snap.remoteMcpAccessCode)
-                        buttonStyle="bordered"
-                        testId="remote-mcp-copy-code"
-                        text "Copy"
-                      button press=onRegenerateRemoteMcpCode
-                        buttonStyle="bordered"
-                        testId="remote-mcp-regen-code"
-                        text "New"
-
-                  if snap.remoteMcpConnectedCount > 0
-                    row gap=8 align-items="center"
-                      text `${snap.remoteMcpConnectedCount} authorized token${snap.remoteMcpConnectedCount == 1 ? "" : "s"}`
-                        font-size=11
-                        color="-exact-secondary-label"
-                        flex=1
-                      button press=onRevokeRemoteMcpTokens
-                        destructive=true
-                        buttonStyle="bordered"
-                        testId="remote-mcp-revoke"
-                        text "Revoke All"
-
-                  row gap=8 align-items="center" padding-top=2
-                    text "Use custom domain / self-hosted tunnel" font-size=11 color="-exact-secondary-label" flex=1
-                    input type="checkbox" switch
-                      checked=snap.remoteMcpUseCustomUrl
-                      change=onSetRemoteMcpUseCustomUrl
-                      aria-label="Use custom domain"
-                      testId="remote-mcp-custom-toggle"
-
-                  if snap.remoteMcpUseCustomUrl
-                    row gap=8 align-items="center"
-                      text "Public URL" font-size=12 color="-exact-secondary-label" width="5.5rem"
-                      input value=snap.remoteMcpPublicUrl
-                        change=onSetRemoteMcpPublicUrl
-                        placeholder="https://earshot-mcp.example.com"
-                        aria-label="Public URL"
-                        flex=1
-                        min-width=0
-                        testId="remote-mcp-public-url"
-
-                    row gap=8 align-items="center"
-                      text "Local Port" font-size=12 color="-exact-secondary-label" width="5.5rem"
-                      input value=snap.remoteMcpPort
-                        change=onSetRemoteMcpPort
-                        placeholder="8787"
-                        aria-label="Local Port"
-                        width="6rem"
-                        testId="remote-mcp-port"
-                      box flex=1
-                      button press=onCopy(snap.remoteMcpEndpointUrl)
-                        buttonStyle="bordered"
-                        testId="remote-mcp-copy-custom-url"
-                        text "Copy MCP URL"
-
-                if snap.remoteMcpError != ""
-                  text snap.remoteMcpError font-size=12
-                    font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
-                    color="-exact-system-red"
-                    testId="remote-mcp-error"
-
-                text "Add the MCP URL as a Streamable HTTP server in your agent. Enter the Access Code only on the Earshot authorization page. Keep this Mac awake and Earshot running."
-                  font-size=11
-                  line-height=1.4
-                  color="-exact-secondary-label"
 
 component SettingsModals
   props
@@ -1135,7 +1253,7 @@ component SettingsModals
             column gap=16
               column padding=12
                 border-radius=10
-                background-color="-exact-secondary-grouped-background"
+                background-color="surface.stat"
                 border-width=1
                 border-style="solid"
                 border-color="-exact-separator"
@@ -1150,7 +1268,7 @@ component SettingsModals
                 column padding=12
                   gap=8
                   border-radius=10
-                  background-color="-exact-secondary-grouped-background"
+                  background-color="surface.stat"
                   border-width=1
                   border-style="solid"
                   border-color="-exact-separator"
@@ -1175,7 +1293,7 @@ component SettingsModals
                 column padding=12
                   gap=10
                   border-radius=10
-                  background-color="-exact-secondary-grouped-background"
+                  background-color="surface.stat"
                   border-width=1
                   border-style="solid"
                   border-color="-exact-separator"
@@ -1211,7 +1329,7 @@ component SettingsModals
                 column padding=12
                   gap=8
                   border-radius=10
-                  background-color="-exact-secondary-grouped-background"
+                  background-color="surface.stat"
                   border-width=1
                   border-style="solid"
                   border-color="-exact-separator"

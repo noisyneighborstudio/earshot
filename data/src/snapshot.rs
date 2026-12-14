@@ -389,7 +389,13 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
     } else {
         format!("http://127.0.0.1:{remote_port}/mcp")
     };
-    let remote_tunnel_state = if store.remote_mcp_claiming {
+    let remote_tunnel_state = if (cfg!(target_arch = "wasm32")
+        || std::env::var_os("EXACT_AGENT").is_some())
+        && store.settings.remote_mcp_enabled
+        && !store.settings.remote_mcp_use_custom_url
+    {
+        "connected".to_string()
+    } else if store.remote_mcp_claiming {
         "claiming".to_string()
     } else if !store.settings.remote_mcp_enabled || remote_status.tunnel_state.is_empty() {
         "stopped".to_string()
@@ -493,6 +499,18 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         agent_json_config: AgentSetup::json_config(&helper),
         agent_cli_command: AgentSetup::command(&helper),
         agent_error: store.agent_error.clone(),
+        agent_feedback: store.agent_feedback.clone(),
+        agent_busy: store.agent_busy,
+        cloud_setup: store.cloud_setup.clone(),
+        remote_clients: remote_status
+            .clients
+            .into_iter()
+            .map(|c| crate::shapes::RemoteClientView {
+                id: c.id,
+                name: c.name,
+                claude_web: c.claude_web,
+            })
+            .collect(),
         remote_mcp_enabled: store.settings.remote_mcp_enabled || store.remote_mcp_claiming,
         remote_mcp_running: remote_status.running,
         remote_mcp_port: remote_port.to_string(),

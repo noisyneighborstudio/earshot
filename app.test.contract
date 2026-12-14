@@ -141,15 +141,24 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   tap "settings-tab-agents"
   clock data
   expect tree has "settings-pane-agents"
+  expect tree missing "agents-copy-json"
+  expect tree missing "remote-mcp-toggle"
+  expect tree has "cloud-claude"
+  expect state snap.remoteMcpEnabled == false
+  tap "agents-advanced"
   expect tree has "agents-copy-json"
   expect tree has "agents-check-again"
-  tap "plugin-install-codex"
+  tap "agent-connect-codex"
   clock data
-  expect tree has "plugin-remove-codex"
-  tap "plugin-remove-codex"
+  expect tree has "agent-disconnect-codex"
+  tap "agent-test-codex"
   clock data
-  expect tree has "plugin-install-codex"
-  expect tree has "plugin-install-claudeCode"
+  expect tree has "agents-feedback"
+  expect state snap.remoteMcpEnabled == false
+  tap "agent-disconnect-codex"
+  clock data
+  expect tree has "agent-connect-codex"
+  expect tree has "agent-connect-claudeCode"
 
 test "live recording view, overlay splash, listening, hands-free, and recording and call-prompt pills"
   size 1140x720
@@ -241,3 +250,32 @@ test "summary settings apply CLI, model and prompt together and restore defaults
   expect state snap.summaryModel == ""
   expect state snap.summaryArgs == ""
   expect state snap.summaryPrompt == ""
+
+test "cloud access starts on Connect and keeps the access code in Advanced"
+  size 540x560
+  at "/settings?scenario=populated"
+  clock data
+  tap "settings-tab-agents"
+  clock data
+  expect state snap.remoteMcpEnabled == false
+  expect tree missing "remote-mcp-access-code"
+  tap "cloud-claude"
+  clock data
+  clock +100
+  clock data
+  expect state snap.remoteMcpEnabled == true
+  expect state snap.cloudSetup == "manual"
+  expect tree has "cloud-copy-approval"
+  expect tree missing "remote-mcp-access-code"
+  tap "cloud-check"
+  clock data
+  expect tree has "agents-feedback"
+  tap "cloud-other"
+  clock data
+  expect state snap.cloudSetup == "other"
+  tap "cloud-stop"
+  clock data
+  expect state snap.remoteMcpEnabled == false
+  expect tree missing "cloud-approval"
+  tap "agents-advanced"
+  expect tree has "remote-mcp-toggle"

@@ -588,7 +588,7 @@ pub fn probe_all_agents(helper: &Path) -> Vec<(AgentKind, AgentStatus)> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -> AgentStatus {
+pub(crate) fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -> AgentStatus {
     match agent {
         AgentKind::ClaudeCode => {
             let Some(cli) = ClaudeCLI::locate() else {

@@ -8,7 +8,15 @@ use std::path::Path;
 pub const DEFAULT_REMOTE_MCP_PORT: u16 = 8787;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorizedClient {
+    pub id: String,
+    pub name: String,
+    pub claude_web: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteMcpStatus {
+    pub clients: Vec<AuthorizedClient>,
     pub running: bool,
     pub bind_addr: String,
     pub error: String,
@@ -255,7 +263,7 @@ pub(crate) fn notify_status_changed() {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{
-    dispatch_tunnel_request, run_http_server_blocking, RemoteMcpServerHandle,
+    disconnect_client, dispatch_tunnel_request, run_http_server_blocking, RemoteMcpServerHandle,
     TunnelDispatchRequest, TunnelDispatchResponse, TunnelServerHandle,
 };
 
@@ -326,6 +334,34 @@ mod native {
         tokens: Vec<IssuedToken>,
     }
 
+    impl OAuthDiskState {
+        fn active_clients(&self, now: i64) -> Vec<AuthorizedClient> {
+            // Client names are supplied by the connecting app. Only the Claude
+            // callback can identify a Claude Web grant, never the display name.
+            let mut clients = Vec::<AuthorizedClient>::new();
+            for token in self.tokens.iter().filter(|t| t.refresh_expires_at > now) {
+                if clients.iter().any(|c| c.id == token.client_id) {
+                    continue;
+                }
+                let claude_web = self.clients.get(&token.client_id).is_some_and(|c| {
+                    c.redirect_uris.len() == 1
+                        && c.redirect_uris[0] == "https://claude.ai/api/mcp/auth_callback"
+                });
+                clients.push(AuthorizedClient {
+                    id: token.client_id.clone(),
+                    name: token
+                        .client_name
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(48)
+                        .collect(),
+                    claude_web,
+                });
+            }
+            clients
+        }
+    }
+
     struct ServerState {
         data_dir: PathBuf,
         public_origin: String,
@@ -353,23 +389,24 @@ mod native {
             }
         }
 
-        fn save_oauth(&self) {
+        fn persist_grants(&self) -> std::io::Result<()> {
             let path = self.oauth_path();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            std::fs::create_dir_all(&self.data_dir)?;
+            let tmp = path.with_extension("json.tmp");
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
             }
-            if let Ok(bytes) = serde_json::to_vec_pretty(&self.oauth) {
-                let tmp = path.with_extension("json.tmp");
-                if std::fs::write(&tmp, &bytes).is_ok() {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ =
-                            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-                    }
-                    let _ = std::fs::rename(&tmp, &path);
-                }
-            }
+            let mut file = options.open(&tmp)?;
+            file.write_all(&serde_json::to_vec_pretty(&self.oauth)?)?;
+            std::fs::rename(tmp, path)
+        }
+
+        fn save_oauth(&self) {
+            let _ = self.persist_grants();
             notify_status_changed();
         }
 
@@ -382,6 +419,19 @@ mod native {
             }
         }
 
+        fn disconnect_client(&mut self, id: &str) -> Result<(), String> {
+            if !self.oauth.tokens.iter().any(|t| t.client_id == id) {
+                return Err("This client is no longer connected.".into());
+            }
+            self.oauth.tokens.retain(|t| t.client_id != id);
+            self.codes.retain(|_, c| c.client_id != id);
+            let result = self.persist_grants();
+            notify_status_changed();
+            result.map_err(|e| {
+                format!("Access stopped for this session, but the change could not be saved: {e}")
+            })
+        }
+
         fn active_token_count(&self, now: i64) -> usize {
             self.oauth
                 .tokens
@@ -389,6 +439,54 @@ mod native {
                 .filter(|t| t.refresh_expires_at > now)
                 .count()
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn cloud_clients_are_grouped_and_disconnected_individually() {
+        let dir = crate::tests::temp_dir("cloud-grants");
+        let mut state = ServerState::load(dir.clone(), String::new(), String::new());
+        let now = now_unix();
+        for (id, redirect) in [
+            ("web", "https://claude.ai/api/mcp/auth_callback"),
+            ("another", "https://example.org/return"),
+        ] {
+            state.oauth.clients.insert(
+                id.into(),
+                RegisteredClient {
+                    client_id: id.into(),
+                    client_name: "Claude Web".into(),
+                    redirect_uris: vec![redirect.into()],
+                    token_endpoint_auth_method: "none".into(),
+                    client_secret_sha256: None,
+                    created_at: now,
+                },
+            );
+            for lifetime in [10, 20] {
+                state.oauth.tokens.push(IssuedToken {
+                    access_token_sha256: String::new(),
+                    refresh_token_sha256: String::new(),
+                    client_id: id.into(),
+                    client_name: "Claude Web".into(),
+                    scope: "mcp:read".into(),
+                    resource: None,
+                    issued_at: now,
+                    expires_at: now + lifetime,
+                    refresh_expires_at: now + lifetime,
+                });
+            }
+        }
+        let clients = state.oauth.active_clients(now);
+        assert_eq!(clients.len(), 2);
+        assert!(clients[0].claude_web);
+        assert!(!clients[1].claude_web);
+        assert!(state.oauth.active_clients(now + 21).is_empty());
+        assert!(state.disconnect_client("missing").is_err());
+        state.disconnect_client("web").unwrap();
+        let after = ServerState::load(dir.clone(), String::new(), String::new());
+        assert_eq!(after.oauth.tokens.len(), 2);
+        assert_eq!(after.oauth.active_clients(now), clients[1..]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     pub struct RemoteMcpServerHandle {
@@ -779,6 +877,25 @@ mod native {
         notify_status_changed();
     }
 
+    fn current_state(mgr: &AppRemoteManager) -> Option<&Arc<Mutex<ServerState>>> {
+        mgr.handle
+            .as_ref()
+            .map(|h| &h.state)
+            .or(mgr.standalone_state.as_ref())
+    }
+
+    pub fn disconnect_client(id: &str, dir: Option<&Path>) -> Result<(), String> {
+        let mgr = app_mgr()
+            .lock()
+            .map_err(|_| "Access settings unavailable.")?;
+        if let Some(shared) = current_state(&mgr) {
+            let mut state = shared.lock().map_err(|_| "Access settings unavailable.")?;
+            return state.disconnect_client(id);
+        }
+        let root = dir.ok_or("Access settings unavailable.")?;
+        ServerState::load(root.into(), String::new(), String::new()).disconnect_client(id)
+    }
+
     pub fn current_app_server_status(data_dir: Option<&Path>) -> RemoteMcpStatus {
         let Ok(mgr) = app_mgr().lock() else {
             return RemoteMcpStatus::default();
@@ -792,8 +909,13 @@ mod native {
             })
             .unwrap_or_else(|| ("stopped".into(), String::new(), String::new()));
 
+        let clients = current_state(&mgr)
+            .and_then(|s| s.lock().ok())
+            .map(|g| g.oauth.active_clients(now_unix()))
+            .unwrap_or_default();
         if let Some(ref h) = mgr.handle {
             RemoteMcpStatus {
+                clients,
                 running: true,
                 bind_addr: h.bind_addr.clone(),
                 error: tunnel_err,
@@ -814,6 +936,7 @@ mod native {
                 mgr.last_error.clone()
             };
             RemoteMcpStatus {
+                clients,
                 running,
                 bind_addr: String::new(),
                 error: err,
@@ -822,18 +945,19 @@ mod native {
                 tunnel_url,
             }
         } else {
-            let connected_clients = data_dir
+            let disk = data_dir
                 .and_then(|d| std::fs::read(d.join("remote_mcp_oauth.json")).ok())
                 .and_then(|b| serde_json::from_slice::<OAuthDiskState>(&b).ok())
-                .map(|o| {
-                    let now = now_unix();
-                    o.tokens
-                        .iter()
-                        .filter(|t| t.refresh_expires_at > now)
-                        .count()
-                })
-                .unwrap_or(0);
+                .unwrap_or_default();
+            let now = now_unix();
+            let clients = disk.active_clients(now);
+            let connected_clients = disk
+                .tokens
+                .iter()
+                .filter(|t| t.refresh_expires_at > now)
+                .count();
             RemoteMcpStatus {
+                clients,
                 running: false,
                 bind_addr: String::new(),
                 error: mgr.last_error.clone(),

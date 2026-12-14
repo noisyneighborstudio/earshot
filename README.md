@@ -53,14 +53,16 @@ Under **Summary prompt**, click **Customize…** to edit instructions. The custo
 
 ## Use your notes from any agent
 
-Open **NN Earshot → Settings → Agents**. Use the labels shown in your build. Local setup does not enable remote access.
+Open **NN Earshot → Settings → Agents**. Choose **Connect** beside your client. Local setup does not enable remote access.
 
-| Client | Mac release 0.16.1 | Builds with the guided Connect screen |
-|---|---|---|
-| Claude Code or Codex | **Install Plugin** for MCP and skills, or **MCP Only** for direct registration | **Connect** for the plugin. Expand **Advanced** for **MCP Only**. |
-| ChatGPT desktop in Work mode | Install the Codex plugin, then choose **Work → Plugins → Earshot** in a new ChatGPT chat. | Use **Connect** beside Codex, then select Earshot in Work mode. |
-| Claude Desktop, Cursor or VS Code | **Install**, then confirm in the client | **Connect**, then confirm in the client |
-| Claude Web or another remote client | Follow [Remote MCP over HTTP](#remote-mcp-over-http). | **Connect** beside **Claude Web** or **Other cloud agent** |
+| Client | Next step |
+|---|---|
+| Claude Code or Codex | **Connect** installs MCP and the meeting skills. For direct registration, expand **Advanced** and choose **MCP Only** beside your client. |
+| ChatGPT desktop in Work mode | Connect Codex, restart ChatGPT, then select **Work → Plugins → Earshot** in a new chat. |
+| Claude Desktop, Cursor or VS Code | Confirm installation in the client. |
+| Claude Web or another remote client | Follow [Remote MCP over HTTP](#remote-mcp-over-http). |
+
+In 0.16.1, use **Install Plugin** for Codex or Claude Code and **Install** for other local clients.
 
 Start a new client session after installation. If Earshot isn’t listed, restart the client and use **Check Again** in Earshot. The signed Claude Desktop extension requires Earshot 0.16.1 or later for the ZIP compatibility fix. If Claude reports “Invalid comment length,” update Earshot or [download the corrected extension](https://earshot.tv/NN-Earshot.mcpb).
 
@@ -84,7 +86,7 @@ claude plugin marketplace add noisyneighborstudio/earshot && claude plugin insta
 codex plugin marketplace add noisyneighborstudio/earshot && codex plugin add earshot@noisyneighbor-earshot
 ```
 
-For the bundled offline marketplace, use **Install Plugin** in 0.16.1 or **Connect** in the guided interface. **Remove Plugin** (or **Disconnect**) leaves the catalog registered. The [plugin README](plugins/earshot/README.md) covers the offline ZIP and removal. Use one marketplace source per client.
+For the bundled offline marketplace, choose **Connect** in Settings → Agents. **Disconnect** leaves the catalog registered. The [plugin README](plugins/earshot/README.md) covers the offline ZIP and removal. Use one marketplace source per client.
 
 | Skill | Example |
 | --- | --- |
@@ -123,12 +125,14 @@ Use the client buttons above or configure the server by hand. A direct MCP conne
 
 Use the built-in `earshot.tv` tunnel with a client that supports Streamable HTTP and OAuth 2.1 with PKCE. Earshot makes an outbound connection to the relay. Keep the Mac awake, online and running Earshot. Requests and results pass through the relay to the connected agent.
 
-1. **In 0.16.1**, open **Settings → Agents → Remote MCP (Cloud Agents)**. Leave **Use custom domain / self-hosted tunnel** off, switch on **Enable Remote MCP**, wait for **Connected** and click **Copy URL**. This status means the tunnel is online. The agent still needs authorization.
-2. **Add the server in your client.** Use Streamable HTTP and the complete URL, including `/mcp`. For Claude Web, open [Connectors](https://claude.ai/customize/connectors), add a custom web connector named Earshot and paste the URL. Choose OAuth and automatic registration (DCR) if asked. For Codex, run `codex mcp add earshot-remote --url https://YOUR-SUBDOMAIN.earshot.tv/mcp` with your copied URL. If sign-in doesn’t start, run `codex mcp login earshot-remote`.
-3. **Approve access.** On the Earshot authorization page, check the client name, enter the **Access Code** from Settings and click **Authorize**. Never put the code in chat, in the URL or in the website’s URL field.
-4. **Check the result.** Ask the client for your open action items. **Revoke All** invalidates all authorized tokens. Turning off **Enable Remote MCP** closes the tunnel but preserves existing grants.
+1. **Start the tunnel.** In **Settings → Agents**, choose **Connect** beside **Claude Web** or **Other cloud agent**. Earshot prepares the tunnel. For Claude Web, Earshot tries to register the connector through a compatible, signed-in Claude CLI. If that succeeds, choose Earshot in [Connectors](https://claude.ai/customize/connectors), sign in and skip to step 3.
+2. **Add the server manually if needed.** Earshot copies the URL. Select Streamable HTTP and paste the complete URL, including `/mcp`. For Claude Web, add a custom web connector named Earshot in Connectors. Choose OAuth and automatic registration (DCR) if asked. For Codex, run `codex mcp add earshot-remote --url https://YOUR-SUBDOMAIN.earshot.tv/mcp` with your copied URL. If sign-in doesn’t start, run `codex mcp login earshot-remote`.
+3. **Approve access.** Click **Copy Approval Code** in Earshot. On Earshot’s authorization page, check the client name, paste the code and click **Authorize**. Never put the code in chat or in the URL.
+4. **Check the result.** **Test Connection** checks the endpoint. Ask the client for your open action items to confirm it can read your notes.
 
-**If your build shows Connect**, choose **Claude Web → Connect** to provision the tunnel and attempt connector registration through a compatible, signed-in Claude CLI. If registration is unavailable, Earshot copies the URL and opens Claude’s Connectors page. For other clients, choose **Other cloud agent → Connect**. Continue with steps 2–4 as needed, using **Copy Approval Code**. **Test Connection** checks the endpoint. **Disconnect** revokes that client’s grants. **Turn Off Cloud Access** pauses remote access for everyone. Manual controls, including **Revoke All**, are in **Advanced**.
+**Disconnect** revokes that cloud client’s grants. **Turn Off Cloud Access** pauses remote access for everyone and preserves grants. Find **Revoke All** and manual tunnel controls under **Advanced**.
+
+**Using 0.16.1?** In **Settings → Agents → Remote MCP (Cloud Agents)**, turn on **Enable Remote MCP**. Wait for **Connected**, click **Copy URL** and follow steps 2–4 using the **Access Code** from Settings. The tunnel status alone does not confirm authorization.
 
 **Personalized setup.** On the [website](https://earshot.tv/#connect-agent), expand **Manual setup and plugin downloads** if present. Choose your agent and paste the URL into **Through the tunnel**. The page builds the configuration locally for a managed `https://<subdomain>.earshot.tv/mcp` endpoint. Cursor and VS Code get install links. Claude Code and Codex get copyable HTTP commands. For a self-hosted endpoint, use your client’s manual URL setup.
 

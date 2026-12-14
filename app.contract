@@ -876,6 +876,9 @@ component App
     send act = dispatchAction("open_actions_folder", "", "", "", time.epochAtZero + round(performanceNow()))
 
   // Agents & Test Seeding actions
+  action agentConnection(operation: string, target: string)
+    send act = dispatchAction("agent_connection", operation, target, "", time.epochAtZero + round(performanceNow()))
+
   action installAgent(agentId: string)
     send act = dispatchAction("install_agent", agentId, "", "", time.epochAtZero + round(performanceNow()))
 
@@ -932,7 +935,10 @@ component App
       height="100%"
       testId="app"
       if snap.updaterEnabled
-        button "Check for Updates…" -exact-menu="about" press=checkUpdates
+        // Menu placement also creates a view. A zero-size command keeps the
+        // menu item without a native button or a Tab stop behind each page.
+        button -exact-menu="about" press=checkUpdates aria-label="Check for Updates…"
+          appearance="none" tabindex=-1 position="absolute" width=0 height=0 padding=0
       for e in stack(nav) key=e.id
         if e.name == "settings"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
@@ -960,6 +966,7 @@ component App
               onApproveProposal=approveProposal,
               onDeleteCommand=deleteCommand,
               onOpenActionsFolder=openActionsFolder,
+              onConnection=agentConnection,
               onInstallAgent=installAgent,
               onChangePlugin=changeAgentPlugin,
               onRemoveAgent=removeAgent,

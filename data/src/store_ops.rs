@@ -511,6 +511,10 @@ impl EarshotStore {
                             crate::mcp_remote::generate_access_code();
                     }
                 }
+                if !on {
+                    self.cloud_setup.clear();
+                    self.agent_feedback.clear();
+                }
                 self.settings.remote_mcp_enabled = on;
                 self.persist_settings();
                 self.sync_remote_mcp();
@@ -584,7 +588,8 @@ impl EarshotStore {
             }
         }
 
-        let is_test_env = std::env::var_os("EXACT_AGENT").is_some() || cfg!(test);
+        let is_test_env =
+            std::env::var_os("EXACT_AGENT").is_some() || cfg!(any(test, target_arch = "wasm32"));
         let claimed = if is_test_env {
             let slug = if desired.is_empty() {
                 "demo-earshot".to_string()
@@ -794,7 +799,11 @@ impl EarshotStore {
         );
         match install_agent(kind, &app, &helper, configured) {
             Ok(()) => {
-                self.refresh_agents();
+                // Editor and Desktop links only open an approval dialog. The
+                // background observer waits for the host to save its config.
+                if matches!(kind, AgentKind::ClaudeCode | AgentKind::Codex) {
+                    self.refresh_agents();
+                }
                 ActionReplyData::ok()
             }
             Err(e) => {

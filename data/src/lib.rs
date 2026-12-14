@@ -1,5 +1,6 @@
 //! NN Earshot's Exact Rust data source (`EarshotData`) and shared domain/FFI/MCP crate.
 
+mod agent_connections;
 #[cfg(not(target_arch = "wasm32"))]
 mod agent_plugins;
 pub mod agents_cli;
@@ -709,6 +710,7 @@ impl EarshotData {
                 #[cfg(not(target_arch = "wasm32"))]
                 if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
                     if op == "refresh_agents" {
+                        st.agent_feedback.clear();
                         st.agent_error.clear();
                         drop(guard);
                         Self::spawn_refresh_agents(
@@ -791,6 +793,22 @@ impl EarshotData {
                     }
                 }
 
+                if op == "agent_connection" {
+                    self.agent_connection(st, a, b);
+                    drop(guard);
+                    Self::notify_changed(&self.changed);
+                    return Ok(snapshot::to_action_reply(store::ActionReplyData::ok()).to_value());
+                }
+                if matches!(
+                    op,
+                    "install_plugin"
+                        | "remove_plugin"
+                        | "install_agent"
+                        | "remove_agent"
+                        | "refresh_agents"
+                ) {
+                    st.agent_feedback.clear();
+                }
                 if op == "install_plugin" || op == "remove_plugin" {
                     use agents_cli::{AgentKind, AgentStatus};
                     let install = op == "install_plugin";
@@ -829,6 +847,16 @@ impl EarshotData {
                     return Ok(snapshot::to_action_reply(reply).to_value());
                 }
                 let reply = st.dispatch_action(op, a, b, c, now_ms);
+                #[cfg(not(target_arch = "wasm32"))]
+                if reply.ok
+                    && op == "install_agent"
+                    && std::env::var_os("EXACT_AGENT").is_none()
+                    && !cfg!(test)
+                {
+                    if let Some(kind) = agents_cli::AgentKind::from_id(a) {
+                        self.observe_local_install(kind);
+                    }
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 if reply.ok
                     && ((op == "settings_tab_changed" && a == "summaries")

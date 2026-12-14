@@ -289,9 +289,8 @@
         <section id="connect-agent" aria-labelledby="connect-title" data-downloads="pending">
           <h3 id="connect-title">Connect your agent</h3>
           <p class="quick-start">
-            In <strong>Settings → Agents</strong>, choose <strong>Install Plugin</strong> for Codex or Claude
-            Code, or <strong>Install</strong> for Claude Desktop, Cursor or VS Code. If you see the guided
-            setup instead, choose <strong>Connect</strong>. Start a new session after installing.
+            In <strong>Settings → Agents</strong>, choose <strong>Connect</strong> beside Codex, Claude
+            Code, Claude Desktop, Cursor or VS Code. Confirm any prompts in your agent and start a new session.
           </p>
           <p class="quick-start">
             Using <strong>ChatGPT for Mac</strong>? Install the Codex plugin, restart ChatGPT, then choose
@@ -317,8 +316,8 @@
                 <div id="web-help" hidden>
                   <h4>Claude Web</h4>
                   <p>
-                    In Earshot, enable Remote MCP and copy the URL, or choose Connect beside Claude Web if
-                    available. In Claude’s Connectors, add a custom web connector and paste the URL if needed.
+                    Choose Connect beside Claude Web in Earshot. In Claude’s Connectors, select Earshot.
+                    If it isn’t listed, add a custom web connector and paste the copied URL.
                     Choose OAuth and automatic registration if asked.
                   </p>
                   <a class="install-link" href="https://claude.ai/customize/connectors"
@@ -342,7 +341,7 @@
                     <code id="plugin-command"></code><button type="button">Copy</button>
                   </div>
                   <p>
-                    To skip Terminal, use <strong>Install Plugin</strong> or <strong>Connect</strong> in
+                    To skip Terminal, use <strong>Connect</strong> in
                     Earshot’s Agents settings. For manual offline setup, see the README in the ZIP.
                   </p>
                   <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip"
@@ -352,7 +351,7 @@
                 <div id="desktop-help" hidden>
                   <p>
                     Open the signed extension in Claude Desktop and confirm both installation prompts. Earshot
-                    can also open it for you. Choose <strong>Install</strong> or <strong>Connect</strong>
+                    can also open it for you. Choose <strong>Connect</strong>
                     beside Claude Desktop in Settings → Agents.
                   </p>
                   <a class="install-link download" href="NN-Earshot.mcpb" download="NN-Earshot.mcpb"
@@ -403,29 +402,27 @@
               </p>
               <ol>
                 <li>
-                  <h4>Enable the tunnel</h4>
-                  In <strong>Settings → Agents</strong>, find <strong>Remote MCP (Cloud Agents)</strong>.
-                  Expand <strong>Advanced</strong> if needed. Leave custom domain off and turn on
-                  <strong>Enable Remote MCP</strong>. Earshot assigns a subdomain.
+                  <h4>Connect a cloud agent</h4>
+                  In <strong>Settings → Agents</strong>, choose <strong>Connect</strong> beside
+                  <strong>Claude Web</strong> or <strong>Other cloud agent</strong>. Earshot starts the tunnel.
+                  If Claude already lists Earshot in Connectors, select it and sign in.
                 </li>
                 <li>
-                  <h4>Add the server</h4>
-                  When the tunnel says <strong>Connected</strong>, click <strong>Copy URL</strong>. Add a
-                  remote MCP server in your agent. Select <strong>Streamable HTTP</strong> and paste the full
-                  URL, including <code>/mcp</code>.
+                  <h4>Add the server if needed</h4>
+                  Earshot copies the URL for manual setup. Add a remote MCP server in your agent.
+                  Select <strong>Streamable HTTP</strong> and paste the full URL, including <code>/mcp</code>.
                   <code class="endpoint">https://&lt;subdomain&gt;.earshot.tv/mcp</code>
                 </li>
                 <li>
                   <h4>Authorize your agent</h4>
-                  Choose <strong>OAuth</strong> and automatic registration if asked. On Earshot’s approval
-                  page, check the client name, enter the <strong>Access Code</strong> from Settings and click
-                  <strong>Authorize</strong>. Keep the code out of chat and the URL.
+                  Choose <strong>OAuth</strong> and automatic registration if asked. In Earshot, click
+                  <strong>Copy Approval Code</strong>. Check the client name on Earshot’s approval page,
+                  paste the code there and click <strong>Authorize</strong>. Keep the code out of chat and the URL.
                 </li>
               </ol>
               <p>
-                <a href="#connect-agent">Return to your agent</a> and try asking “What are my open action
-                items?” To disconnect all authorized clients, choose <strong>Revoke All</strong>. Turn off
-                <strong>Enable Remote MCP</strong> to close the tunnel.
+                Ask your agent “What are my open action items?” Use <strong>Disconnect</strong> to revoke
+                that agent’s access or <strong>Turn Off Cloud Access</strong> to pause the tunnel for everyone.
               </p>
             </section>
           </details>

@@ -191,6 +191,11 @@ shape InstalledAppView
   bundleId: string
   name: string
 
+shape RemoteClientView
+  id: string
+  name: string
+  claudeWeb: bool
+
 shape AgentRowView
   id: string
   name: string
@@ -333,6 +338,10 @@ shape AppSnapshot
   agentJsonConfig: string
   agentCliCommand: string
   agentError: string
+  agentFeedback: string
+  agentBusy: bool
+  cloudSetup: string
+  remoteClients: RemoteClientView[]
   remoteMcpEnabled: bool
   remoteMcpRunning: bool
   remoteMcpPort: string
