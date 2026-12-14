@@ -1,0 +1,14 @@
+test "Globe key settings toggle only for fn"
+  size 540x560
+  at "/settings?scenario=populated"
+  clock data
+  expect tree has "settings-fn-emoji"
+  tap "settings-fn-emoji"
+  clock data
+  expect state snap.fnEmojiPicker == "off"
+  tap "settings-fn-emoji"
+  clock data
+  expect state snap.fnEmojiPicker == "on"
+  type "settings-hotkey" "rightOption"
+  clock data
+  expect tree missing "settings-fn-emoji"

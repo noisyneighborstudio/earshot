@@ -53,6 +53,11 @@ internal static partial class Program
         var cmd = request[1];
         try
         {
+            if (cmd[0].GetString() == "captions")
+            {
+                ReadCaptions(id, cmd[1].GetString()!, cmd[2].GetString()!, cmd[3].GetBoolean());
+                return;
+            }
             var result = Execute(cmd);
             if (id != 0) Send("reply", id, result);
         }

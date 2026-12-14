@@ -1,0 +1,13 @@
+test "Windows settings offer function keys without Mac keyboard controls"
+  size 900x720
+  at "/settings?scenario=populated"
+  clock data
+  expect state snap.isWindows == true
+  expect state snap.hotkeyLabel == "F8"
+  expect tree missing "settings-fn-emoji"
+  type "settings-hotkey" "rightOption"
+  clock data
+  expect state snap.hotkeyLabel == "F9"
+  type "settings-hotkey" "rightCommand"
+  clock data
+  expect state snap.hotkeyLabel == "F10"

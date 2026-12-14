@@ -79,6 +79,6 @@ jobs:
           name: Earshot-Windows-screenshots
           path: windows-shots/*.png
       - name: Test Windows UI
-        run: bun exact.mjs test windows
+        run: bun exact.mjs test windows app.test.contract tests/windows.contract
       - name: Test Rust data and MCP
         run: cargo test --manifest-path .exact/shells/Cargo.toml -p earshot-data

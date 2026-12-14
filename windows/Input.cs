@@ -132,6 +132,20 @@ internal static partial class Program
         return false;
     }
 
+    static string? Address(AutomationElement root)
+    {
+        var address = root.FindFirst(TreeScope.Descendants,
+            new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty, "urlbar-input"),
+                new PropertyCondition(AutomationElement.NameProperty, "Address and search bar")));
+        if (address != null && address.TryGetCurrentPattern(ValuePattern.Pattern, out var field) && field is ValuePattern value)
+        {
+            var raw = value.Current.Value;
+            if (!raw.Contains("://")) raw = "https://" + raw;
+            if (Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") return uri.AbsoluteUri;
+        }
+        return null;
+    }
+
     static object Focus(bool commands)
     {
         var window = GetForegroundWindow();
@@ -148,15 +162,7 @@ internal static partial class Program
                 menu.AddRange(Menu(window).Where(m => m.item.Current.IsEnabled).Select(m => m.path));
                 if (name.ToLowerInvariant() is "chrome" or "msedge" or "firefox" or "brave")
                 {
-                    var address = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants,
-                        new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty, "urlbar-input"),
-                            new PropertyCondition(AutomationElement.NameProperty, "Address and search bar")));
-                    if (address != null && address.TryGetCurrentPattern(ValuePattern.Pattern, out var field) && field is ValuePattern value)
-                    {
-                        var raw = value.Current.Value;
-                        if (!raw.Contains("://")) raw = "https://" + raw;
-                        if (Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") url = uri.AbsoluteUri;
-                    }
+                    url = Address(AutomationElement.FromHandle(window));
                 }
             }
             else if (AutomationElement.FocusedElement is { } focus && !focus.Current.IsPassword &&

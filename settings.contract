@@ -783,7 +783,7 @@ component SettingsWindow
                   option (snap.isWindows ? "F8" : "fn (Globe)") value="fn"
                   option (snap.isWindows ? "F9" : "Right Option") value="rightOption"
                   option (snap.isWindows ? "F10" : "Right Command") value="rightCommand"
-              if snap.hotkey == "fn" and snap.fnEmojiPicker != "other"
+              if not snap.isWindows and snap.hotkey == "fn" and snap.fnEmojiPicker != "other"
                 row
                   text "Show emoji picker on fn press"
                   input type="checkbox" switch
@@ -825,7 +825,7 @@ component SettingsWindow
               row gap=12 align-items="center"
                 column flex=1 min-width=0 gap=2
                   text "Turn on captions in browser calls"
-                  text "Google Meet's captions show who is talking, so transcripts get names. Only you see them."
+                  text (snap.isWindows ? "Use speaker names from Google Meet when its captions are accessible in the active browser window." : "Google Meet's captions show who is talking, so transcripts get names. Only you see them.")
                     font-size=11
                     color="-exact-secondary-label"
                 input type="checkbox" switch

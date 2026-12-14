@@ -191,7 +191,7 @@ bun exact.mjs --help
 bun install --frozen-lockfile
 bun run build:windows
 ./scripts/test-windows.ps1
-bun exact.mjs test windows
+bun exact.mjs test windows app.test.contract tests/windows.contract
 & ".\dist-windows\NN Earshot.exe"
 ```
 

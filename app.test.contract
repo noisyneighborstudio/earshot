@@ -117,13 +117,12 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   clock data
   expect tree has "settings-window"
   expect tree has "settings-pane-general"
-  expect tree has "settings-fn-emoji"
-  tap "settings-fn-emoji"
+  tap "settings-play-sounds"
   clock data
-  expect state snap.fnEmojiPicker == "off"
-  tap "settings-fn-emoji"
+  expect state snap.playSounds == false
+  tap "settings-play-sounds"
   clock data
-  expect state snap.fnEmojiPicker == "on"
+  expect state snap.playSounds == true
   type "settings-hotkey" "rightOption"
   clock data
   expect state snap.hotkey == "rightOption"

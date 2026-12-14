@@ -71,7 +71,7 @@ jobs:
           install -m 755 target/debug/earshot-mcp bundle-macos/earshot-mcp
           scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" "0.0.0-ci"
           cargo +"$EXACT_RUST_TOOLCHAIN" test --manifest-path .exact/shells/Cargo.toml -p earshot-data
-          bun exact.mjs test macos
+          bun exact.mjs test macos app.test.contract tests/macos.contract
       - name: Import Developer ID certificate
         if: github.event_name == 'push'
         env:

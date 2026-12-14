@@ -601,6 +601,8 @@ impl EarshotData {
                 let mut missing_streak = 0usize;
                 let mut last_remote_status = mcp_remote::RemoteMcpStatus::default();
                 let mut last_perms = macos_ffi::check_permissions();
+                #[cfg(windows)]
+                let mut captions = windows_desktop::CaptionPoller::default();
                 let mut ticks = 0u64;
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(1));
@@ -614,6 +616,10 @@ impl EarshotData {
                                 s.sync_native_panels();
                             }
                         }
+                    }
+                    #[cfg(windows)]
+                    {
+                        woke |= captions.poll(&store_det);
                     }
                     // Watch Remote MCP server / tunnel status & authorized token count every second.
                     let root_for_remote = store_det

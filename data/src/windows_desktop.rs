@@ -215,3 +215,63 @@ pub fn url_for_app_bundle_id(id: &str) -> Option<PathBuf> {
     };
     installed_apps_map().remove(&Phrase::normalize(name))
 }
+
+/// Track only the active recording. Never hold the store lock across a call
+/// into a browser. The user can stop or switch calls before it replies.
+#[derive(Default)]
+pub(crate) struct CaptionPoller {
+    meeting: Option<crate::cfa_date::UpperUuid>,
+    tracker: crate::model::CaptionTracker,
+}
+
+impl CaptionPoller {
+    pub(crate) fn poll(&mut self, store: &Mutex<Option<crate::store::EarshotStore>>) -> bool {
+        use crate::model::{CaptionBlock, SpeakerMarkers};
+        use crate::store::RecorderState;
+        let active = store.lock().ok().and_then(|g| {
+            let s = g.as_ref()?;
+            let call = s.recorder.detected_call.as_ref()?;
+            if s.recorder.state != RecorderState::Recording
+                || !call.platform.is_browser
+                || !MeetingPlatform::looks_like_call(&call.title)
+            {
+                return None;
+            }
+            Some((
+                s.recorder.current.as_ref()?.id,
+                call.title.clone(),
+                s.settings.auto_captions,
+            ))
+        });
+        let Some((id, title, enable)) = active else {
+            return false;
+        };
+        if self.meeting != Some(id) {
+            self.meeting = Some(id);
+            self.tracker = Default::default();
+        }
+        let captions = request(json!(["captions", id.as_upper_string(), title, enable]))
+            .ok()
+            .and_then(|data| serde_json::from_value::<Vec<[String; 2]>>(data).ok())
+            .unwrap_or_default();
+        let blocks: Vec<_> = captions
+            .into_iter()
+            .filter_map(|[name, text]| {
+                let name = SpeakerMarkers::clean(&name)?;
+                (name.split_whitespace().count() <= 5).then_some(CaptionBlock { name, text })
+            })
+            .collect();
+        let names = self.tracker.talking(&blocks);
+        let mut g = store.lock().unwrap();
+        let Some(s) = g.as_mut() else { return false };
+        if s.recorder.state != RecorderState::Recording
+            || s.recorder.current.as_ref().map(|m| m.id) != Some(id)
+            || s.recorder.speaking_now == names
+        {
+            return false;
+        }
+        s.recorder.speaking_now = names;
+        s.sync_native_panels();
+        true
+    }
+}
