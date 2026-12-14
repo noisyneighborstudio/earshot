@@ -1,0 +1,83 @@
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: &web_paths
+      - 'site/**'
+      - 'relay/**'
+      - 'scripts/build-site.mjs'
+      - 'scripts/package-plugins.mjs'
+      - 'plugins/earshot/**'
+      - '.agents/plugins/marketplace.json'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/site.yml'
+  pull_request:
+    paths: *web_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  website:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Queued deployments and manual retries must never roll back a newer push.
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Build site and verify signed downloads
+        run: bun run build:site
+
+      # The root install needs the native Exact checkout. Only Wrangler is needed here.
+      - name: Install pinned Wrangler
+        run: |
+          version=$(node -p 'require("./package.json").devDependencies.wrangler')
+          npm install --prefix "$RUNNER_TEMP/web-tools" --no-audit --no-fund "wrangler@$version"
+          echo "$RUNNER_TEMP/web-tools/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Check Worker bundle and assets
+        run: wrangler deploy --config relay/wrangler.toml --keep-vars --dry-run
+
+      - name: Deploy earshot.tv
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 76a59d239619ed344d267008c790ba18
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+          wrangler whoami
+          wrangler deploy --config relay/wrangler.toml --keep-vars
+
+      - name: Verify homepage and relay
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          curl --fail --silent --show-error --retry 4 --retry-all-errors https://earshot.tv/health |
+            jq -e '.ok and .service == "earshot-relay"'
+          # A 200 can still be the previous deployment while the edge updates.
+          for _ in {1..6}; do
+            if curl -fsS --max-time 15 "https://earshot.tv/?deploy=$GITHUB_RUN_ID" |
+              cmp -s dist.site/index.html -; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The live homepage does not match the built HTML"
+          exit 1
