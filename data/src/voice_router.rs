@@ -277,18 +277,25 @@ escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items li
         let normalized = Phrase::normalize(request);
         let text = normalized.strip_prefix("to ").unwrap_or(&normalized);
         let example = "Try “Add a command to open Notes when I say I have an idea”.";
-        let (target, phrase) = if let Some(parts) = text.rsplit_once(" when i say ") {
-            parts
-        } else if let Some(rest) = text.strip_prefix("when i say ") {
-            // Speech recognition can omit punctuation between the phrase and action.
+        let (target, phrase) = if let Some(rest) = text
+            .strip_prefix("for when i say ")
+            .or_else(|| text.strip_prefix("when i say "))
+        {
+            // “When I say X [to] open Notes”. Only consume a connecting “to”
+            // where the rest is a command, so “time to write” stays intact.
             rest.match_indices(' ')
                 .find_map(|(i, _)| {
-                    let target = &rest[i + 1..];
-                    matcher
-                        .match_utterance(target)
-                        .map(|_| (target, &rest[..i]))
+                    let phrase = &rest[..i];
+                    let suffix = &rest[i + 1..];
+                    let target = suffix.strip_prefix("to ").unwrap_or(suffix);
+                    if phrase == "to" || matcher.match_utterance(target).is_none() {
+                        return None;
+                    }
+                    Some((target, phrase))
                 })
                 .ok_or(example)?
+        } else if let Some(parts) = text.rsplit_once(" when i say ") {
+            parts
         } else if let Some(named) = text
             .strip_prefix("called ")
             .or_else(|| text.strip_prefix("named "))

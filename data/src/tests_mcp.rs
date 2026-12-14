@@ -1189,6 +1189,9 @@ fn spoken_command_variants_and_targets() {
         for body in [
             "to open Notes when I say I have an idea.",
             "when I say “I have an idea”, open Notes",
+            "for when I say I have an idea to open Notes",
+            "for when I say “I have an idea,” open Notes.",
+            "when I say I have an idea to open Notes",
             "called I have an idea to open Notes",
             "named I have an idea to open Notes",
             "to open Notes called I have an idea",
@@ -1202,6 +1205,16 @@ fn spoken_command_variants_and_targets() {
         }
     }
     for (request, phrase, step) in [
+        (
+            "for when I say time to write to switch to Notes",
+            "time to write",
+            ActionStep::OpenApp("Notes".into()),
+        ),
+        (
+            "for when I say quick note to save",
+            "quick note",
+            ActionStep::Menu(vec!["File".into(), "Save".into()]),
+        ),
         (
             "to open Calendar",
             "open calendar",
@@ -1247,6 +1260,9 @@ fn invalid_spoken_commands_never_execute_or_mutate_the_library() {
         "to",
         "when I say",
         "when I say hello",
+        "for when I say to open Notes",
+        "for when I say I have an idea to",
+        "for when I say open Safari to open Notes",
         "to open Notes when I say",
         "to open Notes called",
         "to print when I say paper",
@@ -1280,7 +1296,11 @@ fn spoken_alias_persists_blocks_conflicts_and_undo_restores_or_removes() {
     let add = |store: &mut EarshotStore, request: &str| {
         store.add_spoken_command(request, &command_fixture(store), now)
     };
-    let first = add(&mut store, "to open Notes when I say I have an idea");
+    let request = VoiceCommandsLogic::action_request(
+        "add a command for when I say I have an idea to open notes",
+    )
+    .unwrap();
+    let first = add(&mut store, &request);
     assert_eq!(first.text, "Added “Open Notes” · say “I have an idea”");
     let file = first.learned.as_ref().unwrap().file.clone();
     let original = std::fs::read(&file).unwrap();
