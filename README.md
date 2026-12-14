@@ -2,28 +2,26 @@
 
 [Download Earshot](https://earshot.tv/) · [Connect your agent](https://earshot.tv/#connect-agent) · [Remote MCP](https://earshot.tv/#remote-mcp)
 
-Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (Contract UI + Rust, zero Swift). Hold a key, talk, release: Earshot transcribes with Apple speech recognition and pastes at the cursor. Choose the CLI, model and instructions for meeting summaries in Settings › Summaries.
+Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (Contract UI and Rust). Hold a key, talk, release: Earshot transcribes with Apple speech recognition and pastes at the cursor. Choose the CLI, model and instructions for meeting summaries in Settings › Summaries.
 
-## Run
+## Install and try Earshot
 
-```sh
-bun run build:plugins                 # stage the local catalogs for Mac builds
-bun exact.mjs mac --variant dev --run   # build and launch NN Earshot Dev (separate TCC grants)
-bun exact.mjs dev --mac --variant dev   # live-reload Contract edits in place
-bun exact.mjs test macos                # end-to-end AppKit UI test suite
-bun exact.mjs verify                    # light/dark, two widths, accessibility & largest text size
-```
+The Mac download requires Apple silicon and macOS 14 or later. For a source build, see [Development](#development).
 
-First launch: grant Microphone, Accessibility and Input Monitoring from the menu. Allow Speech Recognition when prompted. Earshot requires on-device recognition where supported for your language. Otherwise Apple may process speech online. By default, meeting notes and titles use the Claude Code CLI (`claude`) with your existing login.
+1. [Download Earshot](https://earshot.tv/). In Finder, expand the ZIP if your browser hasn’t already. Drag **NN Earshot.app** into **Applications** and open it from there. If Earshot reports a temporary location, quit it and repeat the move in Finder.
+2. Allow Speech Recognition. Click the microphone in the menu bar to open Earshot. In **System Settings → Privacy & Security**, grant Accessibility for paste and app control, and Input Monitoring for global shortcuts. Reopen Earshot if macOS asks.
+3. Choose **Record Note** and allow Microphone access. If Earshot wasn’t listed in Microphone settings, this is what triggers the request. Speak a short sentence and check that words appear. Stop and start a fresh note if you had to change permissions.
+4. If the transcript stays blank even with “Speech model ready,” turn on **System Settings → Keyboard → Dictation**, then start a new recording. Check that the selected microphone is receiving sound.
 
-Development builds use the `dev` variant (**NN Earshot Dev**, `studio.noisyneighbor.earshot.dev`) so macOS TCC privacy grants and settings stay separate from an installed release of **NN Earshot** (`studio.noisyneighbor.earshot`), while reading the same notes in `~/Library/Application Support/Earshot`. Automated test and agent runs isolate storage automatically so live notes are never touched.
+Dictation uses Apple speech recognition. Earshot requests on-device recognition when supported for the selected language. Otherwise Apple may process speech online. Automatic summaries need a [configured CLI](#summaries). The default is Claude Code with its own sign-in.
 
 ## Use
 
 - **Hold fn** (configurable): dictate; release to insert.
 - **Double-tap fn**: hands-free; press again to finish.
-- **Hold fn + ^**: voice command (menu items in the frontmost app, opening apps/URLs, custom workflows).
-- **Esc**: cancel.
+- **Hold fn + Control (⌃)**: voice command (menu items in the frontmost app, opening apps/URLs, custom workflows).
+- **Esc** cancels an active dictation.
+- **Record Note** captures a voice note. **Record Meeting** captures a detected call. Choose **Stop & Write Notes** in Earshot or **Stop** on the floating pill. The Mac may request system audio recording permission for calls. Tell participants before recording.
 
 If fn opens the emoji picker, set System Settings › Keyboard › "Press 🌐 key to" → "Do Nothing".
 
@@ -39,7 +37,7 @@ Open **Settings › Summaries**, choose a provider and a model from the menus, t
 | Ollama | Choose an installed model from `ollama list`. |
 | Custom | Enter the executable name or absolute path. Without arguments, Earshot passes `--model MODEL` if you specify a model. Executables named `claude`, `codex`, `gemini` or `ollama` use the corresponding preset unless you provide arguments. |
 
-Install and sign in to the CLI first. If Earshot can't find a tool that's available in Terminal, use **Custom** and enter its full executable path. The executable must run noninteractively and return UTF-8 Markdown on stdout. Earshot waits up to five minutes.
+Install the CLI first and sign in if it requires an account. For Ollama, start the service and install a model first. If Earshot can't find a tool that's available in Terminal, use **Custom** and enter its full executable path. The executable must run noninteractively and return UTF-8 Markdown on stdout. Earshot waits up to five minutes.
 
 For a custom invocation, put **one argument per line** in **Advanced arguments**. For example, to run `my-cli generate -m MODEL`, enter `my-cli` in **Executable**, set **Model**, and enter these lines in **Advanced arguments**.
 
@@ -49,11 +47,22 @@ generate
 {model}
 ```
 
-Arguments are literal. Earshot starts the executable directly, without shell expansion. It sends the full prompt on stdin unless an argument contains `{prompt}`. That placeholder puts the prompt and transcript in the process list and can exceed the system’s argument length limit. Keep credentials in your CLI’s login system.
+Arguments are literal. Earshot starts the executable directly, without shell expansion. For custom arguments, it sends the full prompt on stdin unless an argument contains `{prompt}`. That placeholder puts the prompt and transcript in the process list and can exceed the system’s argument length limit. Keep credentials in your CLI’s login system.
 
 Under **Summary prompt**, click **Customize…** to edit instructions. The custom prompt replaces the default instructions for both meetings and voice notes. For example, try “Start with the decision, then list risks and owners. Omit small talk.” Earshot appends the source material and asks for a Markdown title and checkboxes for action items. Choose **Use Default** and **Save** to return to separate meeting and voice note prompts.
 
 ## Use your notes from any agent
+
+Open **NN Earshot → Settings → Agents**. Use the labels shown in your build. Local setup does not enable remote access.
+
+| Client | Mac release 0.16.1 | Builds with the guided Connect screen |
+|---|---|---|
+| Claude Code or Codex | **Install Plugin** for MCP and skills, or **MCP Only** for direct registration | **Connect** for the plugin. Expand **Advanced** for **MCP Only**. |
+| ChatGPT desktop in Work mode | Install the Codex plugin, then choose **Work → Plugins → Earshot** in a new ChatGPT chat. | Use **Connect** beside Codex, then select Earshot in Work mode. |
+| Claude Desktop, Cursor or VS Code | **Install**, then confirm in the client | **Connect**, then confirm in the client |
+| Claude Web or another remote client | Follow [Remote MCP over HTTP](#remote-mcp-over-http). | **Connect** beside **Claude Web** or **Other cloud agent** |
+
+Start a new client session after installation. If Earshot isn’t listed, restart the client and use **Check Again** in Earshot. The signed Claude Desktop extension requires Earshot 0.16.1 or later for the ZIP compatibility fix. If Claude reports “Invalid comment length,” update Earshot or [download the corrected extension](https://earshot.tv/NN-Earshot.mcpb).
 
 Earshot ships an MCP server, `earshot-mcp`, inside the app. Agents (Claude Code, Codex, Cursor, VS Code, Claude Desktop, …) can search your meeting notes, transcripts, action items and dictations. The local stdio server reads notes from `~/Library/Application Support/Earshot`. Agents can also save voice command proposals there. Review and approve them in Settings before use.
 
@@ -75,7 +84,7 @@ claude plugin marketplace add noisyneighborstudio/earshot && claude plugin insta
 codex plugin marketplace add noisyneighborstudio/earshot && codex plugin add earshot@noisyneighbor-earshot
 ```
 
-For the bundled offline marketplace, choose **Settings → Agents → Install Plugin** in Earshot. **Remove Plugin** leaves the catalog registered. The [plugin README](plugins/earshot/README.md) covers the offline ZIP and removal. Use one marketplace source per client.
+For the bundled offline marketplace, use **Install Plugin** in 0.16.1 or **Connect** in the guided interface. **Remove Plugin** (or **Disconnect**) leaves the catalog registered. The [plugin README](plugins/earshot/README.md) covers the offline ZIP and removal. Use one marketplace source per client.
 
 | Skill | Example |
 | --- | --- |
@@ -88,7 +97,7 @@ The skills use the existing MCP server and follow the client’s normal permissi
 
 ### Local MCP over stdio
 
-Move NN Earshot to Applications, then open **Settings → Agents**. Choose **MCP Only** for Claude Code or Codex, or **Install** for other clients. Claude Desktop opens the bundled extension for confirmation. Cursor and VS Code open native installation links. You can also download the signed Claude Desktop extension or open the editor links on the website.
+Use the client buttons above or configure the server by hand. A direct MCP connection exposes the tools without adding the plugin skills. In Claude Desktop, confirm both the extension preview and installation prompt. For Cursor and VS Code, review the server command in the editor before approving it.
 
 **By hand** (the helper is at `/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp`):
 
@@ -96,9 +105,9 @@ Move NN Earshot to Applications, then open **Settings → Agents**. Choose **MCP
 |---|---|
 | Claude Code | `claude mcp add --scope user earshot -- "/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp"` |
 | Codex | `codex mcp add earshot -- "/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp"` |
-| Cursor | Settings › Agents › Install (opens Cursor's install link), or add the JSON below to `~/.cursor/mcp.json` |
-| VS Code | Settings › Agents › Install (opens `vscode:mcp/install`), or run **MCP: Add Server…** with the command above |
-| Claude Desktop | Settings › Agents › Install: Earshot opens its bundled `NN Earshot.mcpb` (Developer ID-signed in releases) in Claude Desktop, which asks you to confirm. The extension runs the helper from `NN Earshot.app` in `~/Applications` or `/Applications`. Or add the JSON below to `claude_desktop_config.json` and restart Claude |
+| Cursor | Use the [Cursor install link](https://earshot.tv/#connect-agent) or merge the JSON below into `~/.cursor/mcp.json` |
+| VS Code | Choose VS Code in the [agent installer](https://earshot.tv/#connect-agent) or use **MCP: Add Server…** and enter the helper path above as the stdio command. |
+| Claude Desktop | Open the [signed extension](https://earshot.tv/NN-Earshot.mcpb) and confirm. Alternatively, merge the JSON below into `~/Library/Application Support/Claude/claude_desktop_config.json` and restart Claude. |
 
 ```json
 {
@@ -114,12 +123,14 @@ Move NN Earshot to Applications, then open **Settings → Agents**. Choose **MCP
 
 Use the built-in `earshot.tv` tunnel with a client that supports Streamable HTTP and OAuth 2.1 with PKCE. Earshot makes an outbound connection to the relay. Keep the Mac awake, online and running Earshot. Requests and results pass through the relay to the connected agent.
 
-1. In **NN Earshot → Settings → Agents → Remote MCP (Cloud Agents)**, leave **Use custom domain / self-hosted tunnel** off. Turn on **Enable Remote MCP**. Earshot assigns a subdomain automatically. To choose a different name, enter it in **Subdomain** and click **Update**.
-2. Wait for **Connected** and click **Copy URL**. In the agent, add a remote MCP server named Earshot, select **Streamable HTTP** and paste the full HTTPS endpoint, including `/mcp`. Its format is `https://<subdomain>.earshot.tv/mcp`. If you change the subdomain later, update the client URL too.
-3. Start the client’s OAuth connection. Check the requesting agent on the Earshot authorization page, enter the **Access Code** from Settings and click **Authorize**. Keep the code out of the URL, chat and configuration files.
-4. Ask the agent to list your open action items. If it cannot connect, check that the tunnel still says **Connected** and the client uses the copied endpoint. **Revoke All** invalidates authorized tokens. Turn off **Enable Remote MCP** to close the tunnel.
+1. **In 0.16.1**, open **Settings → Agents → Remote MCP (Cloud Agents)**. Leave **Use custom domain / self-hosted tunnel** off, switch on **Enable Remote MCP**, wait for **Connected** and click **Copy URL**. This status means the tunnel is online. The agent still needs authorization.
+2. **Add the server in your client.** Use Streamable HTTP and the complete URL, including `/mcp`. For Claude Web, open [Connectors](https://claude.ai/customize/connectors), add a custom web connector named Earshot and paste the URL. Choose OAuth and automatic registration (DCR) if asked. For Codex, run `codex mcp add earshot-remote --url https://YOUR-SUBDOMAIN.earshot.tv/mcp` with your copied URL. If sign-in doesn’t start, run `codex mcp login earshot-remote`.
+3. **Approve access.** On the Earshot authorization page, check the client name, enter the **Access Code** from Settings and click **Authorize**. Never put the code in chat, in the URL or in the website’s URL field.
+4. **Check the result.** Ask the client for your open action items. **Revoke All** invalidates all authorized tokens. Turning off **Enable Remote MCP** closes the tunnel but preserves existing grants.
 
-**Personalized setup.** On the website choose your agent and paste the copied URL into **Through the tunnel**. The page builds the configuration locally for a managed `https://<subdomain>.earshot.tv/mcp` endpoint. Cursor and VS Code get install links. Claude Code and Codex get copyable HTTP commands. For Claude Desktop or Claude on the web, add a custom web connector with the URL and use OAuth. For a self-hosted endpoint, use your client’s manual URL setup. Never enter your Access Code into the website.
+**If your build shows Connect**, choose **Claude Web → Connect** to provision the tunnel and attempt connector registration through a compatible, signed-in Claude CLI. If registration is unavailable, Earshot copies the URL and opens Claude’s Connectors page. For other clients, choose **Other cloud agent → Connect**. Continue with steps 2–4 as needed, using **Copy Approval Code**. **Test Connection** checks the endpoint. **Disconnect** revokes that client’s grants. **Turn Off Cloud Access** pauses remote access for everyone. Manual controls, including **Revoke All**, are in **Advanced**.
+
+**Personalized setup.** On the [website](https://earshot.tv/#connect-agent), expand **Manual setup and plugin downloads** if present. Choose your agent and paste the URL into **Through the tunnel**. The page builds the configuration locally for a managed `https://<subdomain>.earshot.tv/mcp` endpoint. Cursor and VS Code get install links. Claude Code and Codex get copyable HTTP commands. For a self-hosted endpoint, use your client’s manual URL setup.
 
 **Terminal alternative.** To run the built-in tunnel without the app managing it, turn off Remote MCP in Settings and run the bundled helper on the Mac:
 
@@ -152,6 +163,40 @@ Example prompts:
 
 A meeting with status `recording` is still being recorded, or Earshot quit during it. Its transcript is partial and it has no notes yet. If a file can't be read, results list it under `unreadable_files` and leave it out.
 
+## Development
+
+Use a Mac with Xcode, Bun (CI uses 1.4.2) and rustup. Start in the repository root. Set `EXACT` to a separate checkout of [Exact](https://github.com/expo/exact) at the commit recorded in `exact.mjs`. See the [CI workflow](.github/workflows/release.yml) for the checkout and toolchain bootstrap.
+
+```sh
+export EXACT=/path/to/exact
+export PATH="$HOME/.cargo/bin:$PATH"
+bun install --frozen-lockfile --cwd "$EXACT"
+bun exact.mjs --help
+bun install --frozen-lockfile
+bun "$EXACT/scripts/exact.mjs" setup --check --platform macos
+```
+
+Resolve any missing prerequisites reported by the check. The first Mac build creates the generated Rust workspace. Build the helper and extension before launching the app with agent support.
+
+```sh
+mkdir -p bundle-macos bundle-resources
+bun exact.mjs mac --variant dev
+cargo build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp
+install -m 755 target/debug/earshot-mcp bundle-macos/earshot-mcp
+scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" 0.0.0-dev
+bun exact.mjs mac --variant dev --run
+```
+
+The extension build also stages the plugin catalogs. To refresh just the catalogs, run `bun run build:plugins` and rebuild the Mac app. The Claude Code and Codex plugins launch the release helper at `/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp`.
+
+NN Earshot Dev has its own macOS privacy grants. By default, it **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For isolation, set `EARSHOT_DATA_DIR` to a separate directory in the launched process. Unset it before running automated tests.
+
+```sh
+bun exact.mjs dev --mac --variant dev   # live reload
+bun exact.mjs test macos                # native UI tests
+bun exact.mjs verify                    # web, Contract and Rust checks
+```
+
 ## How it works
 
 | Stage | File |
@@ -176,7 +221,7 @@ Run `bun run deploy:site` with Wrangler authenticated to the Earshot account aft
 
 ## Releases
 
-Every push to `main` runs `.github/workflows/release.yml`: Rust + AppKit Contract tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `!` major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
+Every push to `main` runs `.github/workflows/release.yml`: Rust + AppKit Contract tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `BREAKING CHANGE:` footer major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
 
 - `scripts/release-prepare.sh` builds the release `earshot-mcp` helper, signs `NN Earshot.mcpb`, stages both plugin catalogs and their shared skills, builds `NN Earshot.app` via `bun exact.mjs mac`, Developer ID-signs, notarizes and staples it when the notary secrets exist, and zips it.
 - `scripts/publish-appcast.sh` signs the zip with the Sparkle EdDSA key, verifies it against `SUPublicEDKey`, uploads it and `appcast.xml` to the Cloudflare R2 bucket `earshot-releases` (`https://earshot-updates.noisyneighbor.studio/appcast.xml`), and links the download from the GitHub release.

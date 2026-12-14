@@ -57,7 +57,7 @@
           >GitHub <svg><use href="#arrow" /></svg
         ></a>
       </nav>
-      <a class="button small" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+      <a class="button small" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.16.1.zip"
         >Download <svg><use href="#down" /></svg
       ></a>
     </header>
@@ -68,10 +68,17 @@
       <h2 id="start-title">Get started with <em>Earshot.</em></h2>
       <ol>
         <li>
-          Open the ZIP, move <strong>NN Earshot</strong> to <strong>Applications</strong>, then open it.
+          In Finder, unzip the download if needed. Drag <strong>NN Earshot</strong> to
+          <strong>Applications</strong> and open it there.
         </li>
-        <li>Click the microphone in your Mac’s menu bar and follow the permission prompts.</li>
-        <li>Place your cursor in a text field, hold <kbd>fn</kbd> and speak. Release to paste.</li>
+        <li>
+          Allow Speech Recognition. Click the menu bar microphone and choose <strong>Record Note</strong> to
+          request microphone access.
+        </li>
+        <li>
+          Stop the note. Allow Accessibility and Input Monitoring in Privacy &amp; Security. In a text field,
+          hold <kbd>fn</kbd> to dictate and release to paste.
+        </li>
       </ol>
       <a class="button" href="#connect-agent">Connect your agent</a>
     </dialog>
@@ -86,7 +93,7 @@
               <a href="#mcp">any AI agent that supports MCP</a>.
             </p>
             <div class="actions">
-              <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+              <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.16.1.zip"
                 ><svg><use href="#apple" /></svg>Download for Mac</a
               >
               <a class="watch" href="#demo"
@@ -96,7 +103,7 @@
               >
             </div>
             <div class="meta">
-              <a href="https://github.com/noisyneighborstudio/earshot/releases/tag/v0.15.3">v0.15.3</a>
+              <a href="https://github.com/noisyneighborstudio/earshot/releases/tag/v0.16.1">v0.16.1</a>
               <b>·</b> macOS 14+ <b>·</b> Apple silicon
             </div>
           </div>
@@ -243,7 +250,7 @@
         </div>
         <div class="controls">
           <p>Hold <kbd>fn</kbd> and speak. Release to paste at your cursor.</p>
-          <p hidden>Hold <kbd>fn</kbd> + <kbd>⌃</kbd> and say “Open Safari.”</p>
+          <p hidden>Hold <kbd>fn</kbd> + <kbd>Control</kbd> and say “Open Safari.”</p>
           <p hidden>Choose <b>Record</b> when a call is detected. Click <b>Stop</b> to generate notes.</p>
           <button aria-label="Pause animations">
             <svg><use href="#pause" /></svg>
@@ -259,19 +266,12 @@
             transcripts and find action items.
           </p>
           <p>
-            On your Mac, move NN Earshot to Applications and open <strong>Settings → Agents</strong>. Choose
-            the install option beside your agent or use <strong>Copy JSON Config</strong> for another local
-            MCP client.
+            Open <strong>Earshot → Settings → Agents</strong> on your Mac. Choose your client and approve the
+            connection when prompted.
           </p>
           <div class="setup-links">
             <a href="#connect-agent"
-              >Choose your agent <svg aria-hidden="true"><use href="#down" /></svg
-            ></a>
-            <a href="#remote-mcp"
-              >Connect over HTTP <svg aria-hidden="true"><use href="#down" /></svg
-            ></a>
-            <a href="https://github.com/noisyneighborstudio/earshot#use-your-notes-from-any-agent"
-              >Local setup guide <svg aria-hidden="true"><use href="#arrow" /></svg
+              >Connection help <svg aria-hidden="true"><use href="#down" /></svg
             ></a>
           </div>
         </div>
@@ -288,120 +288,147 @@
         </figure>
         <section id="connect-agent" aria-labelledby="connect-title" data-downloads="pending">
           <h3 id="connect-title">Connect your agent</h3>
-          <div class="agent-choices" role="group" aria-label="Choose your agent">
-            <button data-agent="claude" aria-pressed="true">Claude Code</button>
-            <button data-agent="codex" aria-pressed="false">Codex</button>
-            <button data-agent="desktop" aria-pressed="false">Claude Desktop</button>
-            <button data-agent="cursor" aria-pressed="false">Cursor</button>
-            <button data-agent="vscode" aria-pressed="false">VS Code</button>
-          </div>
-          <div class="installation">
-            <div>
-              <h4>On this Mac</h4>
-              <p>Move NN Earshot to <strong>/Applications</strong> first.</p>
-              <div id="plugin-help">
-                <p>
-                  The plugin includes local MCP, meeting prep, follow-up drafts, action items and note search.
-                  Remove any direct Earshot MCP registration in this client before switching.
-                </p>
-                <p>
-                  Run this command in Terminal to install from GitHub. Start a new session and ask “What are
-                  my open Earshot action items?”
-                </p>
-                <div class="command-copy">
-                  <code id="plugin-command"></code><button type="button">Copy</button>
-                </div>
-                <p>
-                  Prefer to skip Terminal? In Earshot, choose
-                  <strong>Settings → Agents → Install Plugin</strong>
-                  if available. For a manual offline install, use the instructions in the ZIP.
-                </p>
-                <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip"
-                  >Download offline ZIP</a
-                >
-              </div>
-              <div id="desktop-help" hidden>
-                <p>
-                  Open the signed extension in Claude Desktop and confirm installation. You can also choose
-                  <strong>Install</strong> beside Claude Desktop in Earshot’s Agents settings.
-                </p>
-                <a class="install-link download" href="NN-Earshot.mcpb" download="NN-Earshot.mcpb"
-                  >Download Claude Desktop extension</a
-                >
-              </div>
-              <div id="editor-help" hidden>
-                <p>
-                  Review the local server in the editor, then confirm installation. It runs the helper bundled
-                  with NN Earshot.
-                </p>
-                <a class="install-link" id="editor-install"></a>
-              </div>
-              <p class="source-only">
-                Build the website to include the downloads, or use Settings → Agents in Earshot.
-              </p>
-            </div>
-            <div>
-              <h4>Through the tunnel</h4>
-              <p>
-                For access from another computer, <a href="#remote-mcp">enable Remote MCP</a> and paste the
-                MCP URL below. The link is generated in this browser. Keep your Access Code private.
-              </p>
-              <label for="tunnel">Earshot MCP URL</label>
-              <input
-                id="tunnel"
-                type="url"
-                placeholder="https://your-name.earshot.tv/mcp"
-                autocomplete="off"
-                spellcheck="false"
-                aria-describedby="tunnel-error"
-              />
-              <p id="tunnel-error" role="status"></p>
-              <div id="remote-actions" hidden>
-                <a class="install-link" id="remote-install" hidden></a>
-                <div class="command-copy" hidden>
-                  <code id="remote-command"></code><button type="button">Copy</button>
-                </div>
-                <p id="remote-help"></p>
-              </div>
-            </div>
-          </div>
+          <p class="quick-start">
+            In <strong>Settings → Agents</strong>, choose <strong>Install Plugin</strong> for Codex or Claude
+            Code, or <strong>Install</strong> for Claude Desktop, Cursor or VS Code. If you see the guided
+            setup instead, choose <strong>Connect</strong>. Start a new session after installing.
+          </p>
+          <p class="quick-start">
+            Using <strong>ChatGPT for Mac</strong>? Install the Codex plugin, restart ChatGPT, then choose
+            <strong>Work → Plugins → Earshot</strong> in a new chat. For Claude Web or another cloud agent,
+            follow the <a href="#remote-mcp">remote setup guide</a>.
+          </p>
           <p class="connection-note">
-            Only connect agents you trust. They can read your notes, transcripts, action items and dictations,
-            and propose voice commands for you to approve.
+            Connecting a cloud agent enables remote access. Keep your Mac awake, online and running Earshot.
+            Only connect agents you trust with your notes, transcripts, tasks and dictations.
           </p>
-        </section>
-        <section id="remote-mcp" aria-labelledby="remote-title">
-          <h3 id="remote-title">Remote MCP over HTTP</h3>
-          <p>
-            For a cloud agent or another computer, use Earshot’s built-in tunnel. Keep your Mac awake, online
-            and running Earshot while the agent needs access.
-          </p>
-          <ol>
-            <li>
-              <h4>Enable the tunnel</h4>
-              In <strong>Settings → Agents → Remote MCP (Cloud Agents)</strong>, leave the custom domain
-              switch off. Turn on <strong>Enable Remote MCP</strong>. Earshot assigns a subdomain
-              automatically.
-            </li>
-            <li>
-              <h4>Add the server</h4>
-              Once the status reads <strong>Connected</strong>, click <strong>Copy URL</strong>. In your
-              agent, add a remote MCP server, choose <strong>Streamable HTTP</strong> and paste the full URL,
-              including <code>/mcp</code>.
-              <code class="endpoint">https://&lt;subdomain&gt;.earshot.tv/mcp</code>
-            </li>
-            <li>
-              <h4>Authorize your agent</h4>
-              Choose <strong>OAuth</strong> if asked. On the Earshot authorization page, check the agent name,
-              enter the <strong>Access Code</strong> from Settings and click <strong>Authorize</strong>. Keep
-              the code out of chat and the URL.
-            </li>
-          </ol>
-          <p>
-            <a href="#connect-agent">Return to your agent</a> and try asking “What are my open action items?”
-            To disconnect all authorized clients, choose <strong>Revoke All</strong>. Turn off
-            <strong>Enable Remote MCP</strong> to close the tunnel.
-          </p>
+          <details id="manual-setup">
+            <summary>Manual setup and plugin downloads</summary>
+            <div class="agent-choices" role="group" aria-label="Choose your agent">
+              <button data-agent="claude" aria-pressed="true">Claude Code</button>
+              <button data-agent="codex" aria-pressed="false">Codex</button>
+              <button data-agent="web" aria-pressed="false">Claude Web</button>
+              <button data-agent="desktop" aria-pressed="false">Claude Desktop</button>
+              <button data-agent="cursor" aria-pressed="false">Cursor</button>
+              <button data-agent="vscode" aria-pressed="false">VS Code</button>
+            </div>
+            <div class="installation">
+              <div>
+                <div id="web-help" hidden>
+                  <h4>Claude Web</h4>
+                  <p>
+                    In Earshot, enable Remote MCP and copy the URL, or choose Connect beside Claude Web if
+                    available. In Claude’s Connectors, add a custom web connector and paste the URL if needed.
+                    Choose OAuth and automatic registration if asked.
+                  </p>
+                  <a class="install-link" href="https://claude.ai/customize/connectors"
+                    >Open Claude Connectors</a
+                  >
+                </div>
+                <div id="local-intro">
+                  <h4>On this Mac</h4>
+                  <p>Move NN Earshot to <strong>/Applications</strong> first.</p>
+                </div>
+                <div id="plugin-help">
+                  <p>
+                    The plugin includes local MCP, meeting prep, follow-up drafts, action items and note
+                    search. Remove any direct Earshot MCP registration in this client before switching.
+                  </p>
+                  <p>
+                    Run this command in Terminal to install from GitHub. Start a new session and ask “What are
+                    my open Earshot action items?”
+                  </p>
+                  <div class="command-copy">
+                    <code id="plugin-command"></code><button type="button">Copy</button>
+                  </div>
+                  <p>
+                    To skip Terminal, use <strong>Install Plugin</strong> or <strong>Connect</strong> in
+                    Earshot’s Agents settings. For manual offline setup, see the README in the ZIP.
+                  </p>
+                  <a class="download" href="earshot-plugins.zip" download="earshot-plugins.zip"
+                    >Download offline ZIP</a
+                  >
+                </div>
+                <div id="desktop-help" hidden>
+                  <p>
+                    Open the signed extension in Claude Desktop and confirm both installation prompts. Earshot
+                    can also open it for you. Choose <strong>Install</strong> or <strong>Connect</strong>
+                    beside Claude Desktop in Settings → Agents.
+                  </p>
+                  <a class="install-link download" href="NN-Earshot.mcpb" download="NN-Earshot.mcpb"
+                    >Download Claude Desktop extension</a
+                  >
+                </div>
+                <div id="editor-help" hidden>
+                  <p>
+                    Review the local server in the editor, then confirm installation. It runs the helper
+                    bundled with NN Earshot.
+                  </p>
+                  <a class="install-link" id="editor-install"></a>
+                </div>
+                <p class="source-only">
+                  Build the website to include the downloads, or use Settings → Agents in Earshot.
+                </p>
+              </div>
+              <div>
+                <h4>Through the tunnel</h4>
+                <p>
+                  For access from another computer, <a href="#remote-mcp">enable Remote MCP</a> and paste the
+                  MCP URL below. The link is generated in this browser. Keep your Access Code private.
+                </p>
+                <label for="tunnel">Earshot MCP URL</label>
+                <input
+                  id="tunnel"
+                  type="url"
+                  placeholder="https://your-name.earshot.tv/mcp"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="tunnel-error"
+                />
+                <p id="tunnel-error" role="status"></p>
+                <div id="remote-actions" hidden>
+                  <a class="install-link" id="remote-install" hidden></a>
+                  <div class="command-copy" hidden>
+                    <code id="remote-command"></code><button type="button">Copy</button>
+                  </div>
+                  <p id="remote-help"></p>
+                </div>
+              </div>
+            </div>
+            <section id="remote-mcp" aria-labelledby="remote-title">
+              <h3 id="remote-title">Remote MCP over HTTP</h3>
+              <p>
+                For a cloud agent or another computer, use Earshot’s built-in tunnel. Keep your Mac awake,
+                online and running Earshot while the agent needs access.
+              </p>
+              <ol>
+                <li>
+                  <h4>Enable the tunnel</h4>
+                  In <strong>Settings → Agents</strong>, find <strong>Remote MCP (Cloud Agents)</strong>.
+                  Expand <strong>Advanced</strong> if needed. Leave custom domain off and turn on
+                  <strong>Enable Remote MCP</strong>. Earshot assigns a subdomain.
+                </li>
+                <li>
+                  <h4>Add the server</h4>
+                  When the tunnel says <strong>Connected</strong>, click <strong>Copy URL</strong>. Add a
+                  remote MCP server in your agent. Select <strong>Streamable HTTP</strong> and paste the full
+                  URL, including <code>/mcp</code>.
+                  <code class="endpoint">https://&lt;subdomain&gt;.earshot.tv/mcp</code>
+                </li>
+                <li>
+                  <h4>Authorize your agent</h4>
+                  Choose <strong>OAuth</strong> and automatic registration if asked. On Earshot’s approval
+                  page, check the client name, enter the <strong>Access Code</strong> from Settings and click
+                  <strong>Authorize</strong>. Keep the code out of chat and the URL.
+                </li>
+              </ol>
+              <p>
+                <a href="#connect-agent">Return to your agent</a> and try asking “What are my open action
+                items?” To disconnect all authorized clients, choose <strong>Revoke All</strong>. Turn off
+                <strong>Enable Remote MCP</strong> to close the tunnel.
+              </p>
+            </section>
+          </details>
         </section>
       </section>
       <section id="features" class="wrap section">
@@ -442,8 +469,9 @@
           <details>
             <summary>What do I need to run Earshot?</summary>
             <p>
-              An Apple silicon Mac running macOS 14 or later. Unzip the download, move NN Earshot to
-              Applications and open it. Look for the microphone in your menu bar.
+              An Apple silicon Mac running macOS 14 or later. If Safari already extracted NN Earshot, drag the
+              app into Applications using Finder. Otherwise, open the ZIP first. Launch the app from
+              Applications and look for the microphone in your menu bar.
             </p>
           </details>
           <details>
@@ -455,31 +483,43 @@
             </p>
           </details>
           <details>
+            <summary>Why is my transcript blank?</summary>
+            <p>
+              If NN Earshot is missing from the Microphone list, choose <strong>Record Note</strong> to
+              trigger the permission prompt. Check Microphone and Speech Recognition under System Settings →
+              Privacy &amp; Security. If the transcript stays blank, turn on
+              <strong>System Settings → Keyboard → Dictation</strong>, even if Earshot says “Speech model
+              ready.” Check your input device and start a fresh recording.
+            </p>
+          </details>
+          <details>
             <summary>Does my voice stay on my Mac?</summary>
             <p>
               Earshot uses Apple’s on-device speech recognition when supported for your language. Otherwise
               Apple may process speech online. Your notes and dictation history are stored on your Mac.
             </p>
             <p>
-              Automatic summaries send transcript text and vocabulary to the summarization tool, Claude Code
-              by default. Its provider may process this information online. If you connect an AI agent, it can
-              read and process the data you make available to it.
+              Automatic summaries send transcript text, meeting details and vocabulary to the summarization
+              tool, Claude Code by default. Its provider may process this information online. If you connect
+              an AI agent, it can read and process the data you make available to it.
             </p>
           </details>
           <details>
             <summary>Do I need Claude for dictation?</summary>
             <p>
               No. Dictation and direct commands like “Open Safari” work without Claude. Earshot uses Claude
-              Code by default for automatic meeting summaries. Install and sign in to your preferred tool.
-              Your provider’s usage limits and charges may apply.
+              Code by default for automatic summaries. Install the command-line tool you want to use and sign
+              in if required. Signing in to Claude Desktop alone may leave Claude Code signed out. Your
+              provider’s usage limits and charges may apply.
             </p>
           </details>
           <details>
             <summary>Can I choose the model and summary prompt?</summary>
             <p>
               In Settings → Summaries, choose Claude Code, Codex, Gemini CLI, Ollama or a custom command-line
-              tool. Select a model, click Customize to edit the prompt, then save. Use a tool you trust with
-              your transcript. If you don’t see Summaries, check for updates in Settings → General.
+              tool. Select a model or enter a custom ID, click Customize to edit the prompt, then save. Use a
+              tool you trust with your transcript. If you don’t see Summaries, check for updates in Settings →
+              General.
             </p>
           </details>
           <details>
@@ -502,8 +542,8 @@
           <details>
             <summary>Can any AI agent access my notes through MCP?</summary>
             <p>
-              You choose which agents to connect. Use <a href="#connect-agent">the agent installer</a> for
-              agents on your Mac. Cloud agents need Streamable HTTP and OAuth support. Follow the
+              You choose which agents to connect. Use <a href="#connect-agent">connection help</a> for agents
+              on your Mac. Cloud agents need Streamable HTTP and OAuth support. Follow the
               <a href="#remote-mcp">Earshot tunnel instructions</a> to give them access.
             </p>
           </details>
@@ -512,7 +552,7 @@
       <section class="closing">
         <img alt="" width="94" height="94" src="icon.png" loading="lazy" />
         <h2>Start with <em>fn.</em></h2>
-        <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.15.3.zip"
+        <a class="button" href="https://earshot-updates.noisyneighbor.studio/NN-Earshot-0.16.1.zip"
           ><svg><use href="#apple" /></svg>Download for Mac</a
         >
         <div class="meta">macOS 14+ <b>·</b> Apple silicon</div>

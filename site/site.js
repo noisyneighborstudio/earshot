@@ -362,6 +362,15 @@ syncControls()
 // The only user input accepted for install links is a managed Earshot endpoint.
 // Never store it, send it to the website, or include OAuth credentials.
 const installer = document.querySelector('#connect-agent')
+const manualSetup = installer.querySelector('#manual-setup')
+function showLinkedGuide() {
+  if (location.hash === '#remote-mcp') {
+    manualSetup.open = true
+    document.querySelector('#remote-mcp').scrollIntoView()
+  }
+}
+window.addEventListener('hashchange', showLinkedGuide)
+showLinkedGuide()
 const agents = [...installer.querySelectorAll('[data-agent]')]
 const tunnel = installer.querySelector('#tunnel')
 const remoteActions = installer.querySelector('#remote-actions')
@@ -389,6 +398,8 @@ function configureInstaller(selected) {
   const plugin = agent === 'claude' || agent === 'codex'
   const editor = agent === 'cursor' || agent === 'vscode'
   for (const button of agents) button.setAttribute('aria-pressed', button === selected)
+  installer.querySelector('#web-help').hidden = agent !== 'web'
+  installer.querySelector('#local-intro').hidden = agent === 'web'
   installer.querySelector('#plugin-help').hidden = !plugin
   installer.querySelector('#desktop-help').hidden = agent !== 'desktop'
   installer.querySelector('#editor-help').hidden = !editor
@@ -420,7 +431,7 @@ function configureTunnel() {
   if (!valid) return
   const editor = agent === 'cursor' || agent === 'vscode'
   remoteLink.hidden = !editor
-  remoteCommand.parentElement.hidden = editor || agent === 'desktop'
+  remoteCommand.parentElement.hidden = editor || agent === 'desktop' || agent === 'web'
   if (editor) {
     remoteLink.href = editorLink(agent, url)
     remoteLink.textContent = 'Connect ' + selected.textContent
@@ -430,8 +441,9 @@ function configureTunnel() {
     remoteCommand.textContent = `claude mcp add --scope user --transport http earshot-remote ${url}`
   }
   const next = {
+    web: 'In Claude, add a custom web connector using the URL above. Choose OAuth and automatic registration if prompted.',
     desktop:
-      'In Claude, go to Customize → Connectors → Add → Custom → Web. Name it Earshot, paste the URL and continue with OAuth.',
+      'In Claude, open Customize → Connectors and add a custom web connector. Paste the URL and choose OAuth with automatic registration if asked.',
     claude: 'Run the command, then open /mcp in Claude Code and authenticate earshot-remote.',
     codex: 'Run the command. If sign-in doesn’t start, run codex mcp login earshot-remote.',
   }
