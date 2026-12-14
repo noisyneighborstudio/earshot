@@ -117,9 +117,17 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   clock data
   expect tree has "settings-window"
   expect tree has "settings-pane-general"
+  expect tree has "settings-fn-emoji"
+  tap "settings-fn-emoji"
+  clock data
+  expect state snap.fnEmojiPicker == "off"
+  tap "settings-fn-emoji"
+  clock data
+  expect state snap.fnEmojiPicker == "on"
   type "settings-hotkey" "rightOption"
   clock data
   expect state snap.hotkey == "rightOption"
+  expect tree missing "settings-fn-emoji"
   type "settings-meeting-mode" "automatic"
   clock data
   expect state snap.meetingMode == "automatic"

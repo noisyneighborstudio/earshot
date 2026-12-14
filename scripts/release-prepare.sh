@@ -44,6 +44,10 @@ ditto "$built_app" "dist/NN Earshot.app"
 
 app="dist/NN Earshot.app"
 
+# Swift releases registered this absolute path in Codex, Claude and editors.
+# Preserve it inside the signed bundle without duplicating the executable.
+ln -s ../Helpers/mcp/earshot-mcp "$app/Contents/MacOS/earshot-mcp"
+
 # 3. Sign inside-out (Sparkle XPC helpers, Updater.app, Autoupdate, Sparkle.framework, dylibs,
 # earshot-mcp, and main bundle with grants-derived entitlements + hardened runtime + timestamp).
 SIGN_APP="$app" SIGN_IDENTITY="$sign_sha1" bun -e '
@@ -98,4 +102,13 @@ else
 fi
 
 ditto -c -k --sequesterRsrc --keepParent "$app" "dist/NN-Earshot-$version.zip"
+# Check the actual distribution archive, including the legacy link after extraction.
+check_dir=$(mktemp -d)
+trap 'rm -rf "$check_dir"' EXIT
+ditto -x -k "dist/NN-Earshot-$version.zip" "$check_dir"
+contents="$check_dir/NN Earshot.app/Contents"
+[[ "$contents/MacOS/earshot-mcp" -ef "$contents/Helpers/mcp/earshot-mcp" ]]
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+  | "$contents/MacOS/earshot-mcp" --data-dir "$check_dir/empty" \
+  | grep -q '"search_notes"'
 echo "✓ Prepared $version (build $build)"

@@ -173,6 +173,13 @@ pub(crate) mod imp {
     extern "C" {
         pub(crate) static kCFBooleanTrue: CFTypeRef;
         pub(crate) static kCFRunLoopCommonModes: CFStringRef;
+        fn CFPreferencesGetAppIntegerValue(
+            key: CFStringRef,
+            app: CFStringRef,
+            valid: *mut u8,
+        ) -> isize;
+        fn CFPreferencesSetAppValue(key: CFStringRef, value: CFTypeRef, app: CFStringRef);
+        fn CFPreferencesAppSynchronize(app: CFStringRef) -> u8;
         pub(crate) fn CFRelease(cf: CFTypeRef);
         pub(crate) fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
         pub(crate) fn CFGetTypeID(cf: CFTypeRef) -> usize;
@@ -579,6 +586,45 @@ pub(crate) mod imp {
                 }
                 _ => {}
             }
+        }
+    }
+
+    // macOS Keyboard → Press Globe key to. Never replace input-source or
+    // Dictation shortcuts with the emoji shortcut. Reading has no side effects.
+    pub fn fn_emoji_picker() -> Option<bool> {
+        let _pool = AutoreleasePool::new();
+        unsafe {
+            let mut valid = 0;
+            let value = CFPreferencesGetAppIntegerValue(
+                nsstring("AppleFnUsageType"),
+                nsstring("com.apple.HIToolbox"),
+                &mut valid,
+            );
+            match (valid, value) {
+                (0, _) | (_, 2) => Some(true),
+                (_, 0) => Some(false),
+                _ => None,
+            }
+        }
+    }
+
+    pub fn set_fn_emoji_picker(show: bool) -> bool {
+        if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
+            return false;
+        }
+        let _pool = AutoreleasePool::new();
+        unsafe {
+            let app = nsstring("com.apple.HIToolbox");
+            if CFPreferencesAppSynchronize(app) == 0 || fn_emoji_picker().is_none() {
+                return false;
+            }
+            let number: Id = msg1(
+                cls(c"NSNumber"),
+                sel(c"numberWithInteger:"),
+                if show { 2isize } else { 0isize },
+            );
+            CFPreferencesSetAppValue(nsstring("AppleFnUsageType"), number, app);
+            CFPreferencesAppSynchronize(app) != 0 && fn_emoji_picker() == Some(show)
         }
     }
 
@@ -1369,6 +1415,12 @@ mod fallback {
     }
 
     pub fn request_permission(_kind: &str) {}
+    pub fn fn_emoji_picker() -> Option<bool> {
+        None
+    }
+    pub fn set_fn_emoji_picker(_show: bool) -> bool {
+        false
+    }
 
     pub fn start_hotkey_monitor(
         _hotkey: Hotkey,

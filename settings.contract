@@ -557,6 +557,7 @@ component SettingsWindow
     cmdSearch: string
     onSelectTab: action
     onSetHotkey: action
+    onSetFnEmojiPicker: action
     onSetLocale: action
     onSetPlaySounds: action
     onSetMeetingMode: action
@@ -782,6 +783,14 @@ component SettingsWindow
                   option "fn (Globe)" value="fn"
                   option "Right Option" value="rightOption"
                   option "Right Command" value="rightCommand"
+              if snap.hotkey == "fn" and snap.fnEmojiPicker != "other"
+                row
+                  text "Show emoji picker on fn press"
+                  input type="checkbox" switch
+                    checked=(snap.fnEmojiPicker == "on")
+                    change=onSetFnEmojiPicker
+                    aria-label="Show emoji picker on fn press"
+                    testId="settings-fn-emoji"
               row
                 text "Language"
                 select value=(snap.localeIdentifier == "" ? "en_US" : snap.localeIdentifier)
@@ -800,7 +809,7 @@ component SettingsWindow
                   aria-label="Play sounds"
                   testId="settings-play-sounds"
               footer
-                text `${snap.speechStatusText == "" ? "Speech model ready" : snap.speechStatusText}\nDictation runs entirely on this Mac. If pressing fn opens the emoji picker or starts macOS dictation, set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”.` white-space="pre-line"
+                text (snap.hotkey != "fn" ? "Hold the hotkey to dictate. Release to paste." : snap.fnEmojiPicker == "other" ? "To use fn only for Earshot, choose Do Nothing for the Globe key in System Settings → Keyboard." : "The emoji switch changes the Globe key for all Mac apps. Turn it off to set the key to Do Nothing.")
             section
               header
                 text "Meetings"

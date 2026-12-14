@@ -289,6 +289,7 @@ pub struct EarshotStore {
     pub deleted_meeting: Option<Meeting>,
     pub edit_request_file: String,
     pub permissions_override: Option<PermissionState>,
+    pub fn_emoji_override: Option<bool>,
     pub speech_ready: bool,
     pub speech_status_text: String,
     pub pending_update_version: String,
@@ -335,6 +336,9 @@ impl EarshotStore {
             overlay: OverlayRuntime::default(),
             deleted_meeting: None,
             edit_request_file: String::new(),
+            fn_emoji_override: (cfg!(any(test, target_arch = "wasm32"))
+                || std::env::var_os("EXACT_AGENT").is_some())
+            .then_some(true),
             permissions_override: if std::env::var_os("EXACT_AGENT").is_some()
                 || cfg!(target_arch = "wasm32")
             {
@@ -972,6 +976,23 @@ impl EarshotStore {
 
             // Settings & Permissions
             "set_setting" => self.op_set_setting(a, b),
+            "fn_emoji_picker" => {
+                if self.settings.hotkey != Hotkey::Fn || !matches!(a, "true" | "false") {
+                    return ActionReplyData::err("Select fn as the hotkey first.");
+                }
+                let show = a == "true";
+                if let Some(value) = self.fn_emoji_override.as_mut() {
+                    *value = show;
+                } else if !macos_ffi::set_fn_emoji_picker(show) {
+                    let _ = macos_ffi::open_url_str(
+                        "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+                    );
+                    return ActionReplyData::err(
+                        "Choose the Globe key action in Keyboard settings.",
+                    );
+                }
+                ActionReplyData::ok()
+            }
             "request_permission" => {
                 if let Some(perm) = &mut self.permissions_override {
                     match a {

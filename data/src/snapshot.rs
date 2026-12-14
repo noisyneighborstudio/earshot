@@ -430,6 +430,15 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         is_first_run: HomeLogic::is_first_run(&store.history, &all_meetings),
         pending_update_version: store.pending_update_version.clone(),
         hotkey: store.settings.hotkey.as_str().to_string(),
+        fn_emoji_picker: match store
+            .fn_emoji_override
+            .or_else(crate::macos_ffi::fn_emoji_picker)
+        {
+            Some(true) => "on",
+            Some(false) => "off",
+            None => "other",
+        }
+        .into(),
         hotkey_short: store.settings.hotkey.short_label().to_string(),
         hotkey_label: store.settings.hotkey.label().to_string(),
         locale_identifier: store.settings.locale_identifier.clone(),

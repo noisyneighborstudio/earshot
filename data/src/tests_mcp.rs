@@ -1325,3 +1325,26 @@ fn spoken_alias_persists_blocks_conflicts_and_undo_restores_or_removes() {
     assert_eq!(restored.actions[0].action.name, "New title");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn legacy_mcp_command_is_connected_only_if_it_resolves_to_the_bundled_helper() {
+    let root = temp_dir("legacy-helper");
+    let contents = root.join("NN Earshot.app/Contents");
+    let helper = contents.join("Helpers/mcp/earshot-mcp");
+    let legacy = contents.join("MacOS/earshot-mcp");
+    let config = AgentSetup::json_config(&legacy);
+    std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(&helper, b"helper").unwrap();
+    assert_eq!(
+        AgentSetup::status_of_config(&config, &helper),
+        AgentStatus::ConnectedElsewhere
+    );
+    std::os::unix::fs::symlink("../Helpers/mcp/earshot-mcp", &legacy).unwrap();
+    assert_eq!(
+        AgentSetup::status_of_config(&config, &helper),
+        AgentStatus::Connected
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

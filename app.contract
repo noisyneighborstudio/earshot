@@ -702,6 +702,9 @@ component App
   action setHotkey(v: string)
     send act = dispatchAction("set_setting", "hotkey", v, "", time.epochAtZero + round(performanceNow()))
 
+  action setFnEmojiPicker(on: bool)
+    send act = dispatchAction("fn_emoji_picker", on ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
+
   action setLocaleSetting(v: string)
     send act = dispatchAction("set_setting", "locale", v, "", time.epochAtZero + round(performanceNow()))
 
@@ -950,6 +953,7 @@ component App
               cmdSearch=commandsSearch,
               onSelectTab=selectSettingsTab,
               onSetHotkey=setHotkey,
+              onSetFnEmojiPicker=setFnEmojiPicker,
               onSetLocale=setLocaleSetting,
               onSetPlaySounds=setPlaySounds,
               onSetMeetingMode=setMeetingMode,

@@ -24,7 +24,7 @@ Dictation uses Apple speech recognition. Earshot requests on-device recognition 
 - **Esc** cancels an active dictation.
 - **Record Note** captures a voice note. **Record Meeting** captures a detected call. Choose **Stop & Write Notes** in Earshot or **Stop** on the floating pill. The Mac may request system audio recording permission for calls. Tell participants before recording.
 
-If fn opens the emoji picker, set System Settings › Keyboard › "Press 🌐 key to" → "Do Nothing".
+If fn opens the emoji picker, turn off **Settings → General → Show emoji picker on fn press**. This changes the Globe key for all Mac apps. Turn it back on to restore the picker. If fn is assigned to Dictation or input switching, choose **Do Nothing** under **System Settings → Keyboard → Press 🌐 key to**.
 
 ## Summaries
 

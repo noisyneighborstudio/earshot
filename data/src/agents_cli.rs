@@ -252,9 +252,24 @@ impl AgentSetup {
     }
 
     pub fn status_of_config(text: &str, helper: &Path) -> AgentStatus {
-        let p = helper.to_string_lossy();
-        let escaped = p.replace('/', "\\/");
-        if text.contains(p.as_ref()) || text.contains(&escaped) {
+        let mentions = |path: &Path| {
+            let p = path.to_string_lossy();
+            text.contains(p.as_ref()) || text.contains(&p.replace('/', "\\/"))
+        };
+        // Older client registrations point at the compatibility link in MacOS.
+        // Count that path only when it actually resolves to this app's helper.
+        let legacy = helper
+            .ancestors()
+            .nth(3)
+            .map(|contents| contents.join("MacOS/earshot-mcp"));
+        if mentions(helper)
+            || legacy.is_some_and(|path| {
+                mentions(&path)
+                    && std::fs::canonicalize(path).is_ok_and(|target| {
+                        std::fs::canonicalize(helper).is_ok_and(|current| target == current)
+                    })
+            })
+        {
             AgentStatus::Connected
         } else if text.contains("earshot-mcp") {
             AgentStatus::ConnectedElsewhere
