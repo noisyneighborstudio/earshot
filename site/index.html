@@ -8,6 +8,34 @@
       name="description"
       content="Hold fn to dictate at your cursor, control Mac apps by voice, and turn recorded calls into searchable notes and action items. Search your meeting notes from any MCP-compatible AI agent."
     />
+    <link rel="canonical" href="https://earshot.tv/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Earshot" />
+    <meta property="og:url" content="https://earshot.tv/" />
+    <meta property="og:title" content="Earshot for Mac — Your voice, in writing." />
+    <meta
+      property="og:description"
+      content="Hold fn to dictate in any app, run voice commands, and turn meetings into searchable notes and action items."
+    />
+    <meta property="og:image" content="https://earshot.tv/earshot-social.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Earshot for Mac — Your voice, in writing. A silver microphone sits in front of an orange waveform."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Earshot for Mac — Your voice, in writing." />
+    <meta
+      name="twitter:description"
+      content="Hold fn to dictate in any app, run voice commands, and turn meetings into searchable notes and action items."
+    />
+    <meta name="twitter:image" content="https://earshot.tv/earshot-social.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Earshot for Mac — Your voice, in writing. A silver microphone sits in front of an orange waveform."
+    />
     <meta name="theme-color" content="#faf9f5" />
     <link rel="icon" href="mark.svg" />
     <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -119,11 +147,11 @@
           <button aria-pressed="true">
             <svg><use href="#mic" /></svg>Dictation
           </button>
-          <button aria-pressed="false">
-            <svg><use href="#command" /></svg>Voice commands
-          </button>
           <button id="meeting-notes" aria-pressed="false">
             <svg><use href="#note" /></svg>Meeting notes
+          </button>
+          <button aria-pressed="false">
+            <svg><use href="#command" /></svg>Voice commands
           </button>
         </div>
         <div class="example" aria-hidden="true">
@@ -135,27 +163,6 @@
               Hey Maya,<br /><br /><span id="dictated"
                 >Let’s move the design review to Thursday. I’ll send the new mockups this afternoon.</span
               ><i class="cursor"></i>
-            </div>
-          </div>
-          <div class="window" hidden>
-            <div class="bar"><i></i><i></i><i></i><strong id="command-app">Safari</strong></div>
-            <div class="browser">
-              <div class="compass"></div>
-              <div class="address">Search or enter website name</div>
-            </div>
-            <div class="notebook" hidden>
-              <aside>
-                <strong>Today</strong>
-                <div><b>New Note</b><span>No additional text</span></div>
-              </aside>
-              <div class="note-page">
-                <div class="note-tools">
-                  <b>Aa</b>
-                  <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="3"/><path d="M4 6l1 1 2-2M12 6h10M12 17h10"/><circle cx="5" cy="17" r="3"/></svg>
-                  <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20M9 4v16"/></svg>
-                </div>
-                <i class="cursor"></i>
-              </div>
             </div>
           </div>
           <div class="window meeting-window" hidden>
@@ -231,6 +238,27 @@
               </div>
             </div>
           </div>
+          <div class="window" hidden>
+            <div class="bar"><i></i><i></i><i></i><strong id="command-app">Safari</strong></div>
+            <div class="browser">
+              <div class="compass"></div>
+              <div class="address">Search or enter website name</div>
+            </div>
+            <div class="notebook" hidden>
+              <aside>
+                <strong>Today</strong>
+                <div><b>New Note</b><span>No additional text</span></div>
+              </aside>
+              <div class="note-page">
+                <div class="note-tools">
+                  <b>Aa</b>
+                  <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="3"/><path d="M4 6l1 1 2-2M12 6h10M12 17h10"/><circle cx="5" cy="17" r="3"/></svg>
+                  <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20M9 4v16"/></svg>
+                </div>
+                <i class="cursor"></i>
+              </div>
+            </div>
+          </div>
           <div class="focus">
             <div class="hud" hidden>
               <div class="drawer"></div>
@@ -265,10 +293,8 @@
         </div>
         <div class="controls">
           <p>Hold <kbd>fn</kbd> and speak. Release to paste at your cursor.</p>
-          <p hidden>
-            Hold <kbd>fn</kbd> + <kbd>Control</kbd> <span id="command-caption">and say “Open Safari.”</span>
-          </p>
-          <p hidden>Choose <b>Record</b> when a call is detected. Click <b>Stop</b> to generate notes.</p>
+          <p aria-hidden="true">Choose <b>Record</b> when a call is detected. Click <b>Stop</b> to generate notes.</p>
+          <p aria-hidden="true">Hold <kbd>fn</kbd> + <kbd>Control</kbd> <span></span></p>
           <button aria-label="Pause animations">
             <svg><use href="#pause" /></svg>
           </button>
@@ -304,18 +330,76 @@
           >
         </figure>
         <section id="connect-agent" aria-labelledby="connect-title" data-downloads="pending">
-          <h3 id="connect-title">Connect your agent</h3>
-          <p class="quick-start">
-            In <strong>Settings → Agents</strong>, choose <strong>Connect</strong> beside Codex, Claude
-            Code, Claude Desktop, Cursor or VS Code. Confirm any prompts in your agent and start a new session.
-          </p>
-          <p class="quick-start">
-            Using <strong>ChatGPT for Mac</strong>? Install the Codex plugin, restart ChatGPT, then choose
-            <strong>Work → Plugins → Earshot</strong> in a new chat. For Claude Web or another cloud agent,
-            follow the <a href="#remote-mcp">remote setup guide</a>.
-          </p>
+          <h3 id="connect-title">Connect your <em>agent.</em></h3>
+          <div class="setup-guide">
+            <div class="setup-picker" role="group" aria-label="Where do you use your agent?">
+              <button aria-controls="mac-steps" aria-pressed="true">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <rect x="2" y="3" width="20" height="14" rx="3" />
+                  <path d="M9 21h6m-3-4v4" />
+                </svg>
+                Mac apps
+              </button>
+              <button aria-controls="chatgpt-steps" aria-pressed="false">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M7 19H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-7l-5 3zM7 9h10M7 13h6" />
+                </svg>
+                ChatGPT for Mac
+              </button>
+              <button aria-controls="cloud-steps" aria-pressed="false">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M7 19a5 5 0 0 1-1-9.9 7 7 0 0 1 13.5 1.7A4.2 4.2 0 0 1 18 19Z" />
+                </svg>
+                Cloud agents
+              </button>
+            </div>
+            <ol id="mac-steps" aria-label="Mac apps">
+              <li>
+                <strong>Open Earshot on your Mac</strong>
+                Go to <b>Settings → Agents</b>.
+              </li>
+              <li>
+                <strong>Choose your app</strong>
+                Click <b>Connect</b> beside Codex, Claude Code, Claude Desktop, Cursor or VS Code.
+              </li>
+              <li>
+                <strong>Start a new session</strong>
+                Approve any prompts in your app, then ask “What are my open action items?”
+              </li>
+            </ol>
+            <ol id="chatgpt-steps" aria-label="ChatGPT for Mac" hidden>
+              <li>
+                <strong>Install the Codex plugin</strong>
+                In Earshot, open <b>Settings → Agents</b> and click <b>Connect</b> beside Codex.
+              </li>
+              <li>
+                <strong>Restart ChatGPT for Mac</strong>
+                Quit the app, reopen it and start a new chat.
+              </li>
+              <li>
+                <strong>Choose Earshot</strong>
+                Go to <b>Work → Plugins → Earshot</b>, then ask “What are my open action items?”
+              </li>
+            </ol>
+            <ol id="cloud-steps" aria-label="Cloud agents" hidden>
+              <li>
+                <strong>Enable remote access</strong>
+                In Earshot’s <b>Settings → Agents</b>, click <b>Connect</b> beside Claude Web or Other cloud agent.
+              </li>
+              <li>
+                <strong>Authorize your agent</strong>
+                Select Earshot in your agent’s connectors or <a href="#remote-mcp">follow the remote setup guide</a>.
+              </li>
+              <li>
+                <strong>Keep your Mac online</strong>
+                Leave your Mac awake with Earshot running while your agent needs access.
+              </li>
+            </ol>
+          </div>
           <p class="connection-note">
-            Connecting a cloud agent enables remote access. Keep your Mac awake, online and running Earshot.
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 2 3.5 5.5V11c0 5 4 9 8.5 11 4.5-2 8.5-6 8.5-11V5.5ZM8.5 12l2.5 2.5 4.5-5" />
+            </svg>
             Only connect agents you trust with your notes, transcripts, tasks and dictations.
           </p>
           <details id="manual-setup">
