@@ -1187,17 +1187,17 @@ fn spoken_command_variants_and_targets() {
         "New action",
     ] {
         for body in [
-            "to open Notes when I say Brainstorm.",
-            "when I say “brainstorm”, open Notes",
-            "called brainstorm to open Notes",
-            "named Brainstorm to open Notes",
-            "to open Notes called Brainstorm",
-            "to OPEN NOTES, WHEN I SAY: BRAINSTORM!",
+            "to open Notes when I say I have an idea.",
+            "when I say “I have an idea”, open Notes",
+            "called I have an idea to open Notes",
+            "named I have an idea to open Notes",
+            "to open Notes called I have an idea",
+            "to OPEN NOTES, WHEN I SAY: I HAVE AN IDEA!",
         ] {
             let input = format!("{prefix}: {body}");
             let request = VoiceCommandsLogic::action_request(&input).unwrap();
             let lesson = VoiceCommandsLogic::spoken_lesson(&request, &matcher).unwrap();
-            assert_eq!(lesson.phrase, "brainstorm", "{input}");
+            assert_eq!(lesson.phrase, "i have an idea", "{input}");
             assert_eq!(lesson.action.steps, [ActionStep::OpenApp("Notes".into())]);
         }
     }
@@ -1280,20 +1280,24 @@ fn spoken_alias_persists_blocks_conflicts_and_undo_restores_or_removes() {
     let add = |store: &mut EarshotStore, request: &str| {
         store.add_spoken_command(request, &command_fixture(store), now)
     };
-    let first = add(&mut store, "to open Notes when I say brainstorm");
-    assert_eq!(first.text, "Added “Open Notes” · say “brainstorm”");
+    let first = add(&mut store, "to open Notes when I say I have an idea");
+    assert_eq!(first.text, "Added “Open Notes” · say “I have an idea”");
     let file = first.learned.as_ref().unwrap().file.clone();
     let original = std::fs::read(&file).unwrap();
     let mut restored = EarshotStore::new_in_memory();
     restored.root_dir = Some(dir.clone());
     restored.reload_actions();
     assert!(
-        matches!(command_fixture(&restored).match_utterance("Brainstorm!"),
+        matches!(command_fixture(&restored).match_utterance("I have an idea!"),
         Some(CommandMatch::Action(a, _)) if a.steps == [ActionStep::OpenApp("Notes".into())])
     );
     for alias in ["open Notes", "open Safari"] {
         assert_eq!(
-            add(&mut restored, &format!("to {alias} when I say BRAINSTORM")).kind,
+            add(
+                &mut restored,
+                &format!("to {alias} when I say I HAVE AN IDEA")
+            )
+            .kind,
             "error"
         );
     }

@@ -276,7 +276,7 @@ escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items li
     pub fn spoken_lesson(request: &str, matcher: &CommandMatcher) -> Result<Lesson, String> {
         let normalized = Phrase::normalize(request);
         let text = normalized.strip_prefix("to ").unwrap_or(&normalized);
-        let example = "Try “Add a command to open Notes when I say brainstorm”.";
+        let example = "Try “Add a command to open Notes when I say I have an idea”.";
         let (target, phrase) = if let Some(parts) = text.rsplit_once(" when i say ") {
             parts
         } else if let Some(rest) = text.strip_prefix("when i say ") {

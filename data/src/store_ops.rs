@@ -196,11 +196,19 @@ impl EarshotStore {
             Ok((name, learned))
         });
         let (kind, text, learned) = match result {
-            Ok((name, learned)) => (
-                "done",
-                format!("Added “{name}” · say “{}”", learned.phrase),
-                Some(learned),
-            ),
+            Ok((name, learned)) => {
+                let display = learned
+                    .phrase
+                    .split_whitespace()
+                    .map(|word| if word == "i" { "I" } else { word })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (
+                    "done",
+                    format!("Added “{name}” · say “{display}”"),
+                    Some(learned),
+                )
+            }
             Err(error) => ("error", error, None),
         };
         OverlayNotice {

@@ -76,15 +76,15 @@ const commandScenes = [
   { start: 0, release: 2.4, say: 'Open Safari', result: 'Opened Safari', app: 'Safari' },
   {
     start: 5.6,
-    release: 5.1,
-    say: 'Add a command to open Notes when I say brainstorm',
-    result: 'Added “Open Notes” · say “brainstorm”',
+    release: 5.8,
+    say: 'Add a command to open Notes when I say I have an idea',
+    result: 'Added “Open Notes” · say “I have an idea”',
   },
-  { start: 14, release: 1.9, say: 'Brainstorm', result: 'Open Notes', app: 'Notes' },
+  { start: 15, release: 2.6, say: 'I have an idea', result: 'Open Notes', app: 'Notes' },
 ]
-const stillFrames = [8400, 12200, 4600]
+const stillFrames = [8400, 13300, 4600]
 const meterWeights = [0.4, 0.7, 1, 0.65, 0.35]
-const durations = [10, 19.5, 13]
+const durations = [10, 21, 13]
 // The clips switch speakers at 6.75s. Stop only after Alex finishes replying.
 const callTiming = { record: 2.4, reply: 6.75, stop: 8.35, end: 9, notes: 9.8 }
 
@@ -194,7 +194,7 @@ function render() {
     if (notebook.hidden === notes) notebook.hidden = !notes
     windows[1].classList.toggle('show-notes', notes)
     setText(commandApp, notes ? 'Notes' : 'Safari')
-    setText(commandCaption, notes ? 'again and say “Brainstorm” to open Notes.' : 'and say “' + scene.say + '.”')
+    setText(commandCaption, notes ? 'again and say “' + scene.say + '” to open Notes.' : 'and say “' + scene.say + '.”')
   }
   const compact = meeting && available < 460
   hud.classList.toggle('compact', compact)
@@ -234,7 +234,7 @@ function render() {
   const pullBack = meeting
     ? 1 - 0.85 * ease(t, callTiming.record, 3.2) * (1 - ease(t, callTiming.reply, callTiming.stop - 0.3))
     : 1
-  const cameraWidth = creating ? 496 : command || compact ? 240 : 480
+  const cameraWidth = creating ? 496 : scene?.app === 'Notes' ? 270 : command || compact ? 240 : 480
   const maxZoom = Math.min(command ? 1.85 : 1.42, available / cameraWidth)
   const scale = 1 + Math.max(0, maxZoom - 1) * zoom * pullBack
   const lift = command ? 158 : meeting ? 0 : 15
