@@ -705,6 +705,9 @@ component App
   action setFnEmojiPicker(on: bool)
     send act = dispatchAction("fn_emoji_picker", on ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
 
+  action setMicrophone(v: string)
+    send act = dispatchAction("set_setting", "microphone", v, "", time.epochAtZero + round(performanceNow()))
+
   action setLocaleSetting(v: string)
     send act = dispatchAction("set_setting", "locale", v, "", time.epochAtZero + round(performanceNow()))
 
@@ -954,6 +957,7 @@ component App
               onSelectTab=selectSettingsTab,
               onSetHotkey=setHotkey,
               onSetFnEmojiPicker=setFnEmojiPicker,
+              onSetMicrophone=setMicrophone,
               onSetLocale=setLocaleSetting,
               onSetPlaySounds=setPlaySounds,
               onSetMeetingMode=setMeetingMode,

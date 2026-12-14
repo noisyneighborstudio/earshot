@@ -558,6 +558,7 @@ component SettingsWindow
     onSelectTab: action
     onSetHotkey: action
     onSetFnEmojiPicker: action
+    onSetMicrophone: action
     onSetLocale: action
     onSetPlaySounds: action
     onSetMeetingMode: action
@@ -771,6 +772,18 @@ component SettingsWindow
           min-height=0
           testId="settings-pane-general"
           list appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+            section
+              row
+                text "Microphone"
+                select value=snap.microphoneUid max-width="18rem"
+                  change=onSetMicrophone
+                  aria-label="Microphone"
+                  testId="settings-microphone"
+                  option (snap.systemMicrophone == "" ? "System Default" : "System Default (" + snap.systemMicrophone + ")") value=""
+                  for mic in snap.microphoneOptions key=mic.uid
+                    option mic.name value=mic.uid
+              footer
+                text (snap.microphoneUnavailable ? "Using the system default until your microphone reconnects." : "Applies to new dictations, voice notes and meetings.")
             section
               header
                 text "Dictation"

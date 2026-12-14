@@ -145,6 +145,10 @@ shape MeetingDetailView
   liveSubtitle: string
   pendingLines: LivePendingLineView[]
 
+shape MicrophoneOptionView
+  uid: string
+  name: string
+
 shape LocaleOptionView
   id: string
   label: string
@@ -280,6 +284,10 @@ shape AppSnapshot
   fnEmojiPicker: string
   hotkeyShort: string
   hotkeyLabel: string
+  systemMicrophone: string
+  microphoneUid: string
+  microphoneOptions: MicrophoneOptionView[]
+  microphoneUnavailable: bool
   localeIdentifier: string
   locales: LocaleOptionView[]
   playSounds: bool

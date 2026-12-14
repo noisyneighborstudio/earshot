@@ -78,12 +78,14 @@ pub fn request_speech_authorization() {}
 pub fn start_session(
     locale_id: &str,
     contextual_strings: &[String],
+    input_uid: Option<&str>,
     continuous_segments: bool,
     callbacks: SpeechCallbacks,
 ) -> Result<(), String> {
     imp::start_session(
         locale_id,
         contextual_strings,
+        input_uid,
         continuous_segments,
         callbacks,
     )
@@ -93,6 +95,7 @@ pub fn start_session(
 pub fn start_session(
     _locale_id: &str,
     _contextual_strings: &[String],
+    _input_uid: Option<&str>,
     _continuous_segments: bool,
     _callbacks: SpeechCallbacks,
 ) -> Result<(), String> {
@@ -572,6 +575,7 @@ mod imp {
     pub fn start_session(
         locale_id: &str,
         contextual_strings: &[String],
+        input_uid: Option<&str>,
         continuous_segments: bool,
         callbacks: SpeechCallbacks,
     ) -> Result<(), String> {
@@ -626,6 +630,27 @@ mod imp {
                 objc_release(engine);
                 objc_release(recognizer);
                 return Err("No microphone input available.".to_string());
+            }
+            // CoreAudio object IDs change on reconnect. Resolve the saved UID at
+            // capture time and leave a fresh engine on its default if absent.
+            if let Some(uid) = input_uid {
+                let devices = crate::macos_ffi::list_audio_inputs();
+                if let Some(device) = devices.iter().find(|d| d.uid == uid) {
+                    let unit: Id = msg0(input_node, sel(c"AUAudioUnit"));
+                    let mut error: Id = ptr::null_mut();
+                    let selected: bool = !unit.is_null()
+                        && msg2(
+                            unit,
+                            sel(c"setDeviceID:error:"),
+                            device.id,
+                            &mut error as *mut Id,
+                        );
+                    if !selected {
+                        objc_release(engine);
+                        objc_release(recognizer);
+                        return Err(format!("Could not select microphone “{}”.", device.name));
+                    }
+                }
             }
             objc_retain(input_node);
 

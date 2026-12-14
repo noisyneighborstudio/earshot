@@ -180,11 +180,13 @@ impl EarshotData {
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
         changed_arc: &Arc<Mutex<Vec<Changed>>>,
     ) {
-        let cmd = store_arc
-            .lock()
-            .ok()
-            .and_then(|mut g| g.as_mut()?.pending_speech_cmd.take());
-        let Some(cmd) = cmd else {
+        let cmd = store_arc.lock().ok().and_then(|mut g| {
+            let st = g.as_mut()?;
+            let cmd = st.pending_speech_cmd.take()?;
+            let uid = st.settings.microphone.as_ref().map(|mic| mic.uid.clone());
+            Some((cmd, uid))
+        });
+        let Some((cmd, input_uid)) = cmd else {
             return;
         };
         match cmd {
@@ -228,7 +230,9 @@ impl EarshotData {
                         Self::notify_changed(&c_fin);
                     }),
                 };
-                if let Err(err) = macos_speech::start_session(&locale, &vocab, false, cbs) {
+                if let Err(err) =
+                    macos_speech::start_session(&locale, &vocab, input_uid.as_deref(), false, cbs)
+                {
                     let now = cfa_date::CfDate::now();
                     if let Ok(mut g) = store_arc.lock() {
                         if let Some(st) = g.as_mut() {
@@ -280,7 +284,9 @@ impl EarshotData {
                         Self::notify_changed(&c_fin);
                     }),
                 };
-                if let Err(err) = macos_speech::start_session(&locale, &vocab, true, cbs) {
+                if let Err(err) =
+                    macos_speech::start_session(&locale, &vocab, input_uid.as_deref(), true, cbs)
+                {
                     if let Ok(mut g) = store_arc.lock() {
                         if let Some(st) = g.as_mut() {
                             st.recorder.last_error = err;
@@ -455,6 +461,22 @@ impl EarshotData {
             });
     }
 
+    #[cfg(target_os = "macos")]
+    fn refresh_audio_inputs(store: &Mutex<Option<EarshotStore>>) -> bool {
+        let inputs = macos_ffi::list_audio_inputs();
+        let Ok(mut guard) = store.lock() else {
+            return false;
+        };
+        let Some(st) = guard.as_mut() else {
+            return false;
+        };
+        if inputs == st.audio_inputs {
+            return false;
+        }
+        st.audio_inputs = inputs;
+        true
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn start_live_background_services(
         store_arc: Arc<Mutex<Option<EarshotStore>>>,
@@ -464,6 +486,8 @@ impl EarshotData {
         {
             return;
         }
+        #[cfg(target_os = "macos")]
+        Self::refresh_audio_inputs(&store_arc);
         macos_speech::request_speech_authorization();
 
         // Register HUD button action callback -> dispatches back into EarshotStore.
@@ -598,6 +622,11 @@ impl EarshotData {
                             Self::notify_changed(&changed_det);
                         }
                         continue;
+                    }
+
+                    #[cfg(target_os = "macos")]
+                    {
+                        woke |= Self::refresh_audio_inputs(&store_det);
                     }
 
                     // Watch macOS TCC permission changes so checklist/popover updates immediately.

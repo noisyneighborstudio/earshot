@@ -16,7 +16,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MicrophonePreference {
+    pub uid: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettingsState {
+    #[serde(default)]
+    pub microphone: Option<MicrophonePreference>,
     #[serde(default)]
     pub meeting_mode: MeetingMode,
     #[serde(default = "default_summary_cli")]
@@ -78,6 +86,7 @@ fn distant_past() -> CfDate {
 impl Default for AppSettingsState {
     fn default() -> Self {
         Self {
+            microphone: None,
             meeting_mode: MeetingMode::Ask,
             summary_cli: default_summary_cli(),
             summary_model: String::new(),
@@ -277,6 +286,7 @@ impl ActionReplyData {
 pub struct EarshotStore {
     pub root_dir: Option<PathBuf>,
     pub settings: AppSettingsState,
+    pub audio_inputs: Vec<crate::model::AudioInputDevice>,
     pub meetings: Vec<Meeting>,
     pub saved_folders: Vec<String>,
     pub history: Vec<HistoryEntry>,
@@ -325,6 +335,7 @@ impl EarshotStore {
         Self {
             root_dir: None,
             settings: AppSettingsState::default(),
+            audio_inputs: Vec::new(),
             meetings: Vec::new(),
             saved_folders: Vec::new(),
             history: Vec::new(),

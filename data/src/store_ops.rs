@@ -464,6 +464,19 @@ impl EarshotStore {
             )
         };
         match key {
+            "microphone" => {
+                self.settings.microphone = if val.is_empty() {
+                    None
+                } else {
+                    let Some(input) = self.audio_inputs.iter().find(|d| d.uid == val) else {
+                        return ActionReplyData::err("Microphone is no longer available.");
+                    };
+                    Some(MicrophonePreference {
+                        uid: input.uid.clone(),
+                        name: input.name.clone(),
+                    })
+                };
+            }
             "hotkey" => {
                 let Some(hk) = Hotkey::from_raw(val.trim()) else {
                     return ActionReplyData::err(format!("Unknown hotkey '{val}'."));
@@ -1051,6 +1064,14 @@ impl EarshotStore {
 
         // Reset clean state
         self.settings = AppSettingsState::default();
+        self.audio_inputs = vec![crate::model::AudioInputDevice {
+            id: 1,
+            uid: "test-usb".into(),
+            name: "USB Microphone".into(),
+            transport: crate::model::TRANSPORT_USB,
+            is_running_somewhere: false,
+            is_default: true,
+        }];
         self.meetings.clear();
         self.saved_folders.clear();
         self.history.clear();
