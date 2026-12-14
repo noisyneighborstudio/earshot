@@ -58,6 +58,8 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         "MenuBarRecording"
     } else if store.overlay.phase != OverlayPhase::Idle {
         "MenuBarDictating"
+    } else if !store.pending_update_version.is_empty() {
+        "MenuBarUpdate"
     } else {
         "MenuBarIdle"
     }

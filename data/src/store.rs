@@ -179,7 +179,8 @@ pub struct OverlayNotice {
 
 impl OverlayNotice {
     pub fn is_interactive(&self) -> bool {
-        self.offer.is_some()
+        self.kind == "update"
+            || self.offer.is_some()
             || self.learned.is_some()
             || self.edit_file.is_some()
             || !self.options.is_empty()
@@ -293,6 +294,7 @@ pub struct EarshotStore {
     pub speech_ready: bool,
     pub speech_status_text: String,
     pub pending_update_version: String,
+    update_notice_queued: bool,
     pub preview_dock: String,
     pub agent_statuses: HashMap<AgentKind, AgentStatus>,
     pub agent_error: String,
@@ -353,6 +355,7 @@ impl EarshotStore {
             speech_ready: true,
             speech_status_text: "Speech model ready".to_string(),
             pending_update_version: String::new(),
+            update_notice_queued: false,
             preview_dock: String::new(),
             agent_statuses,
             agent_error: String::new(),
@@ -594,6 +597,53 @@ impl EarshotStore {
             let _ = std::fs::remove_file(path);
         }
         Some(removed)
+    }
+
+    pub(crate) fn set_pending_update(&mut self, version: String) {
+        if version == self.pending_update_version {
+            return;
+        }
+        self.dismiss_update_notice();
+        self.update_notice_queued = !version.is_empty();
+        self.pending_update_version = version;
+    }
+
+    pub(crate) fn dismiss_update_notice(&mut self) {
+        if self
+            .overlay
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.kind == "update")
+        {
+            self.overlay.notice = None;
+            self.overlay.hovering = false;
+            self.sync_native_panels();
+        }
+    }
+
+    // The detector retries while the splash, a conversation or another notice owns the HUD.
+    pub(crate) fn show_queued_update(&mut self) -> bool {
+        if !self.update_notice_queued
+            || self.overlay.is_greeting
+            || self.overlay.phase != OverlayPhase::Idle
+            || self.overlay.notice.is_some()
+            || self.recorder.state != RecorderState::Idle
+            || self.recorder.call_prompt.is_some()
+            || self.recorder.detected_call.is_some()
+        {
+            return false;
+        }
+        self.update_notice_queued = false;
+        self.overlay.notice = Some(OverlayNotice {
+            kind: "update".into(),
+            text: format!("Earshot {} available", self.pending_update_version),
+            offer: None,
+            learned: None,
+            edit_file: None,
+            options: Vec::new(),
+        });
+        self.sync_native_panels();
+        true
     }
 
     // MARK: - dispatchAction Router
@@ -1008,8 +1058,12 @@ impl EarshotStore {
                 }
                 ActionReplyData::ok()
             }
+            "dismiss_update" => {
+                self.dismiss_update_notice();
+                ActionReplyData::ok()
+            }
             "check_updates" => {
-                self.pending_update_version.clear();
+                self.set_pending_update(String::new());
                 crate::macos_updater::check_for_updates();
                 ActionReplyData::ok()
             }
@@ -1126,6 +1180,7 @@ impl EarshotStore {
         if self.recorder.state != RecorderState::Idle {
             return ActionReplyData::err("Already recording.");
         }
+        self.dismiss_update_notice();
         let call = self
             .recorder
             .call_prompt

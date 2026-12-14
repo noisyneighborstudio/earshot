@@ -84,7 +84,9 @@ component PillActionBtn
       text label font-size=11 font-weight=600
 
 fn noticeSymbol(kind: string): string = (
-  kind == "clipboard"
+  kind == "update"
+  ? "symbol:icon.arrow-down-circle-fill"
+  : kind == "clipboard"
   ? "symbol:icon.doc-on-clipboard"
   : kind == "error"
   ? "symbol:icon.exclamationmark-circle"
@@ -94,7 +96,9 @@ fn noticeSymbol(kind: string): string = (
 )
 
 fn noticeTint(kind: string): string = (
-  kind == "clipboard"
+  kind == "update"
+  ? "pill.live"
+  : kind == "clipboard"
   ? "status.warning"
   : kind == "error"
   ? "pill.error"
@@ -131,6 +135,8 @@ component OverlayOptionBtn
 component OverlayWindow
   props
     ov: OverlayStateView
+    onCheckUpdates: action
+    onDismissUpdate: action
     onHoverEnter: action
     onOverlayRemember: action
     onOverlayEdit: action
@@ -228,6 +234,19 @@ component OverlayWindow
               flex=1
               min-width=0
               testId="overlay-notice-text"
+            if ov.noticeKind == "update"
+              PillActionBtn(label="Later", press=onDismissUpdate, btnTestId="overlay-update-later")
+              button press=onCheckUpdates
+                appearance="none"
+                height=26
+                padding="0px 10px"
+                border-radius=999
+                background-color="pill.live"
+                color="pill.btn.ink"
+                testId="overlay-update-review"
+                :active
+                  opacity=0.8
+                text "Review" font-size="0.8rem" font-weight=600
             if ov.offerPhrase != ""
               PillActionBtn(
                 label=`Remember “${ov.offerPhrase}”`,

@@ -97,6 +97,7 @@ theme
   pill.fg.dim = rgb(255 255 255 / 0.75)  scheme=fixed
   pill.grip = rgb(255 255 255 / 0.35)  scheme=fixed
   pill.btn = rgb(255 255 255 / 0.16)  scheme=fixed
+  pill.btn.ink = #141a1f  scheme=fixed
   pill.btn.soft = rgb(255 255 255 / 0.10)  scheme=fixed
   pill.btn.active = rgb(255 255 255 / 0.28)  scheme=fixed
   pill.key = rgb(255 255 255 / 0.20)  scheme=fixed
@@ -141,6 +142,7 @@ icons
   icon.text-alignleft = icon(sf "text.alignleft", svg "icons/text-alignleft.svg")
   icon.text-quote = icon(sf "text.quote", svg "icons/text-quote.svg")
   icon.tray = icon(sf "tray", svg "icons/tray.svg")
+  menubar.update = icon(svg "MenuBarUpdate.svg")
   menubar.idle = icon(svg "MenuBarIdle.svg")
   menubar.dictating = icon(svg "MenuBarDictating.svg")
   menubar.recording = icon(svg "MenuBarRecording.svg")

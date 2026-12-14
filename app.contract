@@ -726,7 +726,12 @@ component App
   action setPillDock(edge: string)
     send act = dispatchAction("set_setting", "pillDock", edge, "", time.epochAtZero + round(performanceNow()))
 
+  action dismissUpdate
+    send act = dispatchAction("dismiss_update", "", "", "", time.epochAtZero + round(performanceNow()))
+
   action checkUpdates
+    if page.name == "main" or page.name == ""
+      hidePopover("tray-popover")
     send act = dispatchAction("check_updates", "", "", "", time.epochAtZero + round(performanceNow()))
 
   action selectSettingsTab(t: string)
@@ -989,6 +994,8 @@ component App
             head title=none
             OverlayWindow(
               ov=snap.overlay,
+              onCheckUpdates=checkUpdates,
+              onDismissUpdate=dismissUpdate,
               onHoverEnter=onOverlayHover,
               onOverlayRemember=overlayRemember,
               onOverlayEdit=overlayEdit,
