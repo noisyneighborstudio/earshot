@@ -36,6 +36,22 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         CfDate::now()
     };
 
+    let microphone = store.settings.microphone.as_ref();
+    let unavailable = microphone.filter(|mic| !store.audio_inputs.iter().any(|d| d.uid == mic.uid));
+    let mut microphone_options: Vec<_> = store
+        .audio_inputs
+        .iter()
+        .map(|input| crate::shapes::MicrophoneOptionView {
+            uid: input.uid.clone(),
+            name: input.name.clone(),
+        })
+        .collect();
+    if let Some(mic) = unavailable {
+        microphone_options.push(crate::shapes::MicrophoneOptionView {
+            uid: mic.uid.clone(),
+            name: format!("{} (unavailable)", mic.name),
+        });
+    }
     let perms = store.permissions();
     let summary_cli = &store.settings.summary_cli;
     let summary_cli_found = std::env::var_os("EXACT_AGENT").is_some()
@@ -441,6 +457,15 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         .into(),
         hotkey_short: store.settings.hotkey.short_label().to_string(),
         hotkey_label: store.settings.hotkey.label().to_string(),
+        microphone_uid: microphone.map(|m| m.uid.clone()).unwrap_or_default(),
+        microphone_options,
+        microphone_unavailable: unavailable.is_some(),
+        system_microphone: store
+            .audio_inputs
+            .iter()
+            .find(|d| d.is_default)
+            .map(|d| d.name.clone())
+            .unwrap_or_default(),
         locale_identifier: store.settings.locale_identifier.clone(),
         locales: build_locale_options(&store.settings.locale_identifier),
         play_sounds: store.settings.play_sounds,

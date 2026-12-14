@@ -83,6 +83,44 @@ unsafe fn ca_u32_array(obj: u32, selector: &[u8; 4]) -> Vec<u32> {
     buf
 }
 
+pub fn list_audio_inputs() -> Vec<crate::model::AudioInputDevice> {
+    let _pool = AutoreleasePool::new();
+    unsafe {
+        let default = ca_scalar::<u32>(AUDIO_SYSTEM_OBJECT, b"dIn ");
+        let streams = AudioObjectPropertyAddress {
+            m_scope: u32::from_be_bytes(*b"inpt"),
+            ..ca_addr(b"stm#")
+        };
+        ca_u32_array(AUDIO_SYSTEM_OBJECT, b"dev#")
+            .into_iter()
+            .filter_map(|id| {
+                // Output-only devices have no streams in the input scope.
+                let mut size = 0;
+                if AudioObjectGetPropertyDataSize(id, &streams, 0, ptr::null(), &mut size) != 0
+                    || size == 0
+                    || ca_scalar::<u32>(id, b"livn") == Some(0)
+                    || ca_scalar::<u32>(id, b"hidn") == Some(1)
+                {
+                    return None;
+                }
+                let name = ca_string(id, b"lnam")?;
+                let uid = ca_string(id, b"uid ")?;
+                if name == SYSTEM_AUDIO_TAP_DEVICE_NAME || uid.is_empty() {
+                    return None;
+                }
+                Some(crate::model::AudioInputDevice {
+                    id,
+                    uid,
+                    name,
+                    transport: ca_scalar(id, b"tran").unwrap_or_default(),
+                    is_running_somewhere: ca_scalar::<u32>(id, b"gone") == Some(1),
+                    is_default: default == Some(id),
+                })
+            })
+            .collect()
+    }
+}
+
 pub fn list_audio_processes() -> Vec<AudioProcess> {
     let _pool = AutoreleasePool::new();
     unsafe {

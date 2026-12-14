@@ -117,6 +117,14 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   clock data
   expect tree has "settings-window"
   expect tree has "settings-pane-general"
+  expect tree has "settings-microphone"
+  expect state snap.microphoneUid == ""
+  type "settings-microphone" "test-usb"
+  clock data
+  expect state snap.microphoneUid == "test-usb"
+  type "settings-microphone" ""
+  clock data
+  expect state snap.microphoneUid == ""
   expect tree has "settings-fn-emoji"
   tap "settings-fn-emoji"
   clock data

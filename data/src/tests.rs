@@ -412,6 +412,52 @@ fn titler_discardable_combine_and_participants() {
 }
 
 #[test]
+fn microphone_preference_survives_disconnect_and_can_return_to_system_default() {
+    let root = temp_dir("microphone-settings");
+    let mut store = EarshotStore::new_in_memory();
+    store.root_dir = Some(root.clone());
+    store.settings = serde_json::from_str(r#"{"play_sounds":false}"#).unwrap();
+    let select = |store: &mut EarshotStore, uid: &str| {
+        store
+            .dispatch_action("set_setting", "microphone", uid, "", 0.0)
+            .ok
+    };
+    let read_settings =
+        || serde_json::from_slice(&std::fs::read(root.join("settings.json")).unwrap()).unwrap();
+    let input = AudioInputDevice {
+        id: 42,
+        uid: "usb:1".into(),
+        name: "Studio Mic".into(),
+        transport: TRANSPORT_USB,
+        is_running_somewhere: false,
+        is_default: false,
+    };
+    store.audio_inputs.push(input.clone());
+    assert!(store.settings.microphone.is_none());
+    assert!(select(&mut store, "usb:1"));
+    store.settings = read_settings();
+    assert!(!store.settings.play_sounds);
+    store.audio_inputs.clear();
+    assert!(!select(&mut store, "gone"));
+    let snap = build_snapshot(&store, 0.0);
+    assert_eq!(snap.microphone_uid, "usb:1");
+    assert!(snap.microphone_unavailable);
+    assert_eq!(snap.microphone_options[0].name, "Studio Mic (unavailable)");
+
+    store
+        .audio_inputs
+        .push(AudioInputDevice { id: 99, ..input });
+    let snap = build_snapshot(&store, 0.0);
+    assert!(!snap.microphone_unavailable);
+    assert_eq!(snap.microphone_options.len(), 1);
+    assert_eq!(snap.microphone_options[0].uid, snap.microphone_uid);
+    assert!(select(&mut store, ""));
+    store.settings = read_settings();
+    assert!(store.settings.microphone.is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn audio_inputs_and_pill_dock() {
     let built_in = AudioInputDevice {
         id: 73,
