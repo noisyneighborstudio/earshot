@@ -219,6 +219,7 @@ pub struct Learned {
     pub target: String,
     pub file: PathBuf,
     pub previous: Option<Vec<u8>>,
+    pub saved: Option<Vec<u8>>,
 }
 
 pub struct VoiceCommandsLogic;
@@ -269,6 +270,64 @@ escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items li
             }
         }
         None
+    }
+
+    /// Resolve a spoken alias locally. Creating it must never execute the target.
+    pub fn spoken_lesson(request: &str, matcher: &CommandMatcher) -> Result<Lesson, String> {
+        let normalized = Phrase::normalize(request);
+        let text = normalized.strip_prefix("to ").unwrap_or(&normalized);
+        let example = "Try “Add a command to open Notes when I say brainstorm”.";
+        let (target, phrase) = if let Some(parts) = text.rsplit_once(" when i say ") {
+            parts
+        } else if let Some(rest) = text.strip_prefix("when i say ") {
+            // Speech recognition can omit punctuation between the phrase and action.
+            rest.match_indices(' ')
+                .find_map(|(i, _)| {
+                    let target = &rest[i + 1..];
+                    matcher
+                        .match_utterance(target)
+                        .map(|_| (target, &rest[..i]))
+                })
+                .ok_or(example)?
+        } else if let Some(named) = text
+            .strip_prefix("called ")
+            .or_else(|| text.strip_prefix("named "))
+        {
+            let (phrase, target) = named.split_once(" to ").ok_or(example)?;
+            (target, phrase)
+        } else {
+            text.rsplit_once(" called ")
+                .or_else(|| text.rsplit_once(" named "))
+                .unwrap_or((text, text))
+        };
+        if target.is_empty() || phrase.is_empty() || target.ends_with(" when i say") {
+            return Err(example.into());
+        }
+        let matched = matcher.match_utterance(target).ok_or(example)?;
+        if let CommandMatch::OpenUrl { url, .. } = &matched {
+            // The ordinary matcher guesses domains from words. Never persist
+            // "open a missing app" as a command to visit a.missing.app.
+            let host = url.trim_start_matches("https://");
+            if !target.contains(" dot ") && !request.to_lowercase().contains(host) {
+                return Err(
+                    "Say the website address, including “dot”, or name an installed app.".into(),
+                );
+            }
+        }
+        // Without a custom phrase, save the spoken built-in as an editable command.
+        // Never shadow an existing action, a menu item, or another app shortcut.
+        let direct = phrase == target
+            && matches!(
+                matched,
+                CommandMatch::OpenApp { .. } | CommandMatch::OpenUrl { .. }
+            );
+        if Self::action_request(phrase).is_some()
+            || (!direct && matcher.match_utterance(phrase).is_some())
+        {
+            return Err(format!("“{phrase}” is already in use. Try another phrase."));
+        }
+        Self::lesson(phrase, &matched, &matcher.bundle_id)
+            .ok_or_else(|| "Set up this command in Settings → Voice Commands.".into())
     }
 
     pub fn decode_draft(reply: &str) -> Result<VoiceAction, String> {
@@ -424,6 +483,7 @@ escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items li
                 target: lesson.target.clone(),
                 file: existing.file,
                 previous: Some(previous),
+                saved: Some(ActionLibrary::encode_pretty(&updated)?.into_bytes()),
             }));
         }
         let mut new_action = lesson.action.clone();
@@ -435,10 +495,16 @@ escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items li
             target: lesson.target.clone(),
             file,
             previous: None,
+            saved: Some(ActionLibrary::encode_pretty(&new_action)?.into_bytes()),
         }))
     }
 
     pub fn forget_learned(learned: &Learned) -> Result<(), String> {
+        // A Settings edit or a manual JSON change since creation takes precedence.
+        let current = std::fs::read(&learned.file).map_err(|e| e.to_string())?;
+        if learned.saved.as_ref() != Some(&current) {
+            return Err("Command changed. Review it in Settings → Voice Commands.".into());
+        }
         if let Some(prev) = &learned.previous {
             atomic_write(&learned.file, prev)
         } else if learned.file.exists() {

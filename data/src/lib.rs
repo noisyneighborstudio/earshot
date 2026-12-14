@@ -137,6 +137,45 @@ impl EarshotData {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn schedule_notice_dismissal(
+        st: &EarshotStore,
+        store: &Arc<Mutex<Option<EarshotStore>>>,
+        changed: &Arc<Mutex<Vec<Changed>>>,
+    ) {
+        let Some(notice) = &st.overlay.notice else {
+            return;
+        };
+        let seconds = if notice.learned.is_some() {
+            8 // Leave time to read a newly learned command and press Undo.
+        } else if notice.is_interactive() {
+            return;
+        } else {
+            4
+        };
+        let started = st.overlay.pressed_at_ms;
+        let text = notice.text.clone();
+        let store = Arc::clone(store);
+        let changed = Arc::clone(changed);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
+            {
+                let Ok(mut guard) = store.lock() else { return };
+                let Some(st) = guard.as_mut() else { return };
+                if st.overlay.phase != store::OverlayPhase::Idle
+                    || st.overlay.hovering
+                    || st.overlay.pressed_at_ms != started
+                    || !st.overlay.notice.as_ref().is_some_and(|n| n.text == text)
+                {
+                    return;
+                }
+                st.overlay.notice = None;
+                st.sync_native_panels();
+            }
+            Self::notify_changed(&changed);
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn drain_speech_cmd(
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
         changed_arc: &Arc<Mutex<Vec<Changed>>>,
@@ -183,35 +222,10 @@ impl EarshotData {
                         if let Ok(mut g) = s_fin.lock() {
                             if let Some(st) = g.as_mut() {
                                 st.complete_live_dictation(&text, err.as_deref(), now);
+                                Self::schedule_notice_dismissal(st, &s_fin, &c_fin);
                             }
                         }
                         Self::notify_changed(&c_fin);
-                        // Auto-dismiss non-interactive toast notices after 4s
-                        let s_dismiss = Arc::clone(&s_fin);
-                        let c_dismiss = Arc::clone(&c_fin);
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_secs(4));
-                            let mut changed_any = false;
-                            if let Ok(mut g) = s_dismiss.lock() {
-                                if let Some(st) = g.as_mut() {
-                                    if st.overlay.phase == store::OverlayPhase::Idle
-                                        && !st.overlay.hovering
-                                        && st
-                                            .overlay
-                                            .notice
-                                            .as_ref()
-                                            .is_some_and(|n| !n.is_interactive())
-                                    {
-                                        st.overlay.notice = None;
-                                        st.sync_native_panels();
-                                        changed_any = true;
-                                    }
-                                }
-                            }
-                            if changed_any {
-                                Self::notify_changed(&c_dismiss);
-                            }
-                        });
                     }),
                 };
                 if let Err(err) = macos_speech::start_session(&locale, &vocab, false, cbs) {
@@ -463,6 +477,11 @@ impl EarshotData {
                         st.dispatch_action("set_setting", "pillDock", arg, "", now_ms);
                     } else {
                         st.dispatch_action(op, arg, "", "", now_ms);
+                        if op == "overlay_undo_learned"
+                            || (op == "overlay_hover" && !st.overlay.hovering)
+                        {
+                            Self::schedule_notice_dismissal(st, &store_hud, &changed_hud);
+                        }
                     }
                 }
             }

@@ -957,9 +957,9 @@ impl CommandMatcher {
         "a new tab",
         "new tab",
     ];
-    const TLDS: [&'static str; 17] = [
+    const TLDS: [&'static str; 18] = [
         "com", "org", "net", "io", "dev", "app", "ai", "co", "edu", "gov", "me", "us", "uk", "ca",
-        "de", "fr", "studio",
+        "de", "fr", "studio", "tv",
     ];
 
     pub fn match_utterance(&self, utterance: &str) -> Option<CommandMatch> {

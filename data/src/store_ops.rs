@@ -42,7 +42,7 @@ impl EarshotStore {
             return;
         }
         if was_command {
-            self.execute_voice_command(&cleaned);
+            self.execute_voice_command(&cleaned, now);
         } else {
             let focus = self
                 .overlay
@@ -82,7 +82,7 @@ impl EarshotStore {
         self.overlay.captured_focus = None;
     }
 
-    pub(crate) fn execute_voice_command(&mut self, utterance: &str) {
+    pub(crate) fn execute_voice_command(&mut self, utterance: &str, now: CfDate) {
         let ctx = macos_ffi::capture_command_context();
         let app_name = if ctx.app_name.is_empty() {
             "Finder".to_string()
@@ -96,7 +96,9 @@ impl EarshotStore {
             bundle_id: ctx.bundle_id.clone(),
             url: ctx.url.clone(),
         };
-        if let Some(matched) = matcher.match_utterance(utterance) {
+        if let Some(request) = VoiceCommandsLogic::action_request(utterance) {
+            self.overlay.notice = Some(self.add_spoken_command(&request, &matcher, now));
+        } else if let Some(matched) = matcher.match_utterance(utterance) {
             let msg = self.perform_command_match(&matched, &ctx);
             self.overlay.notice = Some(OverlayNotice {
                 kind: "done".to_string(),
@@ -180,45 +182,69 @@ impl EarshotStore {
         }
     }
 
+    pub(crate) fn add_spoken_command(
+        &mut self,
+        request: &str,
+        matcher: &CommandMatcher,
+        now: CfDate,
+    ) -> OverlayNotice {
+        let result = VoiceCommandsLogic::spoken_lesson(request, matcher).and_then(|lesson| {
+            let name = lesson.action.name.clone();
+            let learned = self
+                .save_lesson(lesson, now)?
+                .ok_or("Phrase already saved.")?;
+            Ok((name, learned))
+        });
+        let (kind, text, learned) = match result {
+            Ok((name, learned)) => (
+                "done",
+                format!("Added “{name}” · say “{}”", learned.phrase),
+                Some(learned),
+            ),
+            Err(error) => ("error", error, None),
+        };
+        OverlayNotice {
+            kind: kind.into(),
+            text,
+            learned,
+            offer: None,
+            edit_file: None,
+            options: Vec::new(),
+        }
+    }
+
+    fn save_lesson(&mut self, lesson: Lesson, now: CfDate) -> Result<Option<Learned>, String> {
+        if let Some(root) = &self.root_dir {
+            let lib = ActionLibrary::new(root.join("Actions"));
+            let cands = LearningCandidates::new(root.join("Actions/.candidates.json"));
+            let learned = VoiceCommandsLogic::remember_in_library(&lib, Some(&cands), &lesson)?;
+            self.reload_actions();
+            return Ok(learned);
+        }
+        Ok(Some(Learned {
+            file: self.remember_in_memory(&lesson, now),
+            phrase: lesson.phrase,
+            target: lesson.target,
+            previous: None,
+            saved: None,
+        }))
+    }
+
     pub(crate) fn op_overlay_remember(&mut self, now: CfDate) -> ActionReplyData {
         let Some(lesson) = self.overlay.notice.as_ref().and_then(|n| n.offer.clone()) else {
             return ActionReplyData::ok();
         };
-        if let Some(root) = &self.root_dir {
-            let lib = ActionLibrary::new(root.join("Actions"));
-            let cands = LearningCandidates::new(root.join("Actions/.candidates.json"));
-            match VoiceCommandsLogic::remember_in_library(&lib, Some(&cands), &lesson) {
-                Ok(Some(learned)) => {
-                    self.reload_actions();
-                    self.overlay.notice = Some(OverlayNotice {
-                        kind: "done".to_string(),
-                        text: format!("Remembered “{}” for {}", learned.phrase, learned.target),
-                        offer: None,
-                        learned: Some(learned),
-                        edit_file: None,
-                        options: Vec::new(),
-                    });
-                }
-                Ok(None) => self.overlay.notice = None,
-                Err(err) => return ActionReplyData::err(err),
-            }
-        } else {
-            // In-memory store
-            let learned_file = self.remember_in_memory(&lesson, now);
-            self.overlay.notice = Some(OverlayNotice {
-                kind: "done".to_string(),
-                text: format!("Remembered “{}” for {}", lesson.phrase, lesson.target),
+        self.overlay.notice = match self.save_lesson(lesson, now) {
+            Ok(learned) => learned.map(|learned| OverlayNotice {
+                kind: "done".into(),
+                text: format!("Remembered “{}” for {}", learned.phrase, learned.target),
                 offer: None,
-                learned: Some(Learned {
-                    phrase: lesson.phrase,
-                    target: lesson.target,
-                    file: learned_file,
-                    previous: None,
-                }),
+                learned: Some(learned),
                 edit_file: None,
                 options: Vec::new(),
-            });
-        }
+            }),
+            Err(err) => return ActionReplyData::err(err),
+        };
         self.sync_native_panels();
         ActionReplyData::ok()
     }
@@ -257,8 +283,20 @@ impl EarshotStore {
             return ActionReplyData::ok();
         };
         if self.root_dir.is_some() {
-            let _ = VoiceCommandsLogic::forget_learned(&learned);
+            let result = VoiceCommandsLogic::forget_learned(&learned);
             self.reload_actions();
+            if let Err(error) = result {
+                self.overlay.notice = Some(OverlayNotice {
+                    kind: "error".into(),
+                    text: error.clone(),
+                    offer: None,
+                    learned: None,
+                    edit_file: None,
+                    options: Vec::new(),
+                });
+                self.sync_native_panels();
+                return ActionReplyData::err(error);
+            }
         } else {
             for entry in &mut self.actions {
                 if entry.file == learned.file {
@@ -306,6 +344,7 @@ impl EarshotStore {
                 target: lesson.target,
                 file,
                 previous: None,
+                saved: None,
             }
         });
         let text = match &learned {

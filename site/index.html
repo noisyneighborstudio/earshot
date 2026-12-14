@@ -138,10 +138,24 @@
             </div>
           </div>
           <div class="window" hidden>
-            <div class="bar"><i></i><i></i><i></i><strong>Safari</strong></div>
+            <div class="bar"><i></i><i></i><i></i><strong id="command-app">Safari</strong></div>
             <div class="browser">
               <div class="compass"></div>
               <div class="address">Search or enter website name</div>
+            </div>
+            <div class="notebook" hidden>
+              <aside>
+                <strong>Today</strong>
+                <div><b>New Note</b><span>No additional text</span></div>
+              </aside>
+              <div class="note-page">
+                <div class="note-tools">
+                  <b>Aa</b>
+                  <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="3"/><path d="M4 6l1 1 2-2M12 6h10M12 17h10"/><circle cx="5" cy="17" r="3"/></svg>
+                  <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20M9 4v16"/></svg>
+                </div>
+                <i class="cursor"></i>
+              </div>
             </div>
           </div>
           <div class="window meeting-window" hidden>
@@ -226,10 +240,11 @@
                 <span class="badge">Command</span>
                 <div class="spinner"></div>
                 <svg class="success" viewBox="0 0 18 18">
-                  <circle cx="9" cy="9" r="8" fill="currentColor" stroke="none" />
-                  <path d="m5.5 9 2.5 2.5 4.5-5" stroke="#1c1c1c" />
+                  <circle cx="9" cy="9" r="8" fill="currentColor" fill-opacity=".26" stroke="none" />
+                  <path d="m5.5 9 2.5 2.5 4.5-5" stroke="currentColor" />
                 </svg>
                 <span class="speech"></span>
+                <span class="undo-command">Undo</span>
                 <svg class="phone" viewBox="0 0 20 20">
                   <path
                     fill="currentColor"
@@ -250,7 +265,9 @@
         </div>
         <div class="controls">
           <p>Hold <kbd>fn</kbd> and speak. Release to paste at your cursor.</p>
-          <p hidden>Hold <kbd>fn</kbd> + <kbd>Control</kbd> and say “Open Safari.”</p>
+          <p hidden>
+            Hold <kbd>fn</kbd> + <kbd>Control</kbd> <span id="command-caption">and say “Open Safari.”</span>
+          </p>
           <p hidden>Choose <b>Record</b> when a call is detected. Click <b>Stop</b> to generate notes.</p>
           <button aria-label="Pause animations">
             <svg><use href="#pause" /></svg>

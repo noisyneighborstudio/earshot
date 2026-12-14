@@ -320,6 +320,18 @@ canvas {
   gap: 8px;
   border-radius: 28px;
   padding: 12px 22px;
+  position: relative;
+  overflow: hidden;
+}
+.modes [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 12% 0;
+  height: 3px;
+  border-radius: 2px;
+  background: #ff7942;
+  transform-origin: left;
+  transform: scaleX(var(--played, 0));
 }
 .modes button:hover {
   background: #ffffff7a;
@@ -709,6 +721,79 @@ canvas {
   background: #0001;
   border-radius: 8px;
   color: #646467;
+}
+.added .undo-command {
+  display: block;
+  background: #ffffff29;
+  width: 48px;
+  border-radius: 13px;
+  margin-left: 10px;
+  font: 600 11px/26px var(--ui);
+  text-align: center;
+}
+.added .speech {
+  flex: 1;
+  white-space: normal;
+  text-align: center;
+  min-width: 0;
+}
+.added .hud-row {
+  height: auto;
+  min-height: 44px;
+  padding-block: 5px;
+}
+.show-notes .browser {
+  display: none;
+}
+.notebook:not([hidden]) {
+  display: flex;
+  height: calc(100% - 47px);
+  background: #fffffc;
+}
+.notebook aside {
+  width: 34%;
+  min-width: 136px;
+  padding: 14px 9px;
+  border-right: 1px solid #0001;
+  color: #655f53;
+  font-size: 13px;
+}
+.notebook aside strong {
+  margin-left: 9px;
+}
+.notebook aside div {
+  margin-top: 7px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #ffe696;
+}
+.notebook aside b {
+  display: block;
+  color: #312a19;
+  font-size: 15px;
+}
+.notebook aside span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.note-page {
+  flex: 1;
+  padding: 0 16px;
+}
+.note-tools {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 47px;
+  color: #817966;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #0001;
+}
+.note-page .cursor {
+  background: #da9e14;
+  height: 24px;
 }
 .notes strong {
   font-size: 25px;
@@ -1268,7 +1353,7 @@ footer .brand {
     font-size: 14px;
     text-align: left;
     padding: 0 50px 22px 10px;
-    min-height: 68px;
+    min-height: 90px;
   }
   .controls button {
     bottom: 26px;

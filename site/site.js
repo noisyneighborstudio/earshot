@@ -69,9 +69,22 @@ const action = hud.querySelector('.record-action')
 const recordDot = hud.querySelector('.record-dot')
 const callTitle = hud.querySelector('.call-info strong')
 const callDetail = hud.querySelector('.call-info span')
-const stillFrames = [8400, 5400, 4600]
+const commandCaption = demo.querySelector('#command-caption')
+const commandApp = demo.querySelector('#command-app')
+const notebook = demo.querySelector('.notebook')
+const commandScenes = [
+  { start: 0, release: 2.4, say: 'Open Safari', result: 'Opened Safari', app: 'Safari' },
+  {
+    start: 5.6,
+    release: 5.1,
+    say: 'Add a command to open Notes when I say brainstorm',
+    result: 'Added “Open Notes” · say “brainstorm”',
+  },
+  { start: 14, release: 1.9, say: 'Brainstorm', result: 'Open Notes', app: 'Notes' },
+]
+const stillFrames = [8400, 12200, 4600]
 const meterWeights = [0.4, 0.7, 1, 0.65, 0.35]
-const durations = [10, 7, 13]
+const durations = [10, 19.5, 13]
 // The clips switch speakers at 6.75s. Stop only after Alex finishes replying.
 const callTiming = { record: 2.4, reply: 6.75, stop: 8.35, end: 9, notes: 9.8 }
 
@@ -90,23 +103,24 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text
 }
 
-function overlay(state, label, available) {
+function overlay(state, label, available, added) {
   const command = state === 'command'
   const listening = command || state === 'listen'
   const maxWidth = Math.min(480, available)
   const waiting = label === 'Listening…'
   hud.classList.toggle('waiting', waiting)
-  hud.classList.remove('expanded')
+  hud.classList.remove('expanded', 'added')
   setText(speech, label)
-  const reserve = listening ? (command ? 147 : 71) : state === 'done' ? 64 : 62
+  const reserve = listening ? (command ? 147 : 71) : added ? 120 : state === 'done' ? 64 : 62
   const minimum = listening ? 136 : state === 'done' ? 150 : 130
   const width = speech.offsetWidth + reserve
   const expanded = listening && width > maxWidth
   hud.style.width = Math.min(maxWidth, Math.max(minimum, width)) + 'px'
+  hud.classList.toggle('added', added)
   hud.classList.toggle('expanded', expanded)
   if (expanded) {
     setText(drawer, label)
-    setText(speech, 'Dictating · ' + label.split(' ').length + ' words')
+    setText(speech, (command ? '' : 'Dictating · ') + label.split(' ').length + ' words')
   }
 }
 
@@ -164,13 +178,27 @@ document.addEventListener('visibilitychange', syncParticipants)
 
 let previousCaption = ''
 function render() {
-  const t = elapsed / 1000
+  const position = elapsed / 1000
   const meeting = mode === 2
   const command = mode === 1
+  const sceneIndex = command ? commandScenes.findLastIndex((item) => item.start <= position) : -1
+  const scene = commandScenes[sceneIndex]
+  const creating = command && !scene.app
+  const t = position - (scene?.start ?? 0)
+  const sceneEnd = command ? commandScenes[sceneIndex + 1]?.start : undefined
+  const duration = (sceneEnd ?? durations[mode]) - (scene?.start ?? 0)
   const available = focusLayer.clientWidth
+  buttons[mode].style.setProperty('--played', position / durations[mode])
+  if (command) {
+    const notes = scene.app === 'Notes'
+    if (notebook.hidden === notes) notebook.hidden = !notes
+    windows[1].classList.toggle('show-notes', notes)
+    setText(commandApp, notes ? 'Notes' : 'Safari')
+    setText(commandCaption, notes ? 'again and say “Brainstorm” to open Notes.' : 'and say “' + scene.say + '.”')
+  }
   const compact = meeting && available < 460
   hud.classList.toggle('compact', compact)
-  const release = command ? 2.4 : 5.6
+  const release = scene?.release ?? 5.6
   const finished = meeting ? callTiming.notes : release + 0.65
   const listening = !meeting && t < release
   const state = meeting
@@ -186,7 +214,7 @@ function render() {
       : command && t >= finished
         ? 'done'
         : 'processing'
-  const exitTime = command ? durations[mode] - 0.4 : finished
+  const exitTime = command ? duration - 0.4 : finished
   const still = reduced.matches && paused
   demo.classList.toggle('listening', listening)
 
@@ -201,24 +229,27 @@ function render() {
   }
 
   // Follow the HUD, then move the focus back to the app at the moment of action.
-  const zoomOut = command ? finished : meeting ? callTiming.stop : 4.6
+  const zoomOut = creating ? duration - 0.9 : command ? finished : meeting ? callTiming.stop : 4.6
   const zoom = reduced.matches ? 0 : ease(t, 0.15, 1.05) * (1 - ease(t, zoomOut, zoomOut + 0.85))
   const pullBack = meeting
     ? 1 - 0.85 * ease(t, callTiming.record, 3.2) * (1 - ease(t, callTiming.reply, callTiming.stop - 0.3))
     : 1
-  const maxZoom = Math.min(command ? 1.85 : 1.42, available / (command || compact ? 240 : 480))
+  const cameraWidth = creating ? 496 : command || compact ? 240 : 480
+  const maxZoom = Math.min(command ? 1.85 : 1.42, available / cameraWidth)
   const scale = 1 + Math.max(0, maxZoom - 1) * zoom * pullBack
   const lift = command ? 158 : meeting ? 0 : 15
-  focusLayer.style.transform = 'translate(-50%,' + -zoom * lift + 'px) scale(' + scale + ')'
-  const appear = command && !still ? ease(t, finished, finished + 0.55) : 1
+  const move = creating && reduced.matches ? 1 : zoom
+  focusLayer.style.transform = 'translate(-50%,' + -move * lift + 'px) scale(' + scale + ')'
+  // Stay on the Mac HUD as it saves the phrase. Notes opens on the next invocation.
+  const appear = creating ? 0 : command && !still ? ease(t, finished, finished + 0.55) : 1
   const push = reduced.matches
     ? 0
-    : ease(t, finished - 0.2, finished + 0.65) * (1 - ease(t, durations[mode] - 1.4, durations[mode] - 0.35))
+    : ease(t, finished - 0.2, finished + 0.65) * (1 - ease(t, duration - 1.4, duration - 0.35))
   const win = windows[mode]
   const fadeIn = still || command ? 1 : ease(t, 0, 0.35)
   const windowVisibility = meeting ? Math.max(Number(call.style.opacity), Number(summary.style.opacity)) : 1
   win.style.opacity =
-    windowVisibility * appear * fadeIn * (still ? 1 : 1 - ease(t, durations[mode] - 0.45, durations[mode]))
+    windowVisibility * appear * fadeIn * (still ? 1 : 1 - ease(t, duration - 0.45, duration))
   win.style.scale = 1 - 0.18 * (1 - appear) + Math.min(0.12, available / win.offsetWidth - 1) * push
   win.style.translate = '0 ' + (26 * (1 - appear) + 18 * push) + 'px'
 
@@ -241,23 +272,17 @@ function render() {
     return
   }
 
-  const label =
-    t < 0.55
-      ? 'Listening…'
-      : listening
-        ? command
-          ? t < 1.25
-            ? 'Open'
-            : 'Open Safari'
-          : words.slice(0, Math.ceil(((t - 0.54) * words.length) / 4.2)).join(' ')
-        : command
-          ? t < finished
-            ? 'Working…'
-            : 'Opened Safari'
-          : 'Writing…'
+  let label = 'Listening…'
+  if (!listening) {
+    label = command ? (t < finished ? 'Working…' : scene.result) : 'Writing…'
+  } else if (t >= 0.55) {
+    const transcript = command ? scene.say.split(' ') : words
+    const speakingTime = command ? release - 1.25 : 4.2
+    label = transcript.slice(0, Math.ceil(((t - 0.54) * transcript.length) / speakingTime)).join(' ')
+  }
   const key = state + label + available
   if (previousCaption !== key) {
-    overlay(state, label, available)
+    overlay(state, label, available, creating && state === 'done')
     previousCaption = key
   }
   const level = t < 0.55 ? 0.08 : 0.56 + 0.24 * Math.sin(t * 15) + 0.2 * Math.cos(t * 23)
@@ -274,7 +299,7 @@ function select(index) {
     button.setAttribute('aria-pressed', i === index)
     windows[i].hidden = captions[i].hidden = i !== index
   })
-  hud.classList.remove('expanded', 'waiting')
+  hud.classList.remove('expanded', 'waiting', 'added')
   hud.classList.toggle('meeting', mode === 2)
   hud.style.width = ''
   pointer.style.opacity = 0
@@ -321,8 +346,9 @@ function animate(now) {
       wave()
     }
     if (demoVisible) {
-      elapsed = (elapsed + delta) % (durations[mode] * 1000)
-      render()
+      elapsed += delta
+      if (elapsed >= durations[mode] * 1000) select((mode + 1) % buttons.length)
+      else render()
     }
   }
   frame = requestAnimationFrame(animate)

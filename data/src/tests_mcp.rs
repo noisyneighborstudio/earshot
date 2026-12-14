@@ -1140,3 +1140,184 @@ fn remote_mcp_oauth21_streamable_http_and_tunnel_dispatch() {
     handle.stop();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn command_fixture(store: &EarshotStore) -> CommandMatcher {
+    CommandMatcher {
+        actions: store
+            .actions
+            .iter()
+            .map(|entry| entry.action.clone())
+            .collect(),
+        menu: vec![
+            MenuItem::new(vec!["File".into(), "Save".into()], true),
+            MenuItem::new(vec!["File".into(), "Print".into()], false),
+        ],
+        apps: [
+            "Notes",
+            "Safari",
+            "Calendar",
+            "Calculator",
+            "System Settings",
+        ]
+        .into_iter()
+        .map(|name| {
+            (
+                Phrase::normalize(name),
+                PathBuf::from(format!("/Applications/{name}.app")),
+            )
+        })
+        .collect(),
+        bundle_id: "com.apple.Safari".into(),
+        url: None,
+    }
+}
+
+#[test]
+fn spoken_command_variants_and_targets() {
+    let matcher = command_fixture(&EarshotStore::default());
+    for prefix in [
+        "Add a command",
+        "New command",
+        "Make a command",
+        "Create a command",
+        "Add an action",
+        "Make an action",
+        "Make a new action",
+        "Create an action",
+        "New action",
+    ] {
+        for body in [
+            "to open Notes when I say Brainstorm.",
+            "when I say “brainstorm”, open Notes",
+            "called brainstorm to open Notes",
+            "named Brainstorm to open Notes",
+            "to open Notes called Brainstorm",
+            "to OPEN NOTES, WHEN I SAY: BRAINSTORM!",
+        ] {
+            let input = format!("{prefix}: {body}");
+            let request = VoiceCommandsLogic::action_request(&input).unwrap();
+            let lesson = VoiceCommandsLogic::spoken_lesson(&request, &matcher).unwrap();
+            assert_eq!(lesson.phrase, "brainstorm", "{input}");
+            assert_eq!(lesson.action.steps, [ActionStep::OpenApp("Notes".into())]);
+        }
+    }
+    for (request, phrase, step) in [
+        (
+            "to open Calendar",
+            "open calendar",
+            ActionStep::OpenApp("Calendar".into()),
+        ),
+        (
+            "to open System Settings when I say control panel",
+            "control panel",
+            ActionStep::OpenApp("System Settings".into()),
+        ),
+        (
+            "to visit earshot dot tv when I say voice home",
+            "voice home",
+            ActionStep::OpenUrl("https://earshot.tv".into()),
+        ),
+        (
+            "to open earshot.tv when I say voice home",
+            "voice home",
+            ActionStep::OpenUrl("https://earshot.tv".into()),
+        ),
+        (
+            "to save when I say save my work",
+            "save my work",
+            ActionStep::Menu(vec!["File".into(), "Save".into()]),
+        ),
+    ] {
+        let lesson = VoiceCommandsLogic::spoken_lesson(request, &matcher).unwrap();
+        assert_eq!(lesson.phrase, phrase);
+        if matches!(step, ActionStep::Menu(_)) {
+            assert!(lesson.action.applies("com.apple.Safari", None));
+            assert!(!lesson.action.applies("com.apple.Notes", None));
+        }
+        assert_eq!(lesson.action.steps, [step]);
+    }
+}
+
+#[test]
+fn invalid_spoken_commands_never_execute_or_mutate_the_library() {
+    let mut store = EarshotStore::default();
+    let matcher = command_fixture(&store);
+    for request in [
+        "",
+        "to",
+        "when I say",
+        "when I say hello",
+        "to open Notes when I say",
+        "to open Notes called",
+        "to print when I say paper",
+        "to open a missing app when I say launch",
+        "to open Notes when I say open Safari",
+        "to open Notes when I say save",
+        "to open Notes when I say add a command",
+        "to open example.com in Safari when I say web",
+    ] {
+        let notice = store.add_spoken_command(request, &matcher, CfDate::now());
+        assert_eq!(notice.kind, "error", "{request}");
+        assert!(notice.learned.is_none());
+        assert!(store.actions.is_empty());
+    }
+    for other in [
+        "open Safari",
+        "make an actionable list",
+        "add a commandment",
+        "please add a command",
+    ] {
+        assert!(VoiceCommandsLogic::action_request(other).is_none());
+    }
+}
+
+#[test]
+fn spoken_alias_persists_blocks_conflicts_and_undo_restores_or_removes() {
+    let dir = temp_dir("voice-library");
+    let mut store = EarshotStore::new_in_memory();
+    store.root_dir = Some(dir.clone());
+    let now = CfDate::now();
+    let add = |store: &mut EarshotStore, request: &str| {
+        store.add_spoken_command(request, &command_fixture(store), now)
+    };
+    let first = add(&mut store, "to open Notes when I say brainstorm");
+    assert_eq!(first.text, "Added “Open Notes” · say “brainstorm”");
+    let file = first.learned.as_ref().unwrap().file.clone();
+    let original = std::fs::read(&file).unwrap();
+    let mut restored = EarshotStore::new_in_memory();
+    restored.root_dir = Some(dir.clone());
+    restored.reload_actions();
+    assert!(
+        matches!(command_fixture(&restored).match_utterance("Brainstorm!"),
+        Some(CommandMatch::Action(a, _)) if a.steps == [ActionStep::OpenApp("Notes".into())])
+    );
+    for alias in ["open Notes", "open Safari"] {
+        assert_eq!(
+            add(&mut restored, &format!("to {alias} when I say BRAINSTORM")).kind,
+            "error"
+        );
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    restored.overlay.notice = Some(add(&mut restored, "to open Notes when I say sketch pad"));
+    assert_eq!(restored.actions.len(), 1);
+    assert!(command_fixture(&restored)
+        .match_utterance("sketch pad")
+        .is_some());
+    assert!(restored.op_overlay_undo_learned().ok);
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    restored.overlay.notice = Some(first);
+    assert!(restored.op_overlay_undo_learned().ok);
+    assert!(!file.exists());
+    assert!(restored.actions.is_empty());
+    let pending = add(&mut restored, "to open Calendar when I say schedule");
+    let path = pending.learned.as_ref().unwrap().file.clone();
+    restored.overlay.notice = Some(pending);
+    let mut changed = restored.actions[0].action.clone();
+    changed.name = "New title".into();
+    ActionLibrary::new(dir.join("Actions"))
+        .save(&changed, &path)
+        .unwrap();
+    assert!(!restored.op_overlay_undo_learned().ok);
+    assert_eq!(restored.actions[0].action.name, "New title");
+    std::fs::remove_dir_all(dir).unwrap();
+}
