@@ -20,7 +20,8 @@ internal static partial class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if (args is ["--test"]) return SelfTest();
+        if (args is ["--test"]) return SelfTest(null);
+        if (args is ["--test", var shots]) return SelfTest(shots);
         // A GUI executable has no console code page. Only use its redirected
         // standard handles, explicitly encoded as UTF-8 with no BOM.
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);

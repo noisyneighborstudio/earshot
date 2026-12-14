@@ -11,3 +11,20 @@ test "Windows settings offer function keys without Mac keyboard controls"
   type "settings-hotkey" "rightCommand"
   clock data
   expect state snap.hotkeyLabel == "F10"
+
+test "Windows tray dismisses on Escape and when opening the main window"
+  size 1140x720
+  at "/?scenario=populated"
+  clock data
+  tap "status-item"
+  clock settle
+  expect open "tray-menu"
+  back
+  clock settle
+  expect closed "tray-menu"
+  tap "status-item"
+  clock settle
+  tap "tray-open-home"
+  clock settle
+  expect closed "tray-menu"
+  expect tree has "home-screen"

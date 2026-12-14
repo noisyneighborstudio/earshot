@@ -526,3 +526,55 @@ component TrayBar
             press=onQuit,
             buttonTestId="tray-quit"
           )
+
+// A status button with a menu target and no press handler lets the Windows
+// host own the flyout, keyboard navigation, activation dismissal and Exit.
+component WindowsTray
+  props
+    snap: AppSnapshot
+    onGrant: action
+    onRecordStart: action
+    onRecordStop: action
+    onToggleComputerAudio: action
+    onCopy: action
+    onOpenHome: action
+    onOpenMeetings: action
+    onOpenDictations: action
+    onOpenSettings: action
+  view
+    box
+      button -exact-menu="status" id="status-item" testId="status-item"
+        popovertarget="tray-popover" aria-label="Earshot"
+        image menuBarSymbol(snap.menuBarIcon) width=18 height=18
+      column id="tray-popover" popover="auto" role="menu" aria-label="Earshot" testId="tray-menu"
+        text "Earshot" testId="tray-title"
+        button press=onOpenHome testId="tray-open-home"
+          text "Open Earshot"
+        column role="group" aria-label=snap.trayStatusLabel testId="tray-meeting-card"
+          if snap.recorderState == "recording"
+            button press=onRecordStop testId="tray-stop-btn"
+              text "Stop & Write Notes"
+          else if snap.recorderState == "idle"
+            button press=onRecordStart testId="tray-record-btn"
+              text (snap.recordButtonTitle == "" ? "Record Note" : snap.recordButtonTitle)
+            if snap.showComputerAudioToggle
+              button role="menuitemcheckbox" aria-checked=snap.noteIncludesComputerAudio
+                press=onToggleComputerAudio(not snap.noteIncludesComputerAudio)
+                testId="tray-computer-audio"
+                text "Include computer audio"
+          if not snap.micGranted
+            button press=onGrant("microphone")
+              text "Allow microphone access…"
+          button press=onOpenMeetings testId="tray-open-meetings"
+            text "Meetings"
+        column role="group" aria-label=`Hold ${snap.hotkeyShort} to dictate` testId="tray-hotkey-card"
+          button press=onOpenDictations testId="tray-open-dictations"
+            text "Dictations"
+        if snap.history.length > 0
+          column role="group" aria-label="Copy recent dictation" testId="tray-recent"
+            for entry in snap.history.slice(0, 3) key=entry.id
+              button press=onCopy(entry.id, entry.display) testId=`tray-history-${entry.id}`
+                text (entry.display.length > 52 ? entry.display.slice(0, 51) + "…" : entry.display)
+        hr
+        button press=onOpenSettings testId="tray-open-settings"
+          text "Settings…"

@@ -8,7 +8,7 @@ use OverlayWindow, PillWindow from "./pills.contract"
 use ActionItemsScreen, DictationsScreen, DictionaryScreen, ScreensDialogs from "./screens.contract"
 use EditorPhraseLine, EditorStepLine, SettingsModals, SettingsWindow, buildVoiceActionJson from "./settings.contract"
 use AppSidebar, SidebarMenusAndModals from "./sidebar.contract"
-use TrayBar from "./tray.contract"
+use TrayBar, WindowsTray from "./tray.contract"
 
 routes nav
   home "/"
@@ -304,9 +304,11 @@ component App
       copiedTrayId = ""
     send act = dispatchAction("tray_open_state", e.newState == "open" ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
 
+  action openSettingsFromTray
+    focus()
+    nav = replace(nav, "/settings")
+
   action toggleTray
-    if snap.isWindows
-      focus()
     togglePopover("tray-popover", source="status-item")
 
   action quitApp
@@ -948,6 +950,10 @@ component App
         if e.name == "settings"
           column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
             head title="Settings"
+            if snap.isWindows and (page.name == "" or page.name == "main")
+              row padding="6px 12px"
+                button press=selectSection("home") testId="settings-back-home"
+                  text "Back to Earshot"
             SettingsWindow(
               snap=snap,
               tab=settingsTab,
@@ -1110,23 +1116,37 @@ component App
               )
 
       if page.name == "main" or page.name == ""
-        TrayBar(
-          snap=snap,
-          copiedHistoryId=copiedTrayId,
-          onGrant=requestPerm,
-          onRecordStart=startRecording,
-          onRecordStop=stopRecording,
-          onToggleComputerAudio=toggleComputerAudio,
-          onCopy=copyFromTray,
-          onCheckUpdates=checkUpdates,
-          onOpenHome=openHomeFromTray,
-          onOpenMeetings=openMeetingsFromTray,
-          onOpenDictations=openDictationsFromTray,
-          onHideTray=hideTrayPopover,
-          onToggleTray=toggleTray,
-          onTrayToggle=onTrayToggle,
-          onQuit=quitApp
-        )
+        if snap.isWindows
+          WindowsTray(
+            snap=snap,
+            onGrant=requestPerm,
+            onRecordStart=startRecording,
+            onRecordStop=stopRecording,
+            onToggleComputerAudio=toggleComputerAudio,
+            onCopy=copyFromTray,
+            onOpenHome=openHomeFromTray,
+            onOpenMeetings=openMeetingsFromTray,
+            onOpenDictations=openDictationsFromTray,
+            onOpenSettings=openSettingsFromTray
+          )
+        else
+          TrayBar(
+            snap=snap,
+            copiedHistoryId=copiedTrayId,
+            onGrant=requestPerm,
+            onRecordStart=startRecording,
+            onRecordStop=stopRecording,
+            onToggleComputerAudio=toggleComputerAudio,
+            onCopy=copyFromTray,
+            onCheckUpdates=checkUpdates,
+            onOpenHome=openHomeFromTray,
+            onOpenMeetings=openMeetingsFromTray,
+            onOpenDictations=openDictationsFromTray,
+            onHideTray=hideTrayPopover,
+            onToggleTray=toggleTray,
+            onTrayToggle=onTrayToggle,
+            onQuit=quitApp
+          )
 
       SidebarMenusAndModals(
         snap=snap,

@@ -1,17 +1,60 @@
+using System.IO;
 using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
 internal static partial class Program
 {
-    // Run without a hook, input injection, audio hardware or clipboard access.
-    static int SelfTest()
+    // Exercise the real transparent windows without installing a keyboard hook,
+    // starting audio capture, or using the clipboard.
+    static int SelfTest(string? shots)
     {
         Execute(JsonSerializer.Deserialize<JsonElement>("""["configure","rightOption",true]"""));
         if (trigger != Keys.F9 || !escape) return 1;
         var inputs = Characters("Å🚀");
         if (inputs.Length != 6 || inputs[1].Flags != 6 || inputs[4].Unicode != 0xde80) return 2;
-        var test = JsonSerializer.Deserialize<JsonElement>("""["hud",{"visible":false},{"visible":true,"mode":"recording","title":"Voice note","elapsed":"0:05","detail":"","dock":"top","bars":[0,0,0.5,0,0]}]""");
-        Execute(test);
-        if (!pill.Visible || overlay.Visible) return 3;
+        if (shots != null) Directory.CreateDirectory(shots);
+        var bars = new double[] { .35, .65, 1, .65, .35 };
+        JsonElement State(object state) => JsonSerializer.SerializeToElement(state, json);
+
+        pill.UpdatePill(State(new { visible = true, mode = "recording", title = "Voice note", elapsed = "00:35", detail = "Mic only", isNote = true, dock = "bottom", bars }));
+        if (!pill.IsVisible || overlay.IsVisible || !pill.CheckFrame(460, 48, 24, "recording", shots)) return 3;
+        pill.UpdatePill(State(new { visible = true, mode = "callPrompt", callPlatform = "Teams", dock = "top", bars }));
+        if (!pill.CheckFrame(460, 48, 24, "call", shots)) return 4;
+        pill.UpdatePill(State(new { visible = true, mode = "recording", title = "Weekly check-in", elapsed = "02:45", detail = "Maya speaking", dock = "right", bars }));
+        if (!pill.CheckFrame(240, 108, 20, "side", shots)) return 5;
         pill.Hide();
+        overlay.UpdateOverlay(State(new { visible = true, phase = "listening", partial = "Schedule a follow-up on Thursday.", bars }));
+        if (!overlay.CheckFrame(null, 44, 22, "dictation", shots)) return 6;
+        overlay.UpdateOverlay(State(new { visible = true, phase = "handsFree", hotkeyShort = "F8", bars }));
+        if (!overlay.CheckFrame(null, 44, 22, "handsfree", shots)) return 7;
+        overlay.UpdateOverlay(State(new { visible = true, phase = "listening", isCommand = true, partial = "Open my notes and add a reminder to send the updated project plan to Maya before the meeting on Thursday.", bars }));
+        if (!overlay.CheckFrame(480, null, 22, "expanded", shots)) return 8;
+        overlay.Hide();
         return 0;
+    }
+}
+
+internal partial class Hud
+{
+    internal bool CheckFrame(int? width, int? height, int radius, string name, string? shots)
+    {
+        // Freeze the entrance at its final size for a deterministic layout check.
+        Pop.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        Pop.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        UpdateLayout();
+        if (!AllowsTransparency || ShowActivated || Plate.CornerRadius.TopLeft != radius ||
+            (width.HasValue && Math.Abs(Plate.ActualWidth - width.Value) > 1) ||
+            (height.HasValue ? Math.Abs(Plate.ActualHeight - height.Value) > 1 : Plate.ActualHeight <= 44)) return false;
+        if (shots != null)
+        {
+            var bitmap = new RenderTargetBitmap((int)ActualWidth * 2, (int)ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
+            bitmap.Render(this);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(shots, name + ".png"));
+            png.Save(file);
+        }
+        return true;
     }
 }
