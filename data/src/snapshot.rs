@@ -445,6 +445,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         locale_identifier: store.settings.locale_identifier.clone(),
         locales: build_locale_options(&store.settings.locale_identifier),
         play_sounds: store.settings.play_sounds,
+        whisper_dictation: store.settings.whisper_dictation,
         meeting_mode: store.settings.meeting_mode.as_str().to_string(),
         note_includes_computer_audio: store.settings.note_includes_computer_audio,
         auto_captions: store.settings.auto_captions,

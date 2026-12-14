@@ -6,8 +6,8 @@ using System.Speech.Recognition;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
-// Each recognizer is local SAPI dictation. Only meetings with computer audio
-// enabled start a second recognizer, attached to the default render endpoint.
+// SAPI supplies live hypotheses and continuous meeting segments. For English
+// dictation, give Whisper the same microphone samples for a final pass.
 internal sealed class SpeechSession : IDisposable
 {
     readonly long id;
@@ -15,11 +15,13 @@ internal sealed class SpeechSession : IDisposable
     readonly Action completed;
     readonly SpeechRecognitionEngine mic;
     SpeechRecognitionEngine? remote;
-    LoopbackStream? loopback;
+    PcmStream? loopback, dictation;
+    readonly CancellationTokenSource cancel = new();
     string committed = "", interim = "";
-    bool disposed;
+    volatile bool disposed;
+    bool finishing;
 
-    public SpeechSession(long id, string locale, bool recording, bool computerAudio, Action completed)
+    public SpeechSession(long id, string locale, bool recording, bool computerAudio, bool useWhisper, Action completed)
     {
         this.id = id;
         this.recording = recording;
@@ -32,12 +34,26 @@ internal sealed class SpeechSession : IDisposable
         try
         {
             mic.AudioLevelUpdated += (_, e) => Emit("level", e.AudioLevel / 100.0);
-            mic.SetInputToDefaultAudioDevice();
+            if (!recording && useWhisper && culture.TwoLetterISOLanguageName == "en" && Whisper.Available)
+            {
+                try
+                {
+                    dictation = new PcmStream(new NAudio.CoreAudioApi.WasapiCapture(), retain: true);
+                    mic.SetInputToAudioStream(dictation, PcmStream.Format);
+                }
+                catch
+                {
+                    dictation?.Dispose();
+                    dictation = null;
+                    mic.SetInputToDefaultAudioDevice();
+                }
+            }
+            else mic.SetInputToDefaultAudioDevice();
             if (computerAudio && recording)
             {
                 remote = Recognizer(info, true);
-                loopback = new LoopbackStream();
-                remote.SetInputToAudioStream(loopback, new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+                loopback = new PcmStream(new WasapiLoopbackCapture());
+                remote.SetInputToAudioStream(loopback, PcmStream.Format);
                 remote.RecognizeAsync(RecognizeMode.Multiple);
             }
             mic.RecognizeAsync(RecognizeMode.Multiple);
@@ -70,20 +86,39 @@ internal sealed class SpeechSession : IDisposable
                 Emit("partial", committed);
             }
         };
-        engine.RecognizeCompleted += (_, e) =>
+        engine.RecognizeCompleted += async (_, e) =>
         {
-            if (disposed || e.Cancelled) return;
+            if (disposed || (e.Cancelled && !finishing)) return;
             if (e.Error != null || recording) Emit("error", e.Error?.Message ?? "Windows audio capture stopped.");
-            else Emit("final", (committed + " " + interim).Trim());
+            else
+            {
+                string preview = (committed + " " + interim).Trim();
+                // Require speech evidence before asking a generative recognizer
+                // for text, particularly when the hotkey was pressed in silence.
+                var pcm = preview.Length > 0 ? dictation?.Samples() : null;
+                var result = pcm == null ? null : await Whisper.Transcribe(pcm, cancel.Token);
+                if (disposed) return;
+                Emit("final", result ?? preview);
+            }
             completed();
         };
         return engine;
     }
 
-    public void Finish() => mic.RecognizeAsyncStop();
+    public void Finish()
+    {
+        finishing = true;
+        // The stream drains its queued samples, then signals end of input to SAPI.
+        if (dictation != null) dictation.Finish();
+        else mic.RecognizeAsyncStop();
+    }
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
+        cancel.Cancel();
+        cancel.Dispose();
+        dictation?.Dispose();
         loopback?.Dispose();
         remote?.Dispose();
         mic.Dispose();
@@ -92,13 +127,30 @@ internal sealed class SpeechSession : IDisposable
 
 // WASAPI supplies interleaved samples at the device rate. Downmix and
 // resample to 16 kHz mono PCM. A temporary gap must not look like EOF to SAPI.
-internal sealed class LoopbackStream : Stream
+internal sealed class PcmStream : Stream
 {
-    readonly WasapiLoopbackCapture capture = new();
+    public static SpeechAudioFormatInfo Format => new(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
+    readonly IWaveIn capture;
+    // Bound memory for long hands-free sessions. Above five minutes retain
+    // the complete SAPI transcript instead of transcribing a truncated clip.
+    const int MaxBytes = 5 * 60 * 16000 * 2;
+    MemoryStream? samples;
+    bool closed;
     readonly BlockingCollection<byte[]> blocks = new(64);
     byte[] current = [];
     int offset;
-    public LoopbackStream()
+    public byte[]? Samples() => samples?.ToArray();
+    public void Finish() => capture.StopRecording();
+
+    public PcmStream(IWaveIn device, bool retain = false)
+    {
+        capture = device;
+        if (retain) samples = new MemoryStream();
+        try { Start(); }
+        catch { Dispose(); throw; }
+    }
+
+    void Start()
     {
         var input = new BufferedWaveProvider(capture.WaveFormat) { ReadFully = false };
         ISampleProvider source = input.ToSampleProvider();
@@ -115,6 +167,11 @@ internal sealed class LoopbackStream : Stream
             int n;
             while ((n = output.Read(buffer, 0, buffer.Length)) > 0)
             {
+                if (samples != null)
+                {
+                    if (samples.Length + n <= MaxBytes) samples.Write(buffer, 0, n);
+                    else { samples.Dispose(); samples = null; }
+                }
                 try { blocks.TryAdd(buffer[..n]); }
                 catch (InvalidOperationException) { break; }
             }
@@ -122,32 +179,47 @@ internal sealed class LoopbackStream : Stream
         capture.RecordingStopped += (_, _) => blocks.CompleteAdding();
         capture.StartRecording();
     }
+    // System.Speech wraps the input in an IStream. It queries Length and
+    // Position even on a non-seekable stream, and a short read signals EOF.
+    long position;
     public override int Read(byte[] buffer, int index, int count)
     {
-        if (count == 0) return 0;
-        if (offset == current.Length)
+        int total = 0;
+        while (total < count)
         {
-            if (!blocks.TryTake(out var next, Timeout.Infinite)) return 0;
-            current = next;
-            offset = 0;
+            if (offset == current.Length)
+            {
+                if (!blocks.TryTake(out var next, Timeout.Infinite)) break;
+                current = next;
+                offset = 0;
+            }
+            int n = Math.Min(count - total, current.Length - offset);
+            Array.Copy(current, offset, buffer, index + total, n);
+            offset += n;
+            total += n;
         }
-        int n = Math.Min(count, current.Length - offset);
-        Array.Copy(current, offset, buffer, index, n);
-        offset += n;
-        return n;
+        position += total;
+        return total;
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { blocks.CompleteAdding(); capture.Dispose(); }
+        if (disposing && !closed)
+        {
+            closed = true;
+            blocks.CompleteAdding();
+            capture.Dispose();
+        }
         base.Dispose(disposing);
     }
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Length => long.MaxValue;
+    public override long Position { get => position; set => throw new NotSupportedException(); }
     public override void Flush() { }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin) =>
+        (origin == SeekOrigin.Current && offset == 0) || (origin == SeekOrigin.Begin && offset == position)
+            ? position : throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

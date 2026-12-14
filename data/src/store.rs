@@ -33,6 +33,8 @@ pub struct AppSettingsState {
     pub locale_identifier: String,
     #[serde(default = "default_true")]
     pub play_sounds: bool,
+    #[serde(default = "default_true")]
+    pub whisper_dictation: bool,
     #[serde(default)]
     pub note_includes_computer_audio: bool,
     #[serde(default = "default_true")]
@@ -86,6 +88,7 @@ impl Default for AppSettingsState {
             hotkey: Hotkey::Fn,
             locale_identifier: "en_US".to_string(),
             play_sounds: true,
+            whisper_dictation: true,
             note_includes_computer_audio: false,
             auto_captions: true,
             dictionary_text: String::new(),
@@ -189,6 +192,8 @@ impl OverlayNotice {
 #[derive(Debug, Clone)]
 pub enum SpeechCommand {
     StartDictation {
+        #[cfg(windows)]
+        whisper: bool,
         locale: String,
         vocab: Vec<String>,
     },
@@ -381,8 +386,14 @@ impl EarshotStore {
         if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
             return;
         }
+        self.apply_windows_languages(crate::windows_bridge::request(serde_json::json!([
+            "languages"
+        ])));
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn apply_windows_languages(&mut self, state: Result<serde_json::Value, String>) {
         let locale = self.settings.locale_identifier.replace('_', "-");
-        let state = crate::windows_bridge::request(serde_json::json!(["languages"]));
         self.speech_ready = state
             .as_ref()
             .ok()
@@ -1432,6 +1443,8 @@ impl EarshotStore {
                 if live_speech {
                     self.overlay.captured_focus = Some(macos_ffi::capture_focus_context());
                     self.pending_speech_cmd = Some(SpeechCommand::StartDictation {
+                        #[cfg(windows)]
+                        whisper: self.settings.whisper_dictation,
                         locale: self.settings.locale_identifier.clone(),
                         vocab: self.vocabulary().terms,
                     });

@@ -490,6 +490,7 @@ impl EarshotStore {
                     self.refresh_windows_speech();
                 }
             }
+            "whisperDictation" => self.settings.whisper_dictation = parse_bool(val),
             "playSounds" => {
                 self.settings.play_sounds = if val.is_empty() {
                     !self.settings.play_sounds

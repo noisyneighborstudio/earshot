@@ -560,6 +560,7 @@ component SettingsWindow
     onSetFnEmojiPicker: action
     onSetLocale: action
     onSetPlaySounds: action
+    onSetWhisperDictation: action
     onSetMeetingMode: action
     onSaveSummary: action
     onRefreshModels: action
@@ -801,6 +802,17 @@ component SettingsWindow
                     option "English (United States)" value=(snap.localeIdentifier == "" ? "en_US" : snap.localeIdentifier)
                   for loc in snap.locales key=loc.id
                     option loc.label value=loc.id
+              if snap.isWindows and snap.localeIdentifier.startsWith("en")
+                row gap=12 align-items="center"
+                  column flex=1 min-width=0 gap=2
+                    text "Refine dictation with Whisper"
+                    text "Windows shows live text. Whisper Base English checks the audio locally after you release the key. This can take a few seconds."
+                      font-size=11 color="-exact-secondary-label"
+                  input type="checkbox" switch
+                    checked=snap.whisperDictation
+                    change=onSetWhisperDictation
+                    aria-label="Refine dictation with Whisper"
+                    testId="settings-whisper"
               row
                 text "Play sounds"
                 input type="checkbox" switch

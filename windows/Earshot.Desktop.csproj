@@ -14,4 +14,7 @@
     <PackageReference Include="System.Speech" Version="10.0.0" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
+  <Target Name="PackageWhisper" AfterTargets="Publish">
+    <Exec Command="bun &quot;$(MSBuildProjectDirectory)/stage-whisper.mjs&quot; &quot;$(PublishDir).&quot;" />
+  </Target>
 </Project>

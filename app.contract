@@ -712,6 +712,9 @@ component App
   action setLocaleSetting(v: string)
     send act = dispatchAction("set_setting", "locale", v, "", time.epochAtZero + round(performanceNow()))
 
+  action setWhisperDictation(on: bool)
+    send act = dispatchAction("set_setting", "whisperDictation", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
+
   action setPlaySounds(on: bool)
     send act = dispatchAction("set_setting", "playSounds", on ? "true" : "false", "", time.epochAtZero + round(performanceNow()))
 
@@ -964,6 +967,7 @@ component App
               onSetFnEmojiPicker=setFnEmojiPicker,
               onSetLocale=setLocaleSetting,
               onSetPlaySounds=setPlaySounds,
+              onSetWhisperDictation=setWhisperDictation,
               onSetMeetingMode=setMeetingMode,
               onSaveSummary=saveSummary,
               onRefreshModels=refreshModels,

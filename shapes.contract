@@ -284,6 +284,7 @@ shape AppSnapshot
   localeIdentifier: string
   locales: LocaleOptionView[]
   playSounds: bool
+  whisperDictation: bool
   meetingMode: string
   noteIncludesComputerAudio: bool
   autoCaptions: bool

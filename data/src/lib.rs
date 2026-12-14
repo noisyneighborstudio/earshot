@@ -186,7 +186,12 @@ impl EarshotData {
             return;
         };
         match cmd {
-            store::SpeechCommand::StartDictation { locale, vocab } => {
+            store::SpeechCommand::StartDictation {
+                locale,
+                vocab,
+                #[cfg(windows)]
+                whisper,
+            } => {
                 let s_lvl = Arc::clone(store_arc);
                 let s_part = Arc::clone(store_arc);
                 let s_fin = Arc::clone(store_arc);
@@ -217,6 +222,8 @@ impl EarshotData {
                     }),
                     #[cfg(windows)]
                     computer_audio: false,
+                    #[cfg(windows)]
+                    whisper,
                     #[cfg(windows)]
                     on_other: Arc::new(|_, _| {}),
                     on_final: Arc::new(move |text, err| {
@@ -277,6 +284,8 @@ impl EarshotData {
                     }),
                     #[cfg(windows)]
                     computer_audio,
+                    #[cfg(windows)]
+                    whisper: false,
                     #[cfg(windows)]
                     on_other: {
                         let store = Arc::clone(store_arc);
@@ -620,6 +629,23 @@ impl EarshotData {
                     #[cfg(windows)]
                     {
                         woke |= captions.poll(&store_det);
+                        // A cold companion launch can outlast the initial RPC.
+                        // Retry off the UI thread, also noticing newly installed speech packs.
+                        if (ticks == 1 || ticks.is_multiple_of(30))
+                            && store_det
+                                .lock()
+                                .ok()
+                                .is_some_and(|s| s.as_ref().is_some_and(|s| !s.speech_ready))
+                        {
+                            if let Ok(languages) =
+                                windows_bridge::request(serde_json::json!(["languages"]))
+                            {
+                                if let Some(s) = store_det.lock().unwrap().as_mut() {
+                                    s.apply_windows_languages(Ok(languages));
+                                    woke = true;
+                                }
+                            }
+                        }
                     }
                     // Watch Remote MCP server / tunnel status & authorized token count every second.
                     let root_for_remote = store_det

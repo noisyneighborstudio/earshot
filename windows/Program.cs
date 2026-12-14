@@ -85,7 +85,7 @@ internal static partial class Program
             case "start":
                 var id = args[1].GetInt64();
                 sessions[id] = new SpeechSession(id, Arg(2), args[3].GetBoolean(), args[4].GetBoolean(),
-                    () => dispatcher.BeginInvoke(() => Remove(id)));
+                    args.GetArrayLength() > 5 && args[5].GetBoolean(), () => dispatcher.BeginInvoke(() => Remove(id)));
                 break;
             case "finish":
                 if (sessions.TryGetValue(args[1].GetInt64(), out var session)) session.Finish();

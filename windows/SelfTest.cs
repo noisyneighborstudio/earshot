@@ -31,6 +31,7 @@ internal static partial class Program
         overlay.UpdateOverlay(State(new { visible = true, phase = "listening", isCommand = true, partial = "Open my notes and add a reminder to send the updated project plan to Maya before the meeting on Thursday.", bars }));
         if (!overlay.CheckFrame(480, null, 22, "expanded", shots)) return 8;
         overlay.Hide();
+        if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "whisper")) && !Whisper.Available) return 9;
         return 0;
     }
 }

@@ -28,3 +28,12 @@ test "Windows tray dismisses on Escape and when opening the main window"
   clock settle
   expect closed "tray-menu"
   expect tree has "home-screen"
+
+test "Whisper refinement defaults on and can be turned off for faster dictation"
+  size 900x760
+  at "/settings?scenario=populated"
+  clock data
+  expect state snap.whisperDictation == true
+  tap "settings-whisper"
+  clock data
+  expect state snap.whisperDictation == false

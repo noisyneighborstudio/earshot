@@ -17,6 +17,8 @@ pub struct SpeechCallbacks {
     #[cfg(windows)]
     pub computer_audio: bool,
     #[cfg(windows)]
+    pub whisper: bool,
+    #[cfg(windows)]
     pub on_other: Arc<dyn Fn(String, bool) + Send + Sync>,
     pub on_level: Arc<dyn Fn(f64) + Send + Sync>,
     pub on_partial: Arc<dyn Fn(String) + Send + Sync>,

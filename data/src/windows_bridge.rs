@@ -222,7 +222,14 @@ pub fn start_session(
         post(json!(["cancel", old.id]));
     }
     send(
-        json!(["start", id, locale, recording, callbacks.computer_audio]),
+        json!([
+            "start",
+            id,
+            locale,
+            recording,
+            callbacks.computer_audio,
+            callbacks.whisper
+        ]),
         false,
     )?;
     *session = Some(Session {
@@ -259,6 +266,7 @@ mod tests {
                 id,
                 callbacks: Arc::new(SpeechCallbacks {
                     computer_audio: recording,
+                    whisper: false,
                     on_level: Arc::new(|_| {}),
                     on_partial: Arc::new(|_| {}),
                     on_final: Arc::new(move |text, _| finals.lock().unwrap().push((id, text))),
