@@ -930,7 +930,7 @@ impl CommandMatcher {
         "page",
         "file",
     ];
-    const OPEN_VERBS: [&'static str; 9] = [
+    pub(crate) const OPEN_VERBS: [&'static str; 9] = [
         "open",
         "launch",
         "start",

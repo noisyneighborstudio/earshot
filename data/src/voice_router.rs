@@ -243,74 +243,204 @@ user implies it (\"in Safari\", \"here\", \"on this site\"); omit \"when\" for a
 escape, delete, arrows, f1-f12). menu: exact titles from the app's menu items listed below.
 - Prefer menu items over keystrokes when one fits. Use only what the user asked for.";
 
+    /// Match whole words at the start only. A question *about* making a
+    /// command ("how do I create ...") must never become a write.
     pub fn action_request(utterance: &str) -> Option<String> {
         let text = Phrase::normalize(utterance);
-        const PREFIXES: [&str; 9] = [
-            "make an action",
-            "make a new action",
-            "create an action",
-            "add an action",
-            "new action",
-            "make a command",
-            "create a command",
-            "add a command",
-            "new command",
-        ];
-        for prefix in PREFIXES {
-            if text == prefix || text.starts_with(&format!("{prefix} ")) {
-                let drop_count = prefix.split(' ').count();
-                let words: Vec<&str> = utterance.split_whitespace().collect();
-                let rest = if words.len() > drop_count {
-                    words[drop_count..].join(" ")
-                } else {
-                    String::new()
-                };
-                let trimmed = rest.trim_matches(|c: char| !c.is_alphanumeric());
-                return Some(trimmed.to_string());
-            }
+        let words: Vec<_> = text.split_whitespace().collect();
+        let body = Self::creation_body(&words)?;
+
+        // Consume the same number of words in the transcript, keeping
+        // punctuation in addresses (earshot.tv) for the URL safety check.
+        let mut request = utterance;
+        for _ in 0..words.len() - body.len() {
+            request = request
+                .trim_start_matches(|c: char| !c.is_alphanumeric())
+                .trim_start_matches(char::is_alphanumeric);
         }
-        None
+        Some(
+            request
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .to_owned(),
+        )
+    }
+
+    fn creation_body<'a>(mut rest: &'a [&'a str]) -> Option<&'a [&'a str]> {
+        if let ["hey" | "ok" | "okay", tail @ ..] = rest {
+            rest = tail;
+        }
+        rest = rest.strip_prefix(&["earshot"]).unwrap_or(rest);
+        rest = rest.strip_prefix(&["please"]).unwrap_or(rest);
+        let (rest, requested) = match rest {
+            ["can" | "could" | "would" | "will", "you", tail @ ..] | ["let", "s", tail @ ..] => {
+                (tail, true)
+            }
+            ["i", "want" | "need", tail @ ..] | ["i", "d" | "would", "like", tail @ ..] => (
+                tail.strip_prefix(&["you", "to"])
+                    .or_else(|| tail.strip_prefix(&["to"]))
+                    .unwrap_or(tail),
+                true,
+            ),
+            _ => (rest, false),
+        };
+        let rest = rest.strip_prefix(&["please"]).unwrap_or(rest);
+
+        if let Some(body) = Self::explicit_command(rest, requested) {
+            return Some(body);
+        }
+
+        // A conditional instruction can teach an alias without naming the feature.
+        let (instruction, requested) = match rest {
+            ["make" | "set", "it", "so", tail @ ..] | ["remember", tail @ ..] => {
+                (tail.strip_prefix(&["that"]).unwrap_or(tail), true)
+            }
+            _ => (rest, requested),
+        };
+        let condition = instruction
+            .windows(3)
+            .position(|words| matches!(words, ["when" | "whenever" | "if", "i", "say"]))?;
+        let opening = CommandMatcher::OPEN_VERBS.iter().any(|verb| {
+            instruction
+                .iter()
+                .copied()
+                .take(verb.split_whitespace().count())
+                .eq(verb.split_whitespace())
+        });
+        (condition == 0 || requested || opening).then_some(instruction)
+    }
+
+    fn explicit_command<'a>(rest: &'a [&'a str], requested: bool) -> Option<&'a [&'a str]> {
+        let mut noun = match rest {
+            ["make" | "create" | "add" | "build" | "define" | "save" | "register", tail @ ..]
+            | ["set", "up", tail @ ..] => tail.strip_prefix(&["me"]).unwrap_or(tail),
+            ["new", ..] => rest,
+            ["a" | "an", ..] if requested => rest,
+            _ => return None,
+        };
+        if let ["a" | "an", tail @ ..] = noun {
+            noun = tail;
+        }
+        noun = noun.strip_prefix(&["new"]).unwrap_or(noun);
+        noun = noun.strip_prefix(&["custom"]).unwrap_or(noun);
+        noun = noun.strip_prefix(&["voice"]).unwrap_or(noun);
+        let ["command" | "action", tail @ ..] = noun else {
+            return None;
+        };
+        Some(tail.strip_prefix(&["for", "me"]).unwrap_or(tail))
+    }
+
+    fn lesson_target(text: &str) -> String {
+        let text = text.strip_suffix(" please").unwrap_or(text);
+        let text = ["that ", "which ", "to ", "for "]
+            .iter()
+            .find_map(|prefix| text.strip_prefix(prefix))
+            .unwrap_or(text);
+        let text = [
+            "you ",
+            "i want you to ",
+            "i d like you to ",
+            "can you ",
+            "could you ",
+            "will ",
+            "should ",
+            "then ",
+        ]
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix))
+        .unwrap_or(text);
+        let text = text.strip_prefix("please ").unwrap_or(text);
+        let (verb, object) = text.split_once(' ').unwrap_or((text, ""));
+        let base = match verb {
+            "opens" | "opening" => "open",
+            "launches" | "launching" => "launch",
+            "starts" | "starting" => "start",
+            "switches" | "switching" => "switch",
+            "goes" | "going" => "go",
+            "visits" | "visiting" => "visit",
+            "shows" | "showing" => "show",
+            "navigates" | "navigating" => "navigate",
+            "saves" | "saving" => "save",
+            _ => return text.to_owned(),
+        };
+        format!("{base} {object}").trim_end().to_owned()
     }
 
     /// Resolve a spoken alias locally. Creating it must never execute the target.
     pub fn spoken_lesson(request: &str, matcher: &CommandMatcher) -> Result<Lesson, String> {
+        let request = match request.rsplit_once(',') {
+            Some((body, ending)) if Phrase::normalize(ending) == "please" => body,
+            _ => request,
+        };
         let normalized = Phrase::normalize(request);
-        let text = normalized.strip_prefix("to ").unwrap_or(&normalized);
+        let text = ["for ", "to ", "where ", "that ", "so that ", "so "]
+            .iter()
+            .find_map(|prefix| normalized.strip_prefix(prefix))
+            .unwrap_or(&normalized);
         let example = "Try “Add a command to open Notes when I say I have an idea”.";
-        let (target, phrase) = if let Some(rest) = text
-            .strip_prefix("for when i say ")
-            .or_else(|| text.strip_prefix("when i say "))
-        {
-            // “When I say X [to] open Notes”. Only consume a connecting “to”
-            // where the rest is a command, so “time to write” stays intact.
-            rest.match_indices(' ')
-                .find_map(|(i, _)| {
+        let conditions = ["when i say", "whenever i say", "if i say"];
+        let trigger = conditions
+            .iter()
+            .find_map(|condition| text.strip_prefix(condition)?.strip_prefix(' '));
+        let name = text
+            .strip_prefix("called ")
+            .or_else(|| text.strip_prefix("named "));
+        let (target, phrase) = if let Some(rest) = trigger.or(name) {
+            // Respect an explicit boundary ("thank you, open Notes").
+            // Without punctuation, try the longest instruction first.
+            let boundary = request.rsplit_once([',', '”', '"']).and_then(|(_, after)| {
+                let after = Phrase::normalize(after);
+                rest.strip_suffix(&after)?.strip_suffix(' ').map(str::len)
+            });
+            let mut split = rest
+                .match_indices(' ')
+                .map(|(i, _)| i)
+                .filter(|&i| boundary.is_none_or(|end| end == i));
+            let (target, phrase) = split
+                .find_map(|i| {
                     let phrase = &rest[..i];
                     let suffix = &rest[i + 1..];
-                    let target = suffix.strip_prefix("to ").unwrap_or(suffix);
-                    if phrase == "to" || matcher.match_utterance(target).is_none() {
+                    if name.is_some()
+                        && !["to ", "that ", "which "]
+                            .iter()
+                            .any(|link| suffix.starts_with(link))
+                    {
                         return None;
                     }
+                    let target = Self::lesson_target(suffix);
+                    matcher.match_utterance(&target)?;
                     Some((target, phrase))
                 })
-                .ok_or(example)?
-        } else if let Some(parts) = text.rsplit_once(" when i say ") {
-            parts
-        } else if let Some(named) = text
-            .strip_prefix("called ")
-            .or_else(|| text.strip_prefix("named "))
-        {
-            let (phrase, target) = named.split_once(" to ").ok_or(example)?;
-            (target, phrase)
+                .ok_or(example)?;
+            if phrase == "to"
+                || [" don t", " do not", " not", " never"]
+                    .iter()
+                    .any(|end| phrase.ends_with(end))
+            {
+                return Err(example.into());
+            }
+            (target, Some(phrase))
         } else {
-            text.rsplit_once(" called ")
-                .or_else(|| text.rsplit_once(" named "))
-                .unwrap_or((text, text))
+            let parts = conditions
+                .iter()
+                .find_map(|condition| text.rsplit_once(&format!(" {condition} ")))
+                .or_else(|| text.rsplit_once(" and call it "))
+                .or_else(|| text.rsplit_once(" called "))
+                .or_else(|| text.rsplit_once(" named "));
+            match parts {
+                Some((instruction, phrase)) => (Self::lesson_target(instruction), Some(phrase)),
+                None => (Self::lesson_target(text), None),
+            }
         };
-        if target.is_empty() || phrase.is_empty() || target.ends_with(" when i say") {
+        let phrase = phrase.unwrap_or(&target);
+        if target.is_empty()
+            || phrase.is_empty()
+            || conditions
+                .iter()
+                .any(|condition| target.ends_with(condition))
+        {
             return Err(example.into());
         }
-        let matched = matcher.match_utterance(target).ok_or(example)?;
+        let matched = matcher.match_utterance(&target).ok_or(example)?;
         if let CommandMatch::OpenUrl { url, .. } = &matched {
             // The ordinary matcher guesses domains from words. Never persist
             // "open a missing app" as a command to visit a.missing.app.

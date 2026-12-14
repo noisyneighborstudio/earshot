@@ -1177,6 +1177,16 @@ fn spoken_command_variants_and_targets() {
     let matcher = command_fixture(&EarshotStore::default());
     for prefix in [
         "Add a command",
+        "Please add a command",
+        "Create a new command",
+        "Make a new command",
+        "Could you please set up a new voice command",
+        "Hey Earshot, can you make me a custom command",
+        "I'd like to create a voice command",
+        "I’d like a command",
+        "I want you to add an action",
+        "Let's make a new action",
+        "Would you create a command for me",
         "New command",
         "Make a command",
         "Create a command",
@@ -1205,6 +1215,11 @@ fn spoken_command_variants_and_targets() {
         }
     }
     for (request, phrase, step) in [
+        (
+            "when I say thank you, open Notes",
+            "thank you",
+            ActionStep::OpenApp("Notes".into()),
+        ),
         (
             "for when I say time to write to switch to Notes",
             "time to write",
@@ -1252,6 +1267,50 @@ fn spoken_command_variants_and_targets() {
 }
 
 #[test]
+fn conversational_command_requests_preserve_trigger_and_target() {
+    let matcher = command_fixture(&EarshotStore::default());
+    for input in [
+        "Could you make a command that opens Notes whenever I say time to write?",
+        "Please add a voice command called ‘time to write’ that launches Notes.",
+        "I need a command named time to write to open Notes",
+        "Create a command for opening Notes when I say time to write",
+        "I’d like you to create a new command that will open Notes if I say time to write.",
+        "New command—when I say time to write, please open Notes!",
+        "Make me a command where when I say time to write, open Notes",
+        "When I say time to write, I want you to open Notes.",
+        "Could you open Notes whenever I say time to write?",
+        "Open Notes when I say time to write, please.",
+        "Switch to Notes when I say time to write",
+        "I'd like you to open Notes when I say time to write",
+        "Can you make it so you open Notes when I say time to write?",
+        "Set up a command so that when I say time to write, launch Notes",
+        "Create a command to open Notes and call it time to write",
+        "Whenever I say time to write, open Notes please.",
+        "Can you make it so that when I say time to write you open Notes?",
+        "Remember that when I say time to write, switch to Notes",
+    ] {
+        let request = VoiceCommandsLogic::action_request(input).expect(input);
+        let lesson = VoiceCommandsLogic::spoken_lesson(&request, &matcher).expect(input);
+        assert_eq!(lesson.phrase, "time to write", "{input}");
+        assert_eq!(
+            lesson.action.steps,
+            [ActionStep::OpenApp("Notes".into())],
+            "{input}"
+        );
+    }
+    let request = VoiceCommandsLogic::action_request(
+        "I’d like a command that visits earshot.tv when I say voice home",
+    )
+    .unwrap();
+    let lesson = VoiceCommandsLogic::spoken_lesson(&request, &matcher).unwrap();
+    assert_eq!(lesson.phrase, "voice home");
+    assert_eq!(
+        lesson.action.steps,
+        [ActionStep::OpenUrl("https://earshot.tv".into())]
+    );
+}
+
+#[test]
 fn invalid_spoken_commands_never_execute_or_mutate_the_library() {
     let mut store = EarshotStore::default();
     let matcher = command_fixture(&store);
@@ -1266,6 +1325,11 @@ fn invalid_spoken_commands_never_execute_or_mutate_the_library() {
         "to open Notes when I say",
         "to open Notes called",
         "to print when I say paper",
+        "when I say work time, don't open Notes",
+        "when I say work time why don't you open Notes",
+        "when I say work time, why do you open Notes",
+        "to open Notes when I say please create a command",
+        "that opens a missing app whenever I say launch",
         "to open a missing app when I say launch",
         "to open Notes when I say open Safari",
         "to open Notes when I say save",
@@ -1281,7 +1345,14 @@ fn invalid_spoken_commands_never_execute_or_mutate_the_library() {
         "open Safari",
         "make an actionable list",
         "add a commandment",
-        "please add a command",
+        "how do I add a command to open Notes",
+        "can you explain how to make a command",
+        "don't create a command to open Notes",
+        "I don't want a command to open Notes",
+        "please open Notes",
+        "please add a reminder",
+        "when I sayhello open Notes",
+        "save this file",
     ] {
         assert!(VoiceCommandsLogic::action_request(other).is_none());
     }
@@ -1297,7 +1368,7 @@ fn spoken_alias_persists_blocks_conflicts_and_undo_restores_or_removes() {
         store.add_spoken_command(request, &command_fixture(store), now)
     };
     let request = VoiceCommandsLogic::action_request(
-        "add a command for when I say I have an idea to open notes",
+        "Could you set up a new voice command that opens Notes whenever I say I have an idea?",
     )
     .unwrap();
     let first = add(&mut store, &request);

@@ -20,7 +20,7 @@ Dictation uses Apple speech recognition. Earshot requests on-device recognition 
 - **Hold fn** (configurable): dictate; release to insert.
 - **Double-tap fn**: hands-free; press again to finish.
 - **Hold fn + Control (⌃)**: voice command (menu items in the frontmost app, opening apps/URLs, custom workflows).
-- **Create a voice command.** Hold fn + Control and say “Add a command to open Notes when I say I have an idea.” Release to save it. Hold fn + Control again and say “I have an idea” to open Notes. Earshot matches the action locally. Use **Undo** on the confirmation or edit the phrase in **Settings → Voice Commands**.
+- **Create a voice command.** Hold fn + Control and say “Add a command to open Notes when I say I have an idea.” You can also say “Could you make a command that opens Notes whenever I say I have an idea?” or simply “When I say I have an idea, open Notes.” Release to save it without opening Notes. Hold fn + Control again and say “I have an idea” to open Notes. Earshot matches the action locally. Use **Undo** on the confirmation or edit the phrase in **Settings → Voice Commands**.
 - **Esc** cancels an active dictation.
 - **Record Note** captures a voice note. **Record Meeting** captures a detected call. Choose **Stop & Write Notes** in Earshot or **Stop** on the floating pill. The Mac may request system audio recording permission for calls. Tell participants before recording.
 
