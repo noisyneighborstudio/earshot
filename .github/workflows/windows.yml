@@ -1,0 +1,50 @@
+name: Windows
+on:
+  push:
+    branches: [main, t3/windows-full-parity]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      EXACT: D:\exact
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      EXACT_FEEDBACK: "0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Prepare pinned Exact SDK
+        shell: pwsh
+        run: |
+          $ref = (Select-String -Path exact.mjs -Pattern '^const commit = "([0-9a-f]{40})";').Matches.Groups[1].Value
+          if (!$ref) { throw 'Missing Exact revision' }
+          New-Item -ItemType Directory $env:EXACT
+          curl.exe -fLsS --retry 3 "https://codeload.github.com/expo/exact/tar.gz/$ref" -o sdk.tar.gz
+          tar -xf sdk.tar.gz -C $env:EXACT --strip-components 1
+          if ($LASTEXITCODE) { throw 'SDK extraction failed' }
+          Remove-Item sdk.tar.gz
+          Push-Location $env:EXACT
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE) { throw 'SDK install failed' }
+          rustup show active-toolchain
+          Pop-Location
+          bun exact.mjs --help
+          if ($LASTEXITCODE) { throw 'Exact bootstrap failed' }
+          bun install --frozen-lockfile
+      - name: Build Windows app
+        run: bun exact.mjs windows
+      - name: Test Windows UI
+        run: bun exact.mjs test windows
+      - name: Test Rust data and MCP
+        run: cargo test --manifest-path .exact/shells/Cargo.toml -p earshot-data

@@ -27,6 +27,15 @@
   },
   "host": {
     "web": {},
+    "windows": {
+      "window": {
+        "width": 1140,
+        "height": 720,
+        "minWidth": 820,
+        "minHeight": 540,
+        "keepRunning": true
+      }
+    },
     "macos": {
       "minimumOS": "14.0",
       "activationPolicy": "accessory",
@@ -64,6 +73,7 @@
   "deploy": {
     "store": {
       "web": "0",
+      "windows": "0",
       "macos": "0"
     }
   },
