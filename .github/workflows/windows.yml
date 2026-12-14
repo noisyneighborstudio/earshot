@@ -71,6 +71,13 @@ jobs:
           path: dist-windows/
           include-hidden-files: true
           if-no-files-found: error
+      - name: Capture Windows screens with sample data
+        run: ./scripts/screenshots-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('windows-shots/*.png') != ''
+        with:
+          name: Earshot-Windows-screenshots
+          path: windows-shots/*.png
       - name: Test Windows UI
         run: bun exact.mjs test windows
       - name: Test Rust data and MCP
