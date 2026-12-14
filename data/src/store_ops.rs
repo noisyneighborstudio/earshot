@@ -1063,6 +1063,7 @@ impl EarshotStore {
         }
 
         // Reset clean state
+        self.set_pending_update(String::new());
         self.settings = AppSettingsState::default();
         self.audio_inputs = vec![crate::model::AudioInputDevice {
             id: 1,
@@ -1121,6 +1122,10 @@ impl EarshotStore {
 
         match name {
             "populated" | "splash" => {}
+            "update" => {
+                self.set_pending_update("1.2.3".into());
+                self.show_queued_update();
+            }
             "live" => {
                 let live_id = UpperUuid::parse("A1111111-2222-4333-8444-555555555555").unwrap();
                 let mut live = Meeting {

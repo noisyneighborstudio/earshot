@@ -145,8 +145,8 @@ impl EarshotData {
         let Some(notice) = &st.overlay.notice else {
             return;
         };
-        let seconds = if notice.learned.is_some() {
-            8 // Leave time to read a newly learned command and press Undo.
+        let seconds = if notice.learned.is_some() || notice.kind == "update" {
+            8 // Leave time to act on the notice, then keep the HUD out of the way.
         } else if notice.is_interactive() {
             return;
         } else {
@@ -519,7 +519,7 @@ impl EarshotData {
         macos_updater::start(Arc::new(move |pending_version| {
             if let Ok(mut g) = store_upd.lock() {
                 if let Some(st) = g.as_mut() {
-                    st.pending_update_version = pending_version;
+                    st.set_pending_update(pending_version);
                 }
             }
             Self::notify_changed(&changed_upd);
@@ -598,9 +598,12 @@ impl EarshotData {
                     let mut woke = false;
 
                     // Keep live recording pill elapsed timer ticking smoothly.
-                    if let Ok(g) = store_det.lock() {
-                        if let Some(s) = g.as_ref() {
-                            if s.recorder.state == store::RecorderState::Recording {
+                    if let Ok(mut g) = store_det.lock() {
+                        if let Some(s) = g.as_mut() {
+                            if s.show_queued_update() {
+                                Self::schedule_notice_dismissal(s, &store_det, &changed_det);
+                                woke = true;
+                            } else if s.recorder.state == store::RecorderState::Recording {
                                 s.sync_native_panels();
                             }
                         }
@@ -672,6 +675,7 @@ impl EarshotData {
                         {
                             if let Ok(mut g) = store_det.lock() {
                                 if let Some(s) = g.as_mut() {
+                                    s.dismiss_update_notice();
                                     s.recorder.detected_call = Some(call.clone());
                                     match s.settings.meeting_mode {
                                         model::MeetingMode::Ask => {

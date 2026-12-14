@@ -145,7 +145,8 @@ mod macos_impl {
         } else {
             false
         };
-        if !user_initiated && !update.is_null() {
+        // Immediate-focus updates already have Sparkle's own foreground dialog.
+        if !handle_showing && !user_initiated && !update.is_null() {
             let ver_ns: Id = msg0(update, sel(c"displayVersionString"));
             if let Some(ver) = from_nsstring(ver_ns) {
                 if !ver.trim().is_empty() {

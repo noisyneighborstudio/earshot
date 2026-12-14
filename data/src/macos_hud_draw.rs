@@ -617,6 +617,8 @@ pub(crate) unsafe fn draw_overlay_pill(
     let white = color_rgba(1.0, 1.0, 1.0, alpha);
     let muted = color_rgba(1.0, 1.0, 1.0, 0.82 * alpha);
     let cyan = color_rgba(0.35, 0.78, 0.98, alpha);
+    const UPDATE_ACTIONS: [(&str, &str); 2] =
+        [("Later", "dismiss_update"), ("Review", "check_updates")];
     let purple = color_rgba(0.78, 0.55, 1.0, alpha);
 
     let hands_free = ov.phase == "handsFree";
@@ -671,6 +673,11 @@ pub(crate) unsafe fn draw_overlay_pill(
     } else if !ov.notice_kind.is_empty() {
         let btn_attrs = text_attrs(font11_sb, white, false);
         let mut btns_w = 0.0;
+        if ov.notice_kind == "update" {
+            for (label, _) in UPDATE_ACTIONS {
+                btns_w += measure_text(label, btn_attrs).width + 20.0 + 8.0;
+            }
+        }
         if !ov.offer_phrase.is_empty() {
             let lbl = format!("Remember “{}”", ov.offer_phrase);
             btns_w += measure_text(&lbl, btn_attrs).width + 20.0 + 8.0;
@@ -1073,11 +1080,18 @@ pub(crate) unsafe fn draw_overlay_pill(
             "clipboard" => ("doc.on.clipboard", color_rgba(1.0, 0.58, 0.0, alpha)),
             "error" => ("exclamationmark.circle", color_rgba(1.0, 0.41, 0.38, alpha)),
             "question" => ("questionmark.circle.fill", purple),
+            "update" => ("arrow.down.circle.fill", cyan),
             _ => ("checkmark.circle.fill", purple),
         };
         let attrs = text_attrs(font14, white, true);
         let btn_attrs = text_attrs(font11_sb, white, false);
         let mut btns: Vec<(String, String, String, f64)> = Vec::new();
+        if ov.notice_kind == "update" {
+            for (label, op) in UPDATE_ACTIONS {
+                let bw = measure_text(label, btn_attrs).width + 20.0;
+                btns.push((label.into(), op.into(), String::new(), bw));
+            }
+        }
         if !ov.offer_phrase.is_empty() {
             let lbl = format!("Remember “{}”", ov.offer_phrase);
             let bw = measure_text(&lbl, btn_attrs).width + 20.0;
@@ -1153,12 +1167,22 @@ pub(crate) unsafe fn draw_overlay_pill(
                     height: 26.0,
                 },
             };
-            let bg_a = if pressed_hit_idx == Some(idx) {
-                0.28
+            let pressed = pressed_hit_idx == Some(idx);
+            let (fill, btn_attrs) = if op == "check_updates" {
+                let fill = if pressed {
+                    color_rgba(0.27, 0.65, 0.85, alpha)
+                } else {
+                    cyan
+                };
+                (
+                    fill,
+                    text_attrs(font11_sb, color_rgba(0.08, 0.1, 0.12, alpha), false),
+                )
             } else {
-                0.16
+                let opacity = if pressed { 0.28 } else { 0.16 };
+                (color_rgba(1.0, 1.0, 1.0, opacity * alpha), btn_attrs)
             };
-            fill_rounded_rect(brect, 13.0, color_rgba(1.0, 1.0, 1.0, bg_a * alpha));
+            fill_rounded_rect(brect, 13.0, fill);
             let s = measure_text(&lbl, btn_attrs);
             draw_text_in_rect(
                 &lbl,

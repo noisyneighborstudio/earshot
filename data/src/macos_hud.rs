@@ -22,7 +22,7 @@ pub struct HudOverlayState {
     pub partial: String,
     pub hotkey_short: String,
     pub bars: [f64; 5],
-    pub notice_kind: String, // "" | "done" | "clipboard" | "error" | "question"
+    pub notice_kind: String, // "" | "done" | "clipboard" | "error" | "question" | "update"
     pub notice_text: String,
     pub offer_phrase: String,
     pub has_edit: bool,

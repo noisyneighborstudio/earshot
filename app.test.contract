@@ -295,3 +295,36 @@ test "cloud access starts on Connect and keeps the access code in Advanced"
   expect tree missing "cloud-approval"
   tap "agents-advanced"
   expect tree has "remote-mcp-toggle"
+
+test "pending updates can be reviewed from the menu bar"
+  size 1140x720
+  at "/?scenario=update"
+  clock data
+  expect state snap.menuBarIcon == "MenuBarUpdate"
+  tap "status-item"
+  clock settle
+  expect text "tray-update-version" == "Earshot 1.2.3 available"
+  expect enabled "tray-update"
+  type "tray-update" key "Space"
+  clock data
+  expect state snap.menuBarIcon == "MenuBarIdle"
+  expect state snap.pendingUpdateVersion == ""
+
+test "Later dismisses only the floating update reminder"
+  size 580x100
+  at "/overlay?scenario=update"
+  clock data
+  expect text "overlay-notice-text" == "Earshot 1.2.3 available"
+  tap "overlay-update-later"
+  clock data
+  expect tree missing "overlay-update-review"
+  expect state snap.menuBarIcon == "MenuBarUpdate"
+
+test "Review clears the reminder and pending update"
+  size 580x100
+  at "/overlay?scenario=update"
+  clock data
+  tap "overlay-update-review"
+  clock data
+  expect state snap.pendingUpdateVersion == ""
+  expect state snap.overlay.visible == false

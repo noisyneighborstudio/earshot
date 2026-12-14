@@ -547,6 +547,61 @@ fn agent_setup_links_and_statuses() {
 }
 
 #[test]
+fn update_reminder_waits_for_idle_and_leaves_the_badge_until_review() {
+    use crate::store::{OverlayPhase, RecorderState};
+
+    let mut store = EarshotStore::new_in_memory();
+    let now = 1_765_400_000_000.0;
+    store.set_pending_update("1.2.3".into());
+    assert!(!store.show_queued_update()); // Startup greeting
+    store.overlay.is_greeting = false;
+    store.recorder.state = RecorderState::Recording;
+    assert_eq!(
+        build_snapshot(&store, now).menu_bar_icon,
+        "MenuBarRecording"
+    );
+    assert!(!store.show_queued_update());
+    store.recorder.state = RecorderState::Idle;
+    store.overlay.phase = OverlayPhase::Listening;
+    assert_eq!(
+        build_snapshot(&store, now).menu_bar_icon,
+        "MenuBarDictating"
+    );
+    assert!(!store.show_queued_update());
+
+    store.overlay.phase = OverlayPhase::Idle;
+    assert!(store.show_queued_update());
+    let snap = build_snapshot(&store, now);
+    assert!(snap.overlay.interactive);
+    assert_eq!(snap.overlay.notice_kind, "update");
+    store.dispatch_action("dismiss_update", "", "", "", now);
+    store.set_pending_update("1.2.3".into());
+    assert!(!store.show_queued_update());
+    assert_eq!(build_snapshot(&store, now).menu_bar_icon, "MenuBarUpdate");
+
+    store.set_pending_update("1.2.4".into());
+    assert!(store.show_queued_update());
+    store.set_pending_update(String::new()); // Sparkle finished the session.
+    let snap = build_snapshot(&store, now);
+    assert!(!snap.overlay.visible);
+    assert_eq!(snap.menu_bar_icon, "MenuBarIdle");
+}
+
+#[test]
+fn update_callbacks_leave_other_notices_alone() {
+    let mut store = EarshotStore::new_in_memory();
+    let now = 1_765_400_000_000.0;
+    store.dispatch_action("seed_scenario", "overlay_notice", "", "", now);
+    let notice = build_snapshot(&store, now).overlay.notice_text;
+    store.set_pending_update("1.2.3".into());
+    assert!(!store.show_queued_update());
+    store.set_pending_update(String::new());
+    assert_eq!(build_snapshot(&store, now).overlay.notice_text, notice);
+    store.overlay.notice = None;
+    assert!(!store.show_queued_update());
+}
+
+#[test]
 fn earshot_store_scenarios_and_snapshots() {
     let mut store = EarshotStore::new_in_memory();
     let now_ms = 1_765_400_000_000.0;
