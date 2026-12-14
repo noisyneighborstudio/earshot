@@ -2,9 +2,10 @@
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
 const demo = document.querySelector('#demo')
-const buttons = [...demo.querySelectorAll('.modes button')]
+const modes = demo.querySelector('.modes')
+const buttons = [...modes.querySelectorAll('button')]
 const windows = demo.querySelectorAll('.window')
-const captions = demo.querySelectorAll('.controls p')
+const captions = [...demo.querySelectorAll('.controls p')]
 const toggle = demo.querySelector('.controls button')
 const dictated = document.querySelector('#dictated')
 const phrase = dictated.textContent.trim()
@@ -13,9 +14,26 @@ const call = demo.querySelector('.call')
 const summary = document.querySelector('#summary')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let paused = reduced.matches
-let mode = 0
+const DICTATION = 0
+const MEETING = 1
+const COMMAND = 2
+let mode = DICTATION
 let elapsed = 0
-let phase = 0
+let countdownElapsed = 0
+let hoveringModes = false
+// Relative RMS every 40 ms from a local reading of the headline and dictation.
+// Start mid-phrase so the reduced-motion still has a full waveform.
+const speechLevels = [
+  47, 82, 76, 49, 15, 75, 81, 68, 57, 42, 29, 9, 6, 6, 1, 0, 0, 0, 0, 38, 84, 88, 90, 79, 76,
+  74, 73, 66, 50, 70, 61, 50, 43, 17, 1, 0, 0, 0, 0, 0, 2, 74, 84, 84, 99, 98, 80, 74, 72, 71,
+  75, 84, 74, 61, 47, 32, 8, 0, 0, 0, 0, 22, 67, 80, 75, 37, 7, 14, 80, 100, 91, 87, 74, 25, 7,
+  74, 53, 18, 63, 77, 35, 31, 81, 76, 75, 80, 93, 85, 89, 75, 28, 51, 97, 100, 94, 93, 46, 16, 39, 69,
+  13, 7, 80, 78, 78, 44, 13, 1, 47, 73, 63, 56, 41, 28, 7, 0, 0, 0, 0, 0, 28, 77, 74, 73, 44,
+  13, 9, 75, 76, 77, 85, 23, 82, 92, 100, 92, 90, 88, 100, 90, 82, 78, 67, 10, 24, 79, 76, 25, 9, 8,
+  1, 45, 85, 59, 18, 32, 79, 73, 55, 7, 11, 47, 78, 86, 92, 80, 75, 74, 65, 59, 46, 19, 2, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+]
+let waveTime = 3900
 let width, height, paint
 
 function resize() {
@@ -33,24 +51,30 @@ function resize() {
   wave()
 }
 
+function speechLevel(time) {
+  const sample = time / 40
+  const index = Math.floor(sample)
+  const fraction = sample - index
+  const current = speechLevels[index % speechLevels.length]
+  const next = speechLevels[(index + 1) % speechLevels.length]
+  return (current + (next - current) * fraction) / 100
+}
+
 function wave() {
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = paint
   const step = width < 530 ? 6 : 9
   const line = step * 0.5
-  const bell = (x) => Math.exp(-x * x)
   ctx.beginPath()
   for (let x = line; x < width; x += step) {
     const t = x / width
-    const envelope =
-      0.13 * bell((t - 0.09) * 29) +
-      0.55 * bell((t - 0.21) * 18) +
-      0.29 * bell((t - 0.32) * 25) +
-      0.4 * bell((t - 0.73) * 24) +
-      0.72 * bell((t - 0.84) * 19) +
-      0.25 * bell((t - 0.96) * 28)
-    const amp = 0.63 + 0.23 * Math.sin(t * 91 + phase) + 0.14 * Math.sin(t * 232 - phase * 2)
-    const h = line + height * (envelope + 0.09 * Math.min(t * 10, 1)) * amp
+    // Let each syllable travel outward, with a slightly longer trail on the right.
+    const distance = Math.abs(t - 0.5)
+    const time = waveTime - distance * (t < 0.5 ? 1700 : 2050)
+    const level = 0.72 * speechLevel(time) + 0.28 * speechLevel(time - 55)
+    const taper = Math.sin(distance * Math.PI * 1.85)
+    const texture = 0.8 + 0.13 * Math.sin(x * 1.7) + 0.07 * Math.sin(x * 0.23)
+    const h = line + height * taper * texture * (0.025 + 0.82 * level)
     ctx.roundRect(x, (height - h) / 2, line, h, line / 2)
   }
   ctx.fill()
@@ -69,24 +93,34 @@ const action = hud.querySelector('.record-action')
 const recordDot = hud.querySelector('.record-dot')
 const callTitle = hud.querySelector('.call-info strong')
 const callDetail = hud.querySelector('.call-info span')
-const commandCaption = demo.querySelector('#command-caption')
 const commandApp = demo.querySelector('#command-app')
 const notebook = demo.querySelector('.notebook')
 const commandScenes = [
-  { start: 0, release: 2.4, say: 'Open Safari', result: 'Opened Safari', app: 'Safari' },
+  { start: 0, release: 1.8, say: 'Open Safari', result: 'Opened Safari', app: 'Safari' },
   {
-    start: 5.6,
-    release: 5.8,
+    start: 4.2,
+    release: 4.7,
     say: 'Add a command to open Notes when I say I have an idea',
     result: 'Added “Open Notes” · say “I have an idea”',
   },
-  { start: 15, release: 2.6, say: 'I have an idea', result: 'Open Notes', app: 'Notes' },
+  { start: 11.4, release: 2.1, say: 'I have an idea', result: 'Open Notes', app: 'Notes' },
 ]
-const stillFrames = [8400, 13300, 4600]
+// Keep every caption in the grid so changing scenes never shifts the controls.
+const commandCaptions = commandScenes.map((scene, i) => {
+  const caption = i === 0 ? captions[COMMAND] : captions[COMMAND].cloneNode(true)
+  caption.querySelector('span').textContent = scene.app === 'Notes'
+    ? 'again and say “' + scene.say + '” to open Notes.'
+    : 'and say “' + scene.say + '.”'
+  if (i > 0) toggle.before(caption)
+  return caption
+})
+let activeCaption = captions[DICTATION]
+const stillFrames = [6000, 8900, 14900]
 const meterWeights = [0.4, 0.7, 1, 0.65, 0.35]
-const durations = [10, 21, 13]
-// The clips switch speakers at 6.75s. Stop only after Alex finishes replying.
-const callTiming = { record: 2.4, reply: 6.75, stop: 8.35, end: 9, notes: 9.8 }
+const durations = [7.5, 10.5, 16]
+// Skip the opening two seconds of both clips. Alex replies at 6.75s in the source.
+const clipStart = 2
+const callTiming = { record: 1.6, reply: 6.75 - clipStart, stop: 8.35 - clipStart, end: 9 - clipStart, notes: 7.2 }
 
 for (let i = 0; i < 12; i++) {
   const spoke = spinner.appendChild(document.createElement('i'))
@@ -153,13 +187,13 @@ const participants = call.querySelectorAll('video')
 // Catch up after a slow initial download or a stalled connection.
 for (const video of participants) {
   video.addEventListener('playing', () => {
-    const time = elapsed / 1000
+    const time = clipStart + elapsed / 1000
     if (playingCall && Math.abs(video.currentTime - time) > 0.2) video.currentTime = time
   })
 }
 let playingCall = false
 function syncParticipants() {
-  const playing = mode === 2 && elapsed < callTiming.end * 1000 && demoVisible && !document.hidden && !paused
+  const playing = mode === MEETING && elapsed < callTiming.end * 1000 && demoVisible && !document.hidden && !paused
   if (playing === playingCall) return
   playingCall = playing
   for (const video of participants) {
@@ -168,19 +202,19 @@ function syncParticipants() {
       continue
     }
     video.muted = true
-    video.currentTime = elapsed / 1000
+    video.currentTime = clipStart + elapsed / 1000
     video.play().catch(() => {
       // A browser that blocks autoplay can still display the original portrait.
     })
   }
 }
-document.addEventListener('visibilitychange', syncParticipants)
 
+let showingStill = false
 let previousCaption = ''
 function render() {
   const position = elapsed / 1000
-  const meeting = mode === 2
-  const command = mode === 1
+  const meeting = mode === MEETING
+  const command = mode === COMMAND
   const sceneIndex = command ? commandScenes.findLastIndex((item) => item.start <= position) : -1
   const scene = commandScenes[sceneIndex]
   const creating = command && !scene.app
@@ -188,18 +222,25 @@ function render() {
   const sceneEnd = command ? commandScenes[sceneIndex + 1]?.start : undefined
   const duration = (sceneEnd ?? durations[mode]) - (scene?.start ?? 0)
   const available = focusLayer.clientWidth
-  buttons[mode].style.setProperty('--played', position / durations[mode])
+  const win = windows[mode]
+  const windowWidth = win.offsetWidth
+  const caption = command ? commandCaptions[sceneIndex] : captions[mode]
+  if (caption !== activeCaption) {
+    activeCaption.setAttribute('aria-hidden', 'true')
+    caption.removeAttribute('aria-hidden')
+    activeCaption = caption
+  }
+  buttons[mode].style.setProperty('--played', countdownElapsed / (durations[mode] * 1000))
   if (command) {
     const notes = scene.app === 'Notes'
     if (notebook.hidden === notes) notebook.hidden = !notes
-    windows[1].classList.toggle('show-notes', notes)
+    windows[COMMAND].classList.toggle('show-notes', notes)
     setText(commandApp, notes ? 'Notes' : 'Safari')
-    setText(commandCaption, notes ? 'again and say “' + scene.say + '” to open Notes.' : 'and say “' + scene.say + '.”')
   }
   const compact = meeting && available < 460
   hud.classList.toggle('compact', compact)
-  const release = scene?.release ?? 5.6
-  const finished = meeting ? callTiming.notes : release + 0.65
+  const release = scene?.release ?? 4.2
+  const finished = meeting ? callTiming.notes : release + 0.45
   const listening = !meeting && t < release
   const state = meeting
     ? t < callTiming.record
@@ -218,7 +259,7 @@ function render() {
   const still = reduced.matches && paused
   demo.classList.toggle('listening', listening)
 
-  if (mode === 0) setText(dictated, t >= finished ? phrase : '')
+  if (mode === DICTATION) setText(dictated, t >= finished ? phrase : '')
   if (meeting) {
     syncParticipants()
     const revealNotes = ease(t, finished, finished + 0.48)
@@ -229,10 +270,10 @@ function render() {
   }
 
   // Follow the HUD, then move the focus back to the app at the moment of action.
-  const zoomOut = creating ? duration - 0.9 : command ? finished : meeting ? callTiming.stop : 4.6
+  const zoomOut = creating ? duration - 0.9 : command ? finished : meeting ? callTiming.stop : release - 0.8
   const zoom = reduced.matches ? 0 : ease(t, 0.15, 1.05) * (1 - ease(t, zoomOut, zoomOut + 0.85))
   const pullBack = meeting
-    ? 1 - 0.85 * ease(t, callTiming.record, 3.2) * (1 - ease(t, callTiming.reply, callTiming.stop - 0.3))
+    ? 1 - 0.85 * ease(t, callTiming.record, callTiming.record + 0.8) * (1 - ease(t, callTiming.reply, callTiming.stop - 0.3))
     : 1
   const cameraWidth = creating ? 496 : scene?.app === 'Notes' ? 270 : command || compact ? 240 : 480
   const maxZoom = Math.min(command ? 1.85 : 1.42, available / cameraWidth)
@@ -245,12 +286,11 @@ function render() {
   const push = reduced.matches
     ? 0
     : ease(t, finished - 0.2, finished + 0.65) * (1 - ease(t, duration - 1.4, duration - 0.35))
-  const win = windows[mode]
-  const fadeIn = still || command ? 1 : ease(t, 0, 0.35)
+  const fadeIn = still || command || !autoAdvance ? 1 : ease(t, 0, 0.35)
   const windowVisibility = meeting ? Math.max(Number(call.style.opacity), Number(summary.style.opacity)) : 1
   win.style.opacity =
     windowVisibility * appear * fadeIn * (still ? 1 : 1 - ease(t, duration - 0.45, duration))
-  win.style.scale = 1 - 0.18 * (1 - appear) + Math.min(0.12, available / win.offsetWidth - 1) * push
+  win.style.scale = 1 - 0.18 * (1 - appear) + Math.min(0.12, available / windowWidth - 1) * push
   win.style.translate = '0 ' + (26 * (1 - appear) + 18 * push) + 'px'
 
   hud.hidden = t >= exitTime + 0.16
@@ -277,7 +317,7 @@ function render() {
     label = command ? (t < finished ? 'Working…' : scene.result) : 'Writing…'
   } else if (t >= 0.55) {
     const transcript = command ? scene.say.split(' ') : words
-    const speakingTime = command ? release - 1.25 : 4.2
+    const speakingTime = release - 1
     label = transcript.slice(0, Math.ceil(((t - 0.54) * transcript.length) / speakingTime)).join(' ')
   }
   const key = state + label + available
@@ -285,26 +325,32 @@ function render() {
     overlay(state, label, available, creating && state === 'done')
     previousCaption = key
   }
+  if (!listening) return
   const level = t < 0.55 ? 0.08 : 0.56 + 0.24 * Math.sin(t * 15) + 0.2 * Math.cos(t * 23)
   bars.forEach((bar, i) => {
-    bar.style.height = 4 + 16 * meterWeights[i] * level + 'px'
+    bar.style.transform = 'scaleY(' + (0.2 + 0.8 * meterWeights[i] * level) + ')'
   })
 }
-function select(index) {
-  if (playingCall && index === 2) {
-    for (const video of participants) video.currentTime = 0
+// Show a window immediately while a visitor scrolls toward the paused first frame.
+let autoAdvance = false
+function select(index, automatic = false) {
+  autoAdvance = automatic
+  if (playingCall && index === MEETING) {
+    for (const video of participants) video.currentTime = clipStart
   }
   mode = index
   buttons.forEach((button, i) => {
     button.setAttribute('aria-pressed', i === index)
-    windows[i].hidden = captions[i].hidden = i !== index
+    windows[i].hidden = i !== index
   })
   hud.classList.remove('expanded', 'waiting', 'added')
-  hud.classList.toggle('meeting', mode === 2)
+  hud.classList.toggle('meeting', mode === MEETING)
   hud.style.width = ''
   pointer.style.opacity = 0
   previousCaption = ''
-  elapsed = paused ? stillFrames[mode] : 0
+  showingStill = paused
+  elapsed = showingStill ? stillFrames[mode] : 0
+  countdownElapsed = 0
   syncParticipants()
   render()
 }
@@ -314,14 +360,21 @@ function syncControls() {
   toggle.querySelector('use').setAttribute('href', paused ? '#play' : '#pause')
 }
 
+// Hold the selected tab while the pointer explores the choices. Touch taps never latch.
+modes.addEventListener('pointerenter', (event) => {
+  if (event.pointerType === 'mouse') hoveringModes = true
+})
+modes.addEventListener('pointerleave', () => {
+  hoveringModes = false
+})
 buttons.forEach((button, i) => button.addEventListener('click', () => select(i)))
-document.querySelector('.watch').addEventListener('click', () => select(0))
+document.querySelector('.watch').addEventListener('click', () => select(DICTATION))
 toggle.addEventListener('click', () => {
   paused = !paused
   syncControls()
   syncParticipants()
   if (!paused) {
-    if (reduced.matches) select(mode)
+    if (showingStill) select(mode)
     start()
   }
 })
@@ -334,30 +387,50 @@ reduced.addEventListener('change', () => {
 
 let heroVisible = false
 let demoVisible = false
-let frame, previous
+let frame, previous, nextFrame
+const frameInterval = 1000 / 60
+// Advance the previous deadline, preserving fractional milliseconds between frames.
+function nextTick(deadline, interval, now) {
+  return deadline + (1 + Math.floor((now + 0.5 - deadline) / interval)) * interval
+}
 function animate(now) {
   frame = null
-  if (paused || (!heroVisible && !demoVisible)) return
-  const delta = Math.min(now - previous, 100)
-  if (delta >= 1000 / 30) {
-    previous = now
-    if (heroVisible) {
-      phase += delta * 0.0019
-      wave()
-    }
+  if (paused || document.hidden || (!heroVisible && !demoVisible)) return
+  const delta = Math.max(0, now - previous)
+  previous = now
+  if (heroVisible) waveTime += delta
+  if (demoVisible) {
+    elapsed += delta
+    if (!hoveringModes) countdownElapsed += delta
+  }
+  if (now + 0.5 >= nextFrame) {
+    nextFrame = nextTick(nextFrame, frameInterval, now)
+    if (heroVisible) wave()
     if (demoVisible) {
-      elapsed += delta
-      if (elapsed >= durations[mode] * 1000) select((mode + 1) % buttons.length)
-      else render()
+      const duration = durations[mode] * 1000
+      if (countdownElapsed >= duration) {
+        select((mode + 1) % buttons.length, true)
+      } else {
+        elapsed %= duration
+        render()
+      }
     }
   }
   frame = requestAnimationFrame(animate)
 }
 function start() {
-  if (paused || frame) return
-  previous = performance.now()
+  if (paused || document.hidden || frame || (!heroVisible && !demoVisible)) return
+  previous = nextFrame = performance.now()
   frame = requestAnimationFrame(animate)
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    cancelAnimationFrame(frame)
+    frame = null
+  }
+  syncParticipants()
+  start()
+})
 new ResizeObserver(resize).observe(canvas)
 new ResizeObserver(render).observe(focusLayer.parentElement)
 const features = document.querySelector('#features')
@@ -375,19 +448,29 @@ reveal.observe(features)
 const observer = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (entry.target === canvas) heroVisible = entry.isIntersecting
-    else demoVisible = entry.isIntersecting
+    else demoVisible = entry.intersectionRatio >= 0.5
   }
   syncParticipants()
   start()
-})
+}, { threshold: [0, 0.5] })
 observer.observe(canvas)
 observer.observe(demo.querySelector('.example'))
-select(location.hash === '#meeting-notes' ? 2 : 0)
+select(location.hash === '#meeting-notes' ? MEETING : DICTATION)
 syncControls()
 
 // The only user input accepted for install links is a managed Earshot endpoint.
 // Never store it, send it to the website, or include OAuth credentials.
 const installer = document.querySelector('#connect-agent')
+const setupOptions = installer.querySelectorAll('.setup-picker button')
+for (const option of setupOptions) {
+  option.addEventListener('click', () => {
+    for (const button of setupOptions) {
+      button.setAttribute('aria-pressed', button === option)
+      document.getElementById(button.getAttribute('aria-controls')).hidden = button !== option
+    }
+  })
+}
+
 const manualSetup = installer.querySelector('#manual-setup')
 function showLinkedGuide() {
   if (location.hash === '#remote-mcp') {
