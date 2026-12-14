@@ -376,6 +376,33 @@ impl EarshotStore {
         }
     }
 
+    #[cfg(windows)]
+    pub(crate) fn refresh_windows_speech(&mut self) {
+        if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
+            return;
+        }
+        let locale = self.settings.locale_identifier.replace('_', "-");
+        let state = crate::windows_bridge::request(serde_json::json!(["languages"]));
+        self.speech_ready = state
+            .as_ref()
+            .ok()
+            .and_then(|value| value.as_array())
+            .is_some_and(|list| {
+                list.iter().any(|value| {
+                    value
+                        .as_str()
+                        .is_some_and(|id| id.eq_ignore_ascii_case(&locale))
+                })
+            });
+        self.speech_status_text = if self.speech_ready {
+            "Windows speech ready".into()
+        } else if state.is_err() {
+            "Windows speech unavailable. Check the desktop companion.".into()
+        } else {
+            format!("Install Windows speech for {locale} or change the language in Settings.")
+        };
+    }
+
     pub fn load_from_disk(root: PathBuf) -> Self {
         let mut store = Self::new_in_memory();
         store.root_dir = Some(root.clone());
@@ -387,6 +414,9 @@ impl EarshotStore {
                 store.settings = s;
             }
         }
+
+        #[cfg(windows)]
+        store.refresh_windows_speech();
 
         // Meetings & folders
         let meetings_dir = root.join("Meetings");

@@ -49,6 +49,35 @@ pub(crate) fn has_plugin(kind: AgentKind, exe: &Path, home: &Path) -> bool {
     plugin_command(exe, home, &args).is_ok_and(|data| installed(kind, &data))
 }
 
+#[cfg(windows)]
+fn windows_catalog(app: &Path) -> Result<std::path::PathBuf, String> {
+    // Both clients cache plugins. Write a stable absolute command path without
+    // modifying the extracted app or relying on client-specific substitutions.
+    fn copy_catalog(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let dest = to.join(entry.file_name());
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                copy_catalog(&entry.path(), &dest)?;
+            } else if kind.is_file() {
+                std::fs::copy(entry.path(), dest)?;
+            }
+        }
+        Ok(())
+    }
+    let helper = app.join("earshot-mcp.exe");
+    if !helper.is_file() {
+        return Err("The Earshot MCP helper is missing.".into());
+    }
+    let catalog = crate::notes_index::NotesLibrary::data_directory().join("agent-plugins");
+    copy_catalog(&app.join("agent-plugins"), &catalog).map_err(|e| e.to_string())?;
+    let config = crate::agents_cli::AgentSetup::json_config(&helper);
+    std::fs::write(catalog.join("plugins/earshot/.mcp.json"), config).map_err(|e| e.to_string())?;
+    Ok(catalog)
+}
+
 fn change_plugin(kind: AgentKind, install: bool, app: &Path) -> Result<(), String> {
     let name = match kind {
         AgentKind::ClaudeCode => "claude",
@@ -61,11 +90,10 @@ fn change_plugin(kind: AgentKind, install: bool, app: &Path) -> Result<(), Strin
         .ok_or("Update or install the agent CLI first.")?;
     let run = |args: &[&str]| plugin_command(&exe, home, args);
     if install {
-        let catalog = if cfg!(windows) {
-            app.join("agent-plugins")
-        } else {
-            app.join("Contents/Resources/mcpb/agent-plugins")
-        };
+        #[cfg(windows)]
+        let catalog = windows_catalog(app)?;
+        #[cfg(not(windows))]
+        let catalog = app.join("Contents/Resources/mcpb/agent-plugins");
         if !catalog.join("plugins/earshot/.mcp.json").is_file() {
             return Err("This build is missing the Earshot plugin catalog.".into());
         }

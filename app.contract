@@ -135,8 +135,8 @@ component App
 
   resource time = exactTime() as shape TimeInfo
   resource page = exactPage() as shape PageInfo else empty()
-  resource micStatus = microphoneStatus() as shape MicrophoneStatus else empty()
   resource snap = loadSnapshot() with time.epochAtZero + clockTick as shape AppSnapshot else empty()
+  resource micStatus = microphoneStatus() when not snap.isWindows as shape MicrophoneStatus else empty()
   derive topEntry = top(nav)
   derive routeMeetingId = topEntry.name == "meeting" ? topEntry.params.id : ""
   derive detailTargetId = routeMeetingId != "" ? routeMeetingId : aimedMeetingId
@@ -305,6 +305,8 @@ component App
     send act = dispatchAction("tray_open_state", e.newState == "open" ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
 
   action toggleTray
+    if snap.isWindows
+      focus()
     togglePopover("tray-popover", source="status-item")
 
   action quitApp
@@ -340,7 +342,7 @@ component App
   action startRecording
     let now = time.epochAtZero + round(performanceNow())
     send act = dispatchAction("record_start", "", "", "", now)
-    if micStatus.state == "granted" and trackId == ""
+    if not snap.isWindows and micStatus.state == "granted" and trackId == ""
       send micOpened = getUserMedia(audio=true)
 
   action onMicOpened

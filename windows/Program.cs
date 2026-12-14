@@ -20,15 +20,19 @@ internal static partial class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         if (args is ["--test"]) return SelfTest();
+        // A GUI executable has no console code page. Only use its redirected
+        // standard handles, explicitly encoded as UTF-8 with no BOM.
+        using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+        using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        Console.SetOut(output);
         dispatcher.CreateControl();
         InstallHook();
         Task.Run(async () =>
         {
             try
             {
-                while (await Console.In.ReadLineAsync() is string line)
+                while (await input.ReadLineAsync() is string line)
                 {
                     var request = JsonSerializer.Deserialize<JsonElement>(line);
                     dispatcher.BeginInvoke(() => Dispatch(request));
@@ -56,7 +60,10 @@ internal static partial class Program
         {
             if (id != 0) Send("reply", id, null, e.Message);
             else if (cmd[0].GetString() is "start" or "finish")
+            {
+                Remove(cmd[1].GetInt64());
                 Send("speech", cmd[1].GetInt64(), "error", e.Message);
+            }
         }
     }
 
@@ -82,6 +89,9 @@ internal static partial class Program
                 overlay.UpdateOverlay(args[1]);
                 pill.UpdatePill(args[2]);
                 break;
+            case "languages":
+                return System.Speech.Recognition.SpeechRecognitionEngine.InstalledRecognizers()
+                    .Select(r => r.Culture.Name).ToArray();
             case "permissions":
                 const string mic = @"\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
                 bool Allowed(string key) => (string?)Registry.GetValue(key, "Value", null) != "Deny";
@@ -125,9 +135,21 @@ internal static partial class Program
                 try
                 {
                     using var p = Process.GetProcessById((int)s.GetProcessID);
-                    result.Add(new { pid = p.Id, name = p.ProcessName, title = p.MainWindowTitle });
+                    var name = p.ProcessName;
+                    var title = p.MainWindowTitle;
+                    // Chromium captures in a utility process without a window.
+                    if (name.ToLowerInvariant() is "chrome" or "msedge" or "firefox" or "brave")
+                    {
+                        foreach (var other in Process.GetProcessesByName(name))
+                        using (other)
+                        {
+                            if (other.MainWindowTitle is { Length: > 0 } tab)
+                                result.Add(new { pid = p.Id, name, title = tab });
+                        }
+                    }
+                    else result.Add(new { pid = p.Id, name, title });
                 }
-                catch (ArgumentException) { } // process exited
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // process exited
             }
         }
         return result;

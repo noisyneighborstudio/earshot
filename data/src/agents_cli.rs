@@ -918,6 +918,12 @@ pub fn list_system_shortcuts() -> Vec<String> {
         if std::env::var_os("EXACT_AGENT").is_some() || cfg!(test) {
             return vec!["Morning Standup".into(), "Focus Mode".into()];
         }
+        if cfg!(windows) {
+            return crate::macos_ffi::installed_apps_with_bundle_ids()
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+        }
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::{Mutex, OnceLock};
         use std::time::{Duration, Instant};

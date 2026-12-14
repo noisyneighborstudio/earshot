@@ -22,13 +22,14 @@ const helper = resolve(out, 'earshot-mcp.exe')
 copyFileSync(resolve(process.env.CARGO_TARGET_DIR || 'target', release ? 'release' : 'debug', 'earshot-mcp.exe'), helper)
 const catalog = resolve(out, 'agent-plugins')
 await stagePlugins(catalog)
-// The installed folder is chosen after download. The plugin locates the
-// bundled helper relative to its own root, including when cached by the CLI.
-const plugin = resolve(catalog, 'plugins/earshot')
-copyFileSync(helper, resolve(plugin, 'earshot-mcp.exe'))
-writeFileSync(resolve(plugin, '.mcp.json'), JSON.stringify({
-  mcpServers: { earshot: { command: '${CLAUDE_PLUGIN_ROOT}/earshot-mcp.exe', args: [] } },
-}))
+// The CLI registration step writes the final absolute helper path into a
+// per-user catalog after extraction, so both clients use the same binary.
+for (const file of ['.claude-plugin/marketplace.json', 'plugins/earshot/.codex-plugin/plugin.json', 'plugins/earshot/.claude-plugin/plugin.json']) {
+  const path = resolve(catalog, file)
+  const content = await Bun.file(path).text()
+  writeFileSync(path, content.replace(' on your Mac', ' on Windows').replace(' in /Applications', ' on Windows'))
+}
+writeFileSync(resolve(catalog, 'plugins/earshot/.mcp.json'), '{}')
 const stage = mkdtempSync(resolve(tmpdir(), 'earshot-extension-'))
 try {
   const manifest = await Bun.file('extension/manifest.json').json()

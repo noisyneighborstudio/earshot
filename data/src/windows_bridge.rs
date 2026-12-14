@@ -244,3 +244,42 @@ pub fn cancel(recording: bool) {
         post(json!(["cancel", session.id]));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_streams_ignore_late_events_and_keep_each_others_sessions_alive() {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        for (id, recording) in [(41, false), (42, true)] {
+            let finals = received.clone();
+            let others = received.clone();
+            *slot(recording).lock().unwrap() = Some(Session {
+                id,
+                callbacks: Arc::new(SpeechCallbacks {
+                    computer_audio: recording,
+                    on_level: Arc::new(|_| {}),
+                    on_partial: Arc::new(|_| {}),
+                    on_final: Arc::new(move |text, _| finals.lock().unwrap().push((id, text))),
+                    on_other: Arc::new(move |text, _| others.lock().unwrap().push((id, text))),
+                }),
+            });
+        }
+        dispatch(json!(["speech", 40, "final", "stale"]));
+        dispatch(json!(["speech", 42, "segment", "local"]));
+        dispatch(json!(["speech", 41, "final", "dictation"]));
+        dispatch(json!(["speech", 41, "final", "duplicate"]));
+        dispatch(json!(["speech", 42, "otherFinal", "remote"]));
+        cancel(true);
+        dispatch(json!(["speech", 42, "segment", "after cancel"]));
+        assert_eq!(
+            *received.lock().unwrap(),
+            [
+                (42, "local".into()),
+                (41, "dictation".into()),
+                (42, "remote".into())
+            ]
+        );
+    }
+}

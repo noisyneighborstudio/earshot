@@ -179,7 +179,14 @@ impl EarshotStore {
                         ActionStep::Menu(path) => {
                             let _ = macos_ffi::press_menu_item(ctx.pid, &ctx.app_name, path);
                         }
-                        ActionStep::Shortcut(_name) => {}
+                        ActionStep::Shortcut(_name) => {
+                            #[cfg(windows)]
+                            if let Some(path) =
+                                macos_ffi::installed_apps_map().get(&Phrase::normalize(_name))
+                            {
+                                let _ = macos_ffi::open_file_or_app(path);
+                            }
+                        }
                     }
                 }
                 action.name.clone()
@@ -479,6 +486,8 @@ impl EarshotStore {
             "locale" | "localeIdentifier" => {
                 if !val.trim().is_empty() {
                     self.settings.locale_identifier = val.trim().to_string();
+                    #[cfg(windows)]
+                    self.refresh_windows_speech();
                 }
             }
             "playSounds" => {
@@ -1039,16 +1048,13 @@ impl EarshotStore {
     // MARK: - Deterministic Scenarios (`seed_scenario`)
 
     pub fn seed_scenario(&mut self, name: &str, now: CfDate) -> ActionReplyData {
-        // Safety guard: never wipe the user's real ~/Library/Application Support/Earshot!
+        // Scenario setup deletes its root. Never permit this against the live library.
         if let Some(root) = &self.root_dir {
             if std::env::var_os("EXACT_AGENT").is_none()
-                && std::env::var_os("EARSHOT_DATA_DIR").is_none()
-                && root
-                    .to_string_lossy()
-                    .contains("Library/Application Support/Earshot")
+                && root == &crate::notes_index::NotesLibrary::data_directory()
             {
                 return ActionReplyData::err(
-                    "Refusing to seed test scenario over live Application Support directory.",
+                    "Refusing to seed test scenario over the live Earshot library.",
                 );
             }
             let _ = std::fs::remove_dir_all(root);

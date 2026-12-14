@@ -1210,3 +1210,58 @@ fn summary_settings_preserve_existing_preferences_and_round_trip() {
     assert_eq!(snap.summary_prompt, form["prompt"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn windows_calls_require_a_live_microphone_and_browser_call_title() {
+    let mut process = AudioProcess {
+        object_id: 0,
+        pid: 12,
+        bundle_id: "msedge.exe".into(),
+        is_running_input: true,
+        is_running_output: false,
+    };
+    let resolve = |p: &AudioProcess, title: &str| {
+        MeetingDetectorLogic::resolve(std::slice::from_ref(p), 33, None, |_| vec![title.into()])
+    };
+    assert!(resolve(&process, "Inbox").is_none());
+    assert_eq!(
+        resolve(&process, "Meet - Design review")
+            .unwrap()
+            .platform
+            .id,
+        "edge"
+    );
+    process.bundle_id = "MS-Teams.exe".into();
+    assert_eq!(resolve(&process, "").unwrap().platform.id, "teams");
+    process.is_running_input = false;
+    assert!(resolve(&process, "").is_none());
+}
+
+#[test]
+fn microphone_and_loopback_finals_only_clear_their_own_interim_text() {
+    let mut store = EarshotStore::new_in_memory();
+    store.op_record_start("call", CfDate::now());
+    store.op_transcript_chunk("me", "my draft", "partial");
+    store.op_transcript_chunk("others", "their draft", "partial");
+    store.op_transcript_chunk("me", "my words", "final");
+    assert!(store.recorder.pending_me.is_none());
+    assert_eq!(
+        store.recorder.pending_others.as_deref(),
+        Some("their draft")
+    );
+    store.op_transcript_chunk("others", "their words", "final");
+    assert!(store.recorder.pending_others.is_none());
+    let lines = &store.recorder.current.as_ref().unwrap().lines;
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].speaker, Speaker::Me);
+    assert_eq!(lines[1].speaker, Speaker::Others);
+}
+
+#[test]
+fn windows_mcp_registration_matches_json_escaped_helper_path() {
+    let helper = PathBuf::from(r"C:\Users\Renée\NN Earshot\earshot-mcp.exe");
+    assert_eq!(
+        AgentSetup::status_of_config(&AgentSetup::json_config(&helper), &helper),
+        AgentStatus::Connected
+    );
+}

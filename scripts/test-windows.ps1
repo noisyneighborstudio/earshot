@@ -4,8 +4,8 @@ $env:EARSHOT_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().
 $exe = Join-Path $dist "NN Earshot.exe"
 $desktop = Join-Path $dist "desktop/Earshot.Desktop.exe"
 try {
-  $test = Start-Process -FilePath $desktop -ArgumentList "--test" -Wait -PassThru
-  if ($test.ExitCode -ne 0) { throw "Windows desktop self-test failed ($($test.ExitCode))" }
+  $test = Start-Process -FilePath $desktop -ArgumentList "--test" -PassThru
+  if (!$test.WaitForExit(30000) -or $test.ExitCode -ne 0) { throw "Windows desktop self-test failed ($($test.ExitCode))" }
   $reply = '{"jsonrpc":"2.0","method":"tools/list","id":1}' | & "$dist/earshot-mcp.exe" | ConvertFrom-Json
   if ($reply.result.tools.name -notcontains 'search_notes') { throw 'MCP did not list search_notes' }
   $app = Start-Process -FilePath $exe -WorkingDirectory $dist -PassThru

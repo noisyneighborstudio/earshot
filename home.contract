@@ -201,6 +201,8 @@ component HomeView
             Keycap(label=keyLabel)
             text "anywhere to dictate" font-size=11 color="-exact-secondary-label"
 
+        if snap.isWindows and snap.recorderLastError != ""
+          text snap.recorderLastError font-size=12 color="status.warning" testId="windows-capture-error"
         if snap.isFirstRun
           column gap=8
             text "Get set up" font-size=13
@@ -222,19 +224,19 @@ component HomeView
               box height=1 background-color="border.hairline"
               SetupRow(
                 done=snap.axGranted,
-                title="Accessibility access",
+                title=(snap.isWindows ? "Windows app control" : "Accessibility access"),
                 grantKind="accessibility",
                 onGrant=onGrant
               )
               box height=1 background-color="border.hairline"
               SetupRow(
                 done=snap.inputGranted,
-                title="Input Monitoring access",
-                grantKind="inputMonitoring",
+                title=(snap.isWindows ? "Global keyboard shortcut" : "Input Monitoring access"),
+                grantKind=(snap.isWindows ? "" : "inputMonitoring"),
                 onGrant=onGrant
               )
               box height=1 background-color="border.hairline"
-              SetupRow(done=snap.speechReady, title=speechLabel, grantKind="", onGrant=onGrant)
+              SetupRow(done=snap.speechReady, title=speechLabel, grantKind=(snap.isWindows ? "speech" : ""), onGrant=onGrant)
               box height=1 background-color="border.hairline"
               SetupRow(
                 done=snap.summaryCliFound,

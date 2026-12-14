@@ -1358,7 +1358,7 @@ Use the Earshot tools (search_notes, get_meeting) if you need more detail.\n\n"
     pub fn data_directory() -> PathBuf {
         if let Ok(custom) = std::env::var("EARSHOT_DATA_DIR") {
             if !custom.trim().is_empty() {
-                return PathBuf::from(custom);
+                return PathBuf::from(custom.trim());
             }
         }
         #[cfg(windows)]

@@ -7,16 +7,17 @@ internal static partial class Program
 {
     delegate nint KeyboardProc(int code, nint message, nint data);
     static readonly KeyboardProc callback = Keyboard;
-    static nint hook, target;
-    static Keys trigger = Keys.F8;
-    static bool pressed, escape;
+    static volatile nint hook, target;
+    static volatile Keys trigger = Keys.F8;
+    static bool pressed;
+    static volatile bool escape;
     [DllImport("user32")] static extern nint SetWindowsHookExW(int kind, KeyboardProc proc, nint module, uint thread);
     [DllImport("kernel32")] static extern nint GetModuleHandleW(nint name);
     [DllImport("user32")] static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
     [DllImport("user32")] static extern nint GetForegroundWindow();
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
     [DllImport("user32")] static extern uint SendInput(uint count, Input[] inputs, int size);
-    [DllImport("user32")] static extern short VkKeyScanW(char ch);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern short VkKeyScanW(char ch);
 
     // The companion is published for x64. INPUT's union starts at offset 8.
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -28,7 +29,17 @@ internal static partial class Program
         [FieldOffset(12)] public uint Flags;
     }
 
-    static void InstallHook() => hook = SetWindowsHookExW(13, callback, GetModuleHandleW(0), 0);
+    // Windows removes a low-level hook when the owning thread stalls. Keep
+    // SAPI initialization, UI Automation and pipe writes off its message pump.
+    static void InstallHook()
+    {
+        var thread = new Thread(() =>
+        {
+            hook = SetWindowsHookExW(13, callback, GetModuleHandleW(0), 0);
+            if (hook != 0) Application.Run();
+        }) { IsBackground = true, Name = "Earshot shortcut" };
+        thread.Start();
+    }
 
     static nint Keyboard(int code, nint message, nint data)
     {
@@ -129,9 +140,25 @@ internal static partial class Program
         var name = process.ProcessName;
         var before = "";
         var menu = new List<string[]>();
+        string? url = null;
         try
         {
-            if (commands) menu.AddRange(Menu(window).Where(m => m.item.Current.IsEnabled).Select(m => m.path));
+            if (commands)
+            {
+                menu.AddRange(Menu(window).Where(m => m.item.Current.IsEnabled).Select(m => m.path));
+                if (name.ToLowerInvariant() is "chrome" or "msedge" or "firefox" or "brave")
+                {
+                    var address = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants,
+                        new OrCondition(new PropertyCondition(AutomationElement.AutomationIdProperty, "urlbar-input"),
+                            new PropertyCondition(AutomationElement.NameProperty, "Address and search bar")));
+                    if (address != null && address.TryGetCurrentPattern(ValuePattern.Pattern, out var field) && field is ValuePattern value)
+                    {
+                        var raw = value.Current.Value;
+                        if (!raw.Contains("://")) raw = "https://" + raw;
+                        if (Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") url = uri.AbsoluteUri;
+                    }
+                }
+            }
             else if (AutomationElement.FocusedElement is { } focus && !focus.Current.IsPassword &&
                 focus.TryGetCurrentPattern(TextPattern.Pattern, out var pattern) &&
                 ((TextPattern)pattern).GetSelection().FirstOrDefault() is { } range)
@@ -142,6 +169,6 @@ internal static partial class Program
             }
         }
         catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or COMException) { }
-        return new { pid, name, before, menu };
+        return new { pid, name, before, menu, url };
     }
 }

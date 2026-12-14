@@ -4,7 +4,18 @@
 
 Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (Contract UI and Rust). Hold a key, talk, release: Earshot transcribes with Apple speech recognition and pastes at the cursor. Choose the CLI, model and instructions for meeting summaries in Settings › Summaries.
 
-## Install and try Earshot
+## Windows 11 x64 preview
+
+Download **Earshot-Windows-x64** from a successful [Windows workflow run](https://github.com/noisyneighborstudio/earshot/actions/workflows/windows.yml). Extract the entire archive to a permanent folder before connecting agents. Run **NN Earshot.exe**. This is an unsigned development build. Keep the desktop folder, DLLs, agent catalog and MCP executable alongside the app.
+
+1. In Windows Settings, allow desktop apps to access the microphone. Under **Time & language → Language & region**, install Speech for the language selected in Earshot. The default is English (United States). Earshot uses installed desktop speech recognizers locally.
+2. In a text editor, hold **F8**, speak, and release to insert. Double-tap for hands-free mode, press again to finish, or use **Esc** to cancel. Hold **F8** and press **Ctrl** to give a voice command. Choose F9 or F10 instead in **Settings → General**. The selected key is reserved while Earshot runs.
+3. **Record Note** uses your mic by default. Meetings capture **all playback on the default audio output**, including unrelated apps. Use headphones, silence notifications and tell participants before recording. Install a summary CLI separately.
+4. Closing the window leaves Earshot running. Use the notification area to reopen or quit. The library lives in `%LOCALAPPDATA%\Earshot`. The bundled `earshot-mcp.exe` uses the same folder. Set `EARSHOT_DATA_DIR` for an isolated library.
+
+Windows uses UI Automation for the focused app and exposed menu items. Some apps do not expose menus. Input into elevated apps may be blocked. Search uses the shared text index without Apple embeddings. This preview has no automatic updates. Replace the extracted folder after quitting to update it.
+
+## Install and try Earshot on macOS
 
 The Mac download requires Apple silicon and macOS 14 or later. For a source build, see [Development](#development).
 
@@ -169,6 +180,24 @@ Example prompts:
 A meeting with status `recording` is still being recorded, or Earshot quit during it. Its transcript is partial and it has no notes yet. If a file can't be read, results list it under `unreadable_files` and leave it out.
 
 ## Development
+
+### Windows
+
+Use Windows x64 with the Visual Studio Desktop development with C++ workload, Windows SDK, rustup (MSVC), Bun 1.4.2 and .NET 10 SDK. Set `EXACT` to a checkout at the commit in `exact.mjs`. In PowerShell from the repository root run
+
+```powershell
+bun install --frozen-lockfile --cwd $env:EXACT
+bun exact.mjs --help
+bun install --frozen-lockfile
+bun run build:windows
+./scripts/test-windows.ps1
+bun exact.mjs test windows
+& ".\dist-windows\NN Earshot.exe"
+```
+
+The build script packages the Exact app, self-contained desktop companion, MCP helper and client extensions together. Use `bun run build:windows --release` for an optimized build. The smoke test uses temporary data and starts the packaged app. It does not speak into a microphone or join a meeting.
+
+### macOS
 
 Use a Mac with Xcode, Bun (CI uses 1.4.2) and rustup. Start in the repository root. Set `EXACT` to a separate checkout of [Exact](https://github.com/expo/exact) at the commit recorded in `exact.mjs`. See the [CI workflow](.github/workflows/release.yml) for the checkout and toolchain bootstrap.
 

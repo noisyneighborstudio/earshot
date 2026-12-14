@@ -313,13 +313,13 @@ component TrayBar
                 onGrant=onGrant
               )
               TrayPermissionRow(
-                title="Accessibility",
+                title=(snap.isWindows ? "App control" : "Accessibility"),
                 kind="accessibility",
                 granted=snap.axGranted,
                 onGrant=onGrant
               )
               TrayPermissionRow(
-                title="Input Monitoring",
+                title=(snap.isWindows ? "Global shortcut" : "Input Monitoring"),
                 kind="inputMonitoring",
                 granted=snap.inputGranted,
                 onGrant=onGrant
@@ -370,7 +370,7 @@ component TrayBar
                 border-radius=8
                 background-color="status.recording"
                 color="pill.fg"
-                aria-keyshortcuts="Meta+Shift+N"
+                aria-keyshortcuts="Meta+Shift+N Control+Shift+N"
                 title="Stop recording"
                 testId="tray-stop-btn"
                 row gap=6 align-items="center" justify-content="center"
@@ -383,7 +383,7 @@ component TrayBar
                 border-radius=8
                 background-color="AccentColor"
                 color="pill.fg"
-                aria-keyshortcuts="Meta+Shift+N"
+                aria-keyshortcuts="Meta+Shift+N Control+Shift+N"
                 title="Start recording"
                 testId="tray-record-btn"
                 row gap=6 align-items="center" justify-content="center"

@@ -18,8 +18,12 @@ pub fn check_permissions() -> PermissionState {
         input_monitoring: state[1] == true,
     }
 }
-pub fn request_permission(_kind: &str) {
-    post(json!(["open", "ms-settings:privacy-microphone"]));
+pub fn request_permission(kind: &str) {
+    match kind {
+        "speech" => post(json!(["open", "ms-settings:regionlanguage"])),
+        "microphone" | "mic" => post(json!(["open", "ms-settings:privacy-microphone"])),
+        _ => (),
+    }
 }
 pub fn fn_emoji_picker() -> Option<bool> {
     None

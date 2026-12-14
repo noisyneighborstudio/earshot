@@ -256,7 +256,7 @@ component AppSidebar
             border-radius=8
             background-color="status.recording"
             color="pill.fg"
-            aria-keyshortcuts="Meta+Shift+N"
+            aria-keyshortcuts="Meta+Shift+N Control+Shift+N"
             testId="sidebar-stop-btn"
             row gap=6 align-items="center" justify-content="center"
               image "symbol:stop-fill" width=11 height=11 color="pill.fg" aria-hidden=true
@@ -269,7 +269,7 @@ component AppSidebar
               border-radius=8
               background-color="AccentColor"
               color="pill.fg"
-              aria-keyshortcuts="Meta+Shift+N"
+              aria-keyshortcuts="Meta+Shift+N Control+Shift+N"
               title="Start recording"
               testId="sidebar-record-btn"
               row gap=6 align-items="center" justify-content="center"
@@ -409,7 +409,7 @@ component AppSidebar
               testId="undo-banner-text"
             button press=onUndoDelete
               buttonStyle="bordered"
-              aria-keyshortcuts="Meta+Z"
+              aria-keyshortcuts="Meta+Z Control+Z"
               testId="undo-delete-btn"
               text "Undo" font-size=11
         case none
@@ -427,7 +427,7 @@ component AppSidebar
         text "Transcribed locally" font-size=11 color="-exact-secondary-label" flex=1
         link href="/settings"
           target="settings"
-          aria-keyshortcuts="Meta+,"
+          aria-keyshortcuts="Meta+, Control+,"
           color="-exact-secondary-label"
           aria-label="Settings"
           title="Settings"
@@ -521,7 +521,7 @@ component SidebarMenusAndModals
           text "Rename…"
         button press=onToggleStar(aimedMeeting.id)
           disabled=isBusy
-          aria-keyshortcuts="Meta+D"
+          aria-keyshortcuts="Meta+D Control+D"
           popovertarget="meeting-context-menu"
           popovertargetaction="hide"
           testId="menu-toggle-star"

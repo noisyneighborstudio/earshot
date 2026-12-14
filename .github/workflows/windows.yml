@@ -45,9 +45,25 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - name: Exercise desktop controls before the native build
+        run: |
+          dotnet publish windows/Earshot.Desktop.csproj -c Release -o dist-windows/desktop
+          if ($LASTEXITCODE) { throw 'Companion build failed' }
+          $test = Start-Process ./dist-windows/desktop/Earshot.Desktop.exe -ArgumentList '--test' -PassThru
+          if (!$test.WaitForExit(30000) -or $test.ExitCode -ne 0) { throw 'Desktop self-test failed' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-x64-${{ hashFiles('exact.mjs', 'data/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            windows-x64-${{ hashFiles('exact.mjs', 'data/Cargo.toml') }}-
       - name: Build Windows app
         run: bun run build:windows
       - name: Launch Earshot and test desktop and MCP helpers
+        env:
+          EXACT_PAINTER: cpu
         run: ./scripts/test-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
