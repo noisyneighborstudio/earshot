@@ -1,5 +1,6 @@
 // The waveform and examples are illustrations. No audio input is requested.
 const canvas = document.querySelector('canvas')
+const microphone = document.querySelector('.art img')
 const ctx = canvas.getContext('2d')
 const demo = document.querySelector('#demo')
 const modes = demo.querySelector('.modes')
@@ -34,19 +35,26 @@ const speechLevels = [
   0, 0, 0, 0, 0, 0, 0, 0,
 ]
 let waveTime = 3900
-let width, height, paint
+let width, height, originX, paint
 
 function resize() {
   const scale = Math.min(devicePixelRatio, 2)
   width = canvas.clientWidth
   height = canvas.clientHeight
+  if (!width || !height) return
+  // The canvas extends past the hero on wide screens. Its two sides share
+  // the microphone's center, even as the right side grows with the viewport.
+  const bounds = canvas.getBoundingClientRect()
+  const mic = microphone.getBoundingClientRect()
+  const center = (mic.left + mic.width / 2 - bounds.left) / bounds.width
+  originX = center * width
   canvas.width = width * scale
   canvas.height = height * scale
   ctx.scale(scale, scale)
   paint = ctx.createLinearGradient(0, 0, width, 0)
   paint.addColorStop(0, '#ffc49060')
-  paint.addColorStop(0.24, '#ff672c')
-  paint.addColorStop(0.7, '#f65823')
+  paint.addColorStop(center * 0.48, '#ff672c')
+  paint.addColorStop(center + (1 - center) * 0.4, '#f65823')
   paint.addColorStop(1, '#fc9c5f')
   wave()
 }
@@ -66,16 +74,17 @@ function wave() {
   const step = width < 530 ? 6 : 9
   const line = step * 0.5
   ctx.beginPath()
-  for (let x = line; x < width; x += step) {
-    const t = x / width
+  // Align a bar with the mic instead of rounding the center to the nearest step.
+  for (let x = originX % step; x < width; x += step) {
     // Let each syllable travel outward, with a slightly longer trail on the right.
-    const distance = Math.abs(t - 0.5)
-    const time = waveTime - distance * (t < 0.5 ? 1700 : 2050)
+    const left = x < originX
+    const distance = Math.abs(x - originX) / (left ? originX : width - originX)
+    const time = waveTime - distance * (left ? 850 : 1025)
     const level = 0.72 * speechLevel(time) + 0.28 * speechLevel(time - 55)
-    const taper = Math.sin(distance * Math.PI * 1.85)
+    const taper = Math.sin(distance * Math.PI * 0.925)
     const texture = 0.8 + 0.13 * Math.sin(x * 1.7) + 0.07 * Math.sin(x * 0.23)
     const h = line + height * taper * texture * (0.025 + 0.82 * level)
-    ctx.roundRect(x, (height - h) / 2, line, h, line / 2)
+    ctx.roundRect(x - line / 2, (height - h) / 2, line, h, line / 2)
   }
   ctx.fill()
 }
@@ -431,7 +440,9 @@ document.addEventListener('visibilitychange', () => {
   syncParticipants()
   start()
 })
-new ResizeObserver(resize).observe(canvas)
+const artObserver = new ResizeObserver(resize)
+artObserver.observe(canvas)
+artObserver.observe(microphone)
 new ResizeObserver(render).observe(focusLayer.parentElement)
 const features = document.querySelector('#features')
 const reveal = new IntersectionObserver(
