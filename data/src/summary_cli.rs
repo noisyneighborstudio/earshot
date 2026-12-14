@@ -270,6 +270,41 @@ mod tests {
     }
 
     #[test]
+    fn hud_stop_starts_queued_voice_note_summary_without_another_action() {
+        use crate::store::{EarshotStore, RecorderState};
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+
+        // Test-mode record_stop normally synthesizes notes inline. Recreate the
+        // live queue at the point where the HUD has dispatched record_stop.
+        let mut job = fake_cli("summarizer", "cat >/dev/null; echo '# Friday'");
+        job.meeting.kind = Some(MeetingKind::Note);
+        let mut st = EarshotStore::new_in_memory();
+        st.save_meeting_in_list(job.meeting.clone());
+        st.recorder.current = Some(job.meeting.clone());
+        st.recorder.state = RecorderState::Summarizing;
+        st.pending_summarize = Some(job);
+        let store = Arc::new(Mutex::new(Some(st)));
+        let handler = crate::EarshotData::hud_action_handler(&store, &Arc::default());
+        handler("record_stop", "");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let guard = store.lock().unwrap();
+            let st = guard.as_ref().unwrap();
+            assert!(st.pending_summarize.is_none(), "HUD left summary queued");
+            if st.recorder.state == RecorderState::Idle {
+                assert!(st.recorder.current.is_none());
+                assert_eq!(st.meetings[0].summary.as_deref(), Some("# Friday"));
+                break;
+            }
+            drop(guard);
+            assert!(Instant::now() < deadline, "HUD stuck writing notes");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn custom_cli_receives_literal_model_prompt_context_and_transcript() {
         let mut job = fake_cli("my cli", r#"printf '[%s]\n' "$@"; cat"#);
         assert!(is_installed(&job.cli));

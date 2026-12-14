@@ -175,6 +175,17 @@ impl EarshotData {
         });
     }
 
+    // A single stop action can queue both speech cancellation and note generation.
+    // Drain both after releasing the store lock, regardless of the action source.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn drain_recorder_work(
+        store: &Arc<Mutex<Option<EarshotStore>>>,
+        changed: &Arc<Mutex<Vec<Changed>>>,
+    ) {
+        Self::drain_speech_cmd(store, changed);
+        Self::drain_summarize_job(store, changed);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn drain_speech_cmd(
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
@@ -478,22 +489,13 @@ impl EarshotData {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_live_background_services(
-        store_arc: Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: Arc<Mutex<Vec<Changed>>>,
-    ) {
-        if std::env::var_os("EXACT_AGENT").is_some() || LIVE_BG_STARTED.swap(true, Ordering::SeqCst)
-        {
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        Self::refresh_audio_inputs(&store_arc);
-        macos_speech::request_speech_authorization();
-
-        // Register HUD button action callback -> dispatches back into EarshotStore.
-        let store_hud = Arc::clone(&store_arc);
-        let changed_hud = Arc::clone(&changed_arc);
-        macos_hud::set_action_handler(Arc::new(move |op, arg| {
+    fn hud_action_handler(
+        store_arc: &Arc<Mutex<Option<EarshotStore>>>,
+        changed_arc: &Arc<Mutex<Vec<Changed>>>,
+    ) -> macos_hud::HudActionFn {
+        let store_hud = Arc::clone(store_arc);
+        let changed_hud = Arc::clone(changed_arc);
+        Arc::new(move |op, arg| {
             let now_ms = chrono::Utc::now().timestamp_millis() as f64;
             if let Ok(mut guard) = store_hud.lock() {
                 if let Some(st) = guard.as_mut() {
@@ -509,9 +511,25 @@ impl EarshotData {
                     }
                 }
             }
-            Self::drain_speech_cmd(&store_hud, &changed_hud);
+            Self::drain_recorder_work(&store_hud, &changed_hud);
             Self::notify_changed(&changed_hud);
-        }));
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_live_background_services(
+        store_arc: Arc<Mutex<Option<EarshotStore>>>,
+        changed_arc: Arc<Mutex<Vec<Changed>>>,
+    ) {
+        if std::env::var_os("EXACT_AGENT").is_some() || LIVE_BG_STARTED.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        Self::refresh_audio_inputs(&store_arc);
+        macos_speech::request_speech_authorization();
+
+        macos_hud::set_action_handler(Self::hud_action_handler(&store_arc, &changed_arc));
 
         // Start Sparkle auto-updater (release builds with SUFeedURL; gentle tray reminders).
         let store_upd = Arc::clone(&store_arc);
@@ -574,8 +592,7 @@ impl EarshotData {
                         }
                     }
                 }
-                Self::drain_speech_cmd(&store_hk, &changed_hk);
-                Self::drain_summarize_job(&store_hk, &changed_hk);
+                Self::drain_recorder_work(&store_hk, &changed_hk);
                 Self::notify_changed(&changed_hk);
             }),
         );
@@ -698,7 +715,7 @@ impl EarshotData {
                                     woke = true;
                                 }
                             }
-                            Self::drain_speech_cmd(&store_det, &changed_det);
+                            Self::drain_recorder_work(&store_det, &changed_det);
                         }
                     } else {
                         seen_streak = 0;
@@ -719,8 +736,7 @@ impl EarshotData {
                                     woke = true;
                                 }
                             }
-                            Self::drain_speech_cmd(&store_det, &changed_det);
-                            Self::drain_summarize_job(&store_det, &changed_det);
+                            Self::drain_recorder_work(&store_det, &changed_det);
                         }
                     }
                     if woke {
@@ -924,8 +940,7 @@ impl EarshotData {
                 drop(guard);
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    Self::drain_speech_cmd(&self.store, &self.changed);
-                    Self::drain_summarize_job(&self.store, &self.changed);
+                    Self::drain_recorder_work(&self.store, &self.changed);
                 }
                 Self::notify_changed(&self.changed);
                 Ok(snapshot::to_action_reply(reply).to_value())
