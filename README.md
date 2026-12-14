@@ -222,7 +222,9 @@ Run `bun run build:site` with Bun, zip and unzip, then serve `dist.site/` on a s
 
 ### Deploy earshot.tv
 
-Run `bun run deploy:site` with Wrangler authenticated to the Earshot account after the new Sparkle feed is live. This refreshes the versioned app links and signed extension, then deploys the site and relay together. The Worker handles tenant subdomains, `/health` and tunnel APIs before serving static assets on the apex and www. Check `https://earshot.tv/health` and the download links after deployment.
+The **Website** workflow builds the site and runs a Wrangler dry run on pull requests that change the site, relay, site build scripts, packaged plugins or the workflow itself. Pushes to `main` touching those paths deploy the site and relay together, then check the homepage and `/health`. Only the production deploy step receives the repository’s `CLOUDFLARE_API_TOKEN`. It needs permission to publish Workers and manage routes for earshot.tv in addition to the R2 access used by the Mac release.
+
+The site uses the latest signed download available in the public Sparkle feed at build time. To refresh links after a later Mac release or retry a deployment, run **Actions → Website → Run workflow** on `main`. Production runs always check out the latest `main`. For a local deployment, run `bun run deploy:site` with Wrangler authenticated to the Earshot account.
 
 ## Releases
 
