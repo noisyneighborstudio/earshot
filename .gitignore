@@ -10,3 +10,6 @@
 /.cargo/config.toml
 /bundle-macos/
 /bundle-resources/
+
+/windows/bin/
+/windows/obj/

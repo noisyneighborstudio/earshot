@@ -10,17 +10,19 @@
 //! - CoreAudio `AudioProcesses`, `AudioInputs::is_clamshell_closed`, and `SystemAudioTap` (`CATapDescription` + aggregate device)
 //! - `NSSound`, `NSWorkspace`, and borderless floating capsule `NSPanel` (`RoutePanel`) stylist.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use crate::model::{AudioProcess, CaptionBlock, MeetingPlatform, PillDock, SpeakerMarkers};
+#[cfg(not(windows))]
 use crate::model::{FocusContext, Hotkey};
 #[cfg(target_os = "macos")]
 use crate::voice_actions::{KeyModifier, Phrase};
+#[cfg(not(windows))]
 use crate::voice_actions::{Keystroke, MenuItem};
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
 use std::path::Path;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1394,7 +1396,7 @@ pub use imp::*;
 // Non-macOS / Wasm Portable Fallbacks
 // ============================================================================
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 mod fallback {
     use super::*;
 
@@ -1530,5 +1532,7 @@ mod fallback {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub use crate::windows_desktop::*;
+#[cfg(not(any(target_os = "macos", windows)))]
 pub use fallback::*;

@@ -49,7 +49,7 @@ mod native {
     const CLAUDE_SETUP: &str = "https://claude.ai/customize/connectors";
 
     fn register_claude(endpoint: &str) -> bool {
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(home) = std::env::home_dir() else {
             return false;
         };
         let home = Path::new(&home);
@@ -69,7 +69,7 @@ mod native {
     }
 
     fn test_local(kind: AgentKind, helper: &Path) -> Result<(AgentStatus, String), String> {
-        let home = std::env::var_os("HOME").ok_or("Missing home directory.")?;
+        let home = std::env::home_dir().ok_or("Missing home directory.")?;
         let status = agents_cli::probe_single_agent(kind, helper, Path::new(&home));
         if !matches!(status, AgentStatus::Connected | AgentStatus::Plugin) {
             return Ok((
@@ -81,7 +81,7 @@ mod native {
                 ),
             ));
         }
-        let executable = if status == AgentStatus::Plugin {
+        let executable = if !cfg!(windows) && status == AgentStatus::Plugin {
             Path::new("/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp")
         } else {
             helper
@@ -115,7 +115,7 @@ mod native {
             ) {
                 return;
             }
-            let Some(home) = std::env::var_os("HOME") else {
+            let Some(home) = std::env::home_dir() else {
                 return;
             };
             let (_, helper, _) = agents_cli::current_app_and_helper();
@@ -154,10 +154,10 @@ mod native {
                 return;
             }
             let local = AgentKind::from_id(target);
-            if !matches!(
+            if !(matches!(
                 (action, target),
                 ("connect", "claude" | "manual" | "other") | ("test", "remote")
-            ) && !(action == "test" && local.is_some())
+            ) || action == "test" && local.is_some())
             {
                 store.agent_error = "Unknown agent.".into();
                 return;

@@ -270,7 +270,7 @@ component AppSidebar
               background-color="AccentColor"
               color="pill.fg"
               aria-keyshortcuts="Meta+Shift+N"
-              title="Start recording (⇧⌘N)"
+              title="Start recording"
               testId="sidebar-record-btn"
               row gap=6 align-items="center" justify-content="center"
                 image recordBtnIcon width=13 height=13 color="pill.fg" aria-hidden=true
@@ -424,7 +424,7 @@ component AppSidebar
           height=10
           color="-exact-secondary-label"
           aria-hidden=true
-        text "Transcribed on this Mac" font-size=11 color="-exact-secondary-label" flex=1
+        text "Transcribed locally" font-size=11 color="-exact-secondary-label" flex=1
         link href="/settings"
           target="settings"
           aria-keyshortcuts="Meta+,"
@@ -565,7 +565,7 @@ component SidebarMenusAndModals
           popovertarget="meeting-context-menu"
           popovertargetaction="hide"
           testId="menu-show-finder"
-          text "Show in Finder"
+          text "Show in folder"
         hr
         button press=onDeleteMeeting(aimedMeeting.id)
           destructive=true

@@ -254,7 +254,9 @@ impl AgentSetup {
     pub fn status_of_config(text: &str, helper: &Path) -> AgentStatus {
         let mentions = |path: &Path| {
             let p = path.to_string_lossy();
-            text.contains(p.as_ref()) || text.contains(&p.replace('/', "\\/"))
+            text.contains(p.as_ref())
+                || text.contains(&p.replace('\\', "\\\\"))
+                || text.contains(&p.replace('/', "\\/"))
         };
         // Older client registrations point at the compatibility link in MacOS.
         // Count that path only when it actually resolves to this app's helper.
@@ -328,7 +330,11 @@ impl ClaudeCLI {
                     PathBuf::from("/opt/homebrew/bin/claude"),
                     PathBuf::from("/usr/local/bin/claude"),
                 ];
-                let found = candidates.into_iter().find(|p| is_executable(p));
+                let found = if cfg!(windows) {
+                    locate_cli("claude", &std::env::home_dir().unwrap_or_default())
+                } else {
+                    candidates.into_iter().find(|p| is_executable(p))
+                };
                 *g = (Instant::now(), found.clone());
                 return found.map(|executable| Self { executable });
             }
@@ -457,6 +463,11 @@ pub fn run_subprocess(
     use std::time::{Duration, Instant};
 
     let mut cmd = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -545,11 +556,14 @@ fn is_executable(path: &Path) -> bool {
 pub fn current_app_and_helper() -> (PathBuf, PathBuf, AppPlacement) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/Users/user".into()));
+        let home = std::env::home_dir().unwrap_or_default();
         let app = crate::macos_ffi::current_app_bundle_path()
             .unwrap_or_else(|| PathBuf::from("/Applications/NN Earshot.app"));
+        #[cfg(windows)]
+        let helper = app.join("earshot-mcp.exe");
+        #[cfg(not(windows))]
         let helper = AgentSetup::helper(&app);
-        let placement = if std::env::var_os("EXACT_AGENT").is_some() {
+        let placement = if cfg!(windows) || std::env::var_os("EXACT_AGENT").is_some() {
             AppPlacement::Ok
         } else {
             AgentSetup::placement(&app, &home)
@@ -573,7 +587,7 @@ pub fn probe_all_agents(helper: &Path) -> Vec<(AgentKind, AgentStatus)> {
                 .map(|a| (a, AgentStatus::NotConnected))
                 .collect();
         }
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let home = std::env::home_dir().unwrap_or_default();
         std::thread::scope(|scope| {
             let handles: Vec<_> = AgentKind::ALL
                 .into_iter()
@@ -654,7 +668,7 @@ pub(crate) fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -
             if !crate::macos_ffi::has_app_for_url_scheme("vscode:") {
                 return AgentStatus::Missing;
             }
-            let cfg = home.join("Library/Application Support/Code/User/mcp.json");
+            let cfg = client_data(home).join("Code/User/mcp.json");
             match std::fs::read_to_string(cfg) {
                 Ok(text) => AgentSetup::status_of_config(&text, helper),
                 Err(_) => AgentStatus::NotConnected,
@@ -664,13 +678,23 @@ pub(crate) fn probe_single_agent(agent: AgentKind, helper: &Path, home: &Path) -
             if crate::macos_ffi::url_for_app_bundle_id("com.anthropic.claudefordesktop").is_none() {
                 return AgentStatus::Missing;
             }
-            let inst =
-                home.join("Library/Application Support/Claude/extensions-installations.json");
+            let inst = client_data(home).join("Claude/extensions-installations.json");
             match std::fs::read(inst) {
                 Ok(bytes) => AgentSetup::mcpb_status(&bytes),
                 Err(_) => AgentStatus::NotConnected,
             }
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn client_data(home: &Path) -> PathBuf {
+    if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData/Roaming"))
+    } else {
+        home.join("Library/Application Support")
     }
 }
 
@@ -697,6 +721,11 @@ fn cli_dirs(home: &Path) -> Vec<PathBuf> {
             home.join(".npm-global/bin"),
         ]);
     }
+    if cfg!(windows) {
+        dirs.push(client_data(home).join("npm"));
+        dirs.push(home.join("AppData/Local/Programs/Ollama"));
+        return dirs;
+    }
     dirs.extend([
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
@@ -706,22 +735,29 @@ fn cli_dirs(home: &Path) -> Vec<PathBuf> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn locate_cli(name: &str, home: &Path) -> Option<PathBuf> {
-    if name.contains('/') {
+    if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
         let path = match name.strip_prefix("~/") {
             Some(rest) => home.join(rest),
             None => PathBuf::from(name),
         };
         return (path.is_absolute() && is_executable(&path)).then_some(path);
     }
-    cli_dirs(home)
-        .into_iter()
-        .map(|d| d.join(name))
-        .find(|p| is_executable(p))
+    cli_dirs(home).into_iter().find_map(|d| {
+        let path = d.join(name);
+        if cfg!(windows) && path.extension().is_none() {
+            // Prefer native binaries. npm's extensionless wrapper is a Unix shell script.
+            return ["exe", "cmd"]
+                .into_iter()
+                .map(|ext| path.with_extension(ext))
+                .find(|p| is_executable(p));
+        }
+        is_executable(&path).then_some(path)
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn cli_environment(executable: &Path, cwd: &Path) -> Vec<(String, String)> {
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = std::env::home_dir().unwrap_or_default();
     let mut dirs = cli_dirs(&home);
     if let Some(parent) = executable.parent() {
         dirs.push(parent.to_owned());
@@ -747,7 +783,7 @@ pub fn install_agent(
         if std::env::var_os("EXACT_AGENT").is_some() {
             return Ok(());
         }
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let home = std::env::home_dir().unwrap_or_default();
         match agent {
             AgentKind::ClaudeCode => {
                 let cli = ClaudeCLI::locate().ok_or_else(|| {
@@ -807,6 +843,7 @@ pub fn install_agent(
             AgentKind::VsCode => crate::macos_ffi::open_url_str(&AgentSetup::vscode_url(helper)),
             AgentKind::ClaudeDesktop => {
                 let candidates = [
+                    app.join("NN Earshot.mcpb"),
                     app.join("Contents/Resources/mcpb/NN Earshot.mcpb"),
                     app.join("Contents/Resources/NN Earshot.mcpb"),
                     PathBuf::from("bundle-resources/NN Earshot.mcpb"),
@@ -831,7 +868,7 @@ pub fn remove_agent(agent: AgentKind) -> Result<(), String> {
         if std::env::var_os("EXACT_AGENT").is_some() {
             return Ok(());
         }
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let home = std::env::home_dir().unwrap_or_default();
         match agent {
             AgentKind::ClaudeCode => {
                 let cli =

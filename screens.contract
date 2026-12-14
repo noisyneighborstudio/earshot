@@ -435,7 +435,7 @@ component ScreensDialogs
       role="alertdialog"
       aria-label="Clear all dictations?"
       testId="clear-dictations-dialog"
-      text "This removes your dictation history from this Mac. It can't be undone."
+      text "This removes your dictation history from this computer. It can't be undone."
       button press=onClearDictations
         destructive=true
         commandfor="clear-dictations-dialog"

@@ -55,17 +55,23 @@ fn change_plugin(kind: AgentKind, install: bool, app: &Path) -> Result<(), Strin
         AgentKind::Codex => "codex",
         _ => return Err("Unsupported plugin host.".into()),
     };
-    let home = std::env::var_os("HOME").ok_or("Home folder unavailable.")?;
+    let home = std::env::home_dir().ok_or("Home folder unavailable.")?;
     let home = Path::new(&home);
     let exe = crate::agents_cli::locate_cli(name, home)
         .ok_or("Update or install the agent CLI first.")?;
     let run = |args: &[&str]| plugin_command(&exe, home, args);
     if install {
-        let catalog = app.join("Contents/Resources/mcpb/agent-plugins");
+        let catalog = if cfg!(windows) {
+            app.join("agent-plugins")
+        } else {
+            app.join("Contents/Resources/mcpb/agent-plugins")
+        };
         if !catalog.join("plugins/earshot/.mcp.json").is_file() {
             return Err("This build is missing the Earshot plugin catalog.".into());
         }
-        if !Path::new("/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp").is_file() {
+        if !cfg!(windows)
+            && !Path::new("/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp").is_file()
+        {
             return Err("Move NN Earshot to /Applications before installing the plugin.".into());
         }
         run(&[

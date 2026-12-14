@@ -31,7 +31,7 @@ mod native {
                 return Some(cli.executable);
             }
         }
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let home = std::env::home_dir().unwrap_or_default();
         locate_cli(name, &home)
     }
 
@@ -67,6 +67,11 @@ mod native {
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("CLI");
+            #[cfg(windows)]
+            let name = name
+                .strip_suffix(".exe")
+                .or_else(|| name.strip_suffix(".cmd"))
+                .unwrap_or(name);
             let model = self.model.trim();
             let instructions = match self.prompt.trim() {
                 "" if self.meeting.is_note() => MeetingSummarizer::NOTE_SYSTEM.into(),
@@ -204,12 +209,14 @@ mod native {
     ) -> Result<String, String> {
         // Keep agent CLIs away from repository instructions and project files.
         let cwd = safe_temp_dir().join(format!("earshot-summary-{}", uuid::Uuid::new_v4()));
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
             builder.mode(0o700);
-        }
+            builder
+        };
         builder.create(&cwd).map_err(|e| e.to_string())?;
         let output = (|| {
             if gemini {

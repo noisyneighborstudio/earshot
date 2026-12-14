@@ -71,7 +71,12 @@ impl EarshotStore {
             if !pasted {
                 self.overlay.notice = Some(OverlayNotice {
                     kind: "clipboard".to_string(),
-                    text: "Couldn't paste. Text copied — press ⌘V.".to_string(),
+                    text: if cfg!(windows) {
+                        "Couldn’t insert. Check your dictation history."
+                    } else {
+                        "Couldn't paste. Text copied — press ⌘V."
+                    }
+                    .to_string(),
                     offer: None,
                     learned: None,
                     edit_file: None,
@@ -895,6 +900,7 @@ impl EarshotStore {
                 .is_some_and(OverlayNotice::is_interactive);
         let pill_vis =
             self.recorder.state != RecorderState::Idle || self.recorder.call_prompt.is_some();
+        #[cfg(not(windows))]
         macos_ffi::style_floating_panels(
             overlay_vis,
             overlay_inter,

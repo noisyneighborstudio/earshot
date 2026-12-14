@@ -8,7 +8,7 @@ use crate::voice_actions::{fold_unicode, sort_json_keys};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 // MARK: - Terms
@@ -1361,10 +1361,15 @@ Use the Earshot tools (search_notes, get_meeting) if you need more detail.\n\n"
                 return PathBuf::from(custom);
             }
         }
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        Path::new(&home)
-            .join("Library")
-            .join("Application Support")
-            .join("Earshot")
+        #[cfg(windows)]
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::home_dir().map(|h| h.join("AppData/Local")))
+            .expect("Windows user profile missing");
+        #[cfg(not(windows))]
+        let base = std::env::home_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Library/Application Support");
+        base.join("Earshot")
     }
 }

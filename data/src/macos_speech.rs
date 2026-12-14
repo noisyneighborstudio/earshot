@@ -10,7 +10,14 @@
 use crate::macos_ffi::measure_audio_samples;
 use std::sync::Arc;
 
+#[cfg(windows)]
+pub use crate::windows_bridge::{cancel_session, finish_session, start_session};
+
 pub struct SpeechCallbacks {
+    #[cfg(windows)]
+    pub computer_audio: bool,
+    #[cfg(windows)]
+    pub on_other: Arc<dyn Fn(String, bool) + Send + Sync>,
     pub on_level: Arc<dyn Fn(f64) + Send + Sync>,
     pub on_partial: Arc<dyn Fn(String) + Send + Sync>,
     pub on_final: Arc<dyn Fn(String, Option<String>) + Send + Sync>,
@@ -89,7 +96,7 @@ pub fn start_session(
     )
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn start_session(
     _locale_id: &str,
     _contextual_strings: &[String],
@@ -104,7 +111,7 @@ pub fn finish_session() {
     imp::finish_session();
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn finish_session() {}
 
 #[cfg(target_os = "macos")]
@@ -112,7 +119,7 @@ pub fn cancel_session() {
     imp::cancel_session();
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn cancel_session() {}
 
 #[cfg(target_os = "macos")]

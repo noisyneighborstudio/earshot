@@ -12,7 +12,7 @@ use crate::model::PillDock;
 use crate::model::Rect;
 use std::sync::Arc;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct HudOverlayState {
     pub visible: bool,
     pub is_greeting: bool,
@@ -31,7 +31,7 @@ pub struct HudOverlayState {
     pub interactive: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct HudPillState {
     pub visible: bool,
     pub mode: String, // "recording" | "summarizing" | "callPrompt"
@@ -59,7 +59,10 @@ pub fn set_action_handler(handler: HudActionFn) {
     imp::set_action_handler(handler);
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub use crate::windows_bridge::{set_action_handler, update_huds};
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn set_action_handler(_handler: HudActionFn) {}
 
 #[cfg(target_os = "macos")]
@@ -67,7 +70,7 @@ pub fn update_huds(overlay: HudOverlayState, pill: HudPillState) {
     imp::update_huds(overlay, pill);
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn update_huds(_overlay: HudOverlayState, _pill: HudPillState) {}
 
 #[cfg(target_os = "macos")]

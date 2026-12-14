@@ -2,6 +2,7 @@
   "name": "earshot",
   "private": true,
   "scripts": {
+    "build:windows": "bun scripts/build-windows.mjs",
     "build:plugins": "bun scripts/package-plugins.mjs",
     "deploy:site": "bun run build:site && wrangler deploy --config relay/wrangler.toml --keep-vars",
     "build:site": "bun scripts/build-site.mjs",

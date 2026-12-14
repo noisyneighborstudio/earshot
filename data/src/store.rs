@@ -188,10 +188,17 @@ impl OverlayNotice {
 
 #[derive(Debug, Clone)]
 pub enum SpeechCommand {
-    StartDictation { locale: String, vocab: Vec<String> },
+    StartDictation {
+        locale: String,
+        vocab: Vec<String>,
+    },
     FinishDictation,
     CancelDictation,
-    StartRecording { locale: String, vocab: Vec<String> },
+    StartRecording {
+        locale: String,
+        vocab: Vec<String>,
+        computer_audio: bool,
+    },
     StopRecording,
 }
 
@@ -1163,6 +1170,7 @@ impl EarshotStore {
         self.recorder.mic_level = 0.45;
         if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
             self.pending_speech_cmd = Some(SpeechCommand::StartRecording {
+                computer_audio,
                 locale: self.settings.locale_identifier.clone(),
                 vocab: self.vocabulary().terms,
             });
@@ -1355,6 +1363,10 @@ impl EarshotStore {
                     }
                 }
             } else if let Some(curr) = &mut self.recorder.current {
+                match speaker {
+                    Speaker::Me => self.recorder.pending_me = None,
+                    Speaker::Others => self.recorder.pending_others = None,
+                }
                 let next_start = curr.lines.last().map(|l| l.start + 4.0).unwrap_or(0.0);
                 if let Some(n) = &named {
                     curr.add_participant(n);

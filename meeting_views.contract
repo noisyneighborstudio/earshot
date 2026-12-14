@@ -376,7 +376,7 @@ component MeetingNotesView
                   onAimOwner=onAimOwner
                 )
 
-          text "Transcribed on this Mac"
+          text "Transcribed locally"
             font-size=10
             color="-exact-secondary-label"
             padding-top=8
@@ -466,8 +466,8 @@ component LiveMeetingView
   derive subText = (
     detail.liveSubtitle == ""
     ? (detail.platform != ""
-      ? `${detail.platform} · Your mic and call audio, transcribed on this Mac`
-      : "Your mic and call audio, transcribed on this Mac")
+      ? `${detail.platform} · Your mic and call audio, transcribed locally`
+      : "Your mic and call audio, transcribed locally")
     : detail.liveSubtitle
   )
   view

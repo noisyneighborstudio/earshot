@@ -175,7 +175,7 @@ mod native {
         let base = std::env::var_os("CODEX_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".codex")))?;
+            .or_else(|| std::env::home_dir().map(|p| p.join(".codex")))?;
         Some(base.join("models_cache.json"))
     }
 

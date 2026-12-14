@@ -276,6 +276,7 @@ shape AppSnapshot
   allPermissionsGranted: bool
   isFirstRun: bool
   pendingUpdateVersion: string
+  isWindows: bool
   hotkey: string
   fnEmojiPicker: string
   hotkeyShort: string

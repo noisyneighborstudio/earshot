@@ -780,9 +780,9 @@ component SettingsWindow
                   change=onSetHotkey
                   aria-label="Hotkey"
                   testId="settings-hotkey"
-                  option "fn (Globe)" value="fn"
-                  option "Right Option" value="rightOption"
-                  option "Right Command" value="rightCommand"
+                  option (snap.isWindows ? "F8" : "fn (Globe)") value="fn"
+                  option (snap.isWindows ? "F9" : "Right Option") value="rightOption"
+                  option (snap.isWindows ? "F10" : "Right Command") value="rightCommand"
               if snap.hotkey == "fn" and snap.fnEmojiPicker != "other"
                 row
                   text "Show emoji picker on fn press"
@@ -809,7 +809,7 @@ component SettingsWindow
                   aria-label="Play sounds"
                   testId="settings-play-sounds"
               footer
-                text (snap.hotkey != "fn" ? "Hold the hotkey to dictate. Release to paste." : snap.fnEmojiPicker == "other" ? "To use fn only for Earshot, choose Do Nothing for the Globe key in System Settings → Keyboard." : "The emoji switch changes the Globe key for all Mac apps. Turn it off to set the key to Do Nothing.")
+                text (snap.isWindows ? "Hold the hotkey to dictate. Release to insert. Double-tap for hands-free dictation. Install a Windows speech pack for the selected language." : snap.hotkey != "fn" ? "Hold the hotkey to dictate. Release to paste." : snap.fnEmojiPicker == "other" ? "To use fn only for Earshot, choose Do Nothing for the Globe key in System Settings → Keyboard." : "The emoji switch changes the Globe key for all Mac apps. Turn it off to set the key to Do Nothing.")
             section
               header
                 text "Meetings"
@@ -834,7 +834,7 @@ component SettingsWindow
                   aria-label="Turn on captions in browser calls"
                   testId="settings-auto-captions"
               footer
-                text "Earshot detects calls in Zoom, Teams, FaceTime, Slack, Google Meet and others. Earshot transcribes your mic and call audio on this Mac. Choose how to generate notes in Summaries. Recording laws vary — tell participants you're taking notes."
+                text (snap.isWindows ? "Meetings capture the microphone and all sound playing through the default Windows output. Use headphones to avoid echoes. Tell participants before recording." : "Earshot detects calls in Zoom, Teams, FaceTime, Slack, Google Meet and others. Earshot transcribes your mic and call audio on this Mac. Choose how to generate notes in Summaries. Recording laws vary — tell participants you're taking notes.")
             if snap.updaterEnabled
               section
                 header
@@ -944,7 +944,7 @@ component SettingsWindow
                 button press=onOpenActionsFolder buttonStyle="bordered" testId="open-actions-folder"
                   text "Open Actions Folder"
 
-              text `Hold ${keyShort} + ⌃ and say a command. Menu items in the frontmost app (“save”, “add bookmark”), “open Safari” and “go to example.com” work without setup. When Claude works out what you meant, tap Remember to keep the phrase; saying it a second time keeps it too.`
+              text (snap.isWindows ? `Hold ${keyShort} and press Ctrl to give a command. Try “open Notepad” or “go to example.com”.` : `Hold ${keyShort} + ⌃ and say a command. Menu items in the frontmost app (“save”, “add bookmark”), “open Safari” and “go to example.com” work without setup. When Claude works out what you meant, tap Remember to keep the phrase; saying it a second time keeps it too.`)
                 font-size=11
                 line-height=1.4
                 color="-exact-secondary-label"
@@ -1017,17 +1017,17 @@ component SettingsWindow
                       button press=onConnection("close", "") disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-hide"
                         text "Hide"
                 else if not snap.remoteMcpEnabled
-                  text "Connecting a cloud agent enables remote access through Earshot’s relay. Keep your Mac awake and online."
+                  text "Connecting a cloud agent enables remote access through Earshot’s relay. Keep your computer awake and online."
                     font-size="0.875rem" line-height=1.35 color="-exact-secondary-label"
                 else if not remoteIsClaiming
-                  text (remoteIsConnected ? "Cloud access is on. Keep Earshot running and your Mac awake." : remoteStatusLabel)
+                  text (remoteIsConnected ? "Cloud access is on. Keep Earshot running and your computer awake." : remoteStatusLabel)
                     font-size="0.875rem" color="-exact-secondary-label"
               if snap.agentError != "" or snap.agentFeedback != "" or (snap.agentBusy and snap.cloudSetup != "opening")
                 text (snap.agentBusy ? "Checking connection…" : snap.agentError != "" ? snap.agentError : snap.agentFeedback)
                   font-size="0.9rem" line-height=1.4 color=(snap.agentError != "" ? "-exact-system-red" : "-exact-label") testId="agents-feedback"
               column gap=7
                 row align-items="center"
-                  text "On this Mac" font-size="1rem" font-weight=600 flex=1
+                  text "On this computer" font-size="1rem" font-weight=600 flex=1
                   button press=onRefreshAgents disabled=snap.agentBusy buttonStyle="bordered" testId="agents-check-again"
                     text "Check Again"
                 if not localReady
@@ -1240,7 +1240,7 @@ component SettingsModals
           popovertarget="command-context-menu"
           popovertargetaction="hide"
           testId="cmd-menu-reveal"
-          text "Show in Finder"
+          text "Show in folder"
         hr
         button press=onDeleteCommand(aimedCommand.file)
           destructive=true

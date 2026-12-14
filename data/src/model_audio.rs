@@ -95,6 +95,13 @@ impl Hotkey {
     }
 
     pub fn short_label(self) -> &'static str {
+        if cfg!(windows) {
+            return match self {
+                Self::Fn => "F8",
+                Self::RightOption => "F9",
+                Self::RightCommand => "F10",
+            };
+        }
         match self {
             Self::Fn => "fn",
             Self::RightOption => "⌥",
@@ -103,6 +110,9 @@ impl Hotkey {
     }
 
     pub fn label(self) -> &'static str {
+        if cfg!(windows) {
+            return self.short_label();
+        }
         match self {
             Self::Fn => "fn (Globe)",
             Self::RightOption => "Right Option",
@@ -306,6 +316,16 @@ impl MeetingPlatform {
     pub fn for_bundle_id(bundle_id: &str) -> Option<Self> {
         let key = bundle_id.to_lowercase();
         let (id, name, is_browser) = match key.as_str() {
+            "zoom.exe" => ("zoom", "Zoom", false),
+            "teams.exe" | "ms-teams.exe" => ("teams", "Microsoft Teams", false),
+            "slack.exe" => ("slack", "Slack", false),
+            "discord.exe" => ("discord", "Discord", false),
+            "webex.exe" | "webexmta.exe" => ("webex", "Webex", false),
+            "whatsapp.exe" => ("whatsapp", "WhatsApp", false),
+            "chrome.exe" => ("chrome", "Chrome", true),
+            "msedge.exe" => ("edge", "Microsoft Edge", true),
+            "firefox.exe" => ("firefox", "Firefox", true),
+            "brave.exe" => ("brave", "Brave", true),
             "us.zoom.xos" => ("zoom", "Zoom", false),
             "com.microsoft.teams" | "com.microsoft.teams2" | "com.microsoft.teams2.modulehost" => {
                 ("teams", "Microsoft Teams", false)

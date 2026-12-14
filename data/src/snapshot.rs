@@ -429,6 +429,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         all_permissions_granted: perms.all_granted(),
         is_first_run: HomeLogic::is_first_run(&store.history, &all_meetings),
         pending_update_version: store.pending_update_version.clone(),
+        is_windows: cfg!(windows),
         hotkey: store.settings.hotkey.as_str().to_string(),
         fn_emoji_picker: match store
             .fn_emoji_override
@@ -727,9 +728,9 @@ pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> 
         .collect();
 
     let source_desc = if meeting.is_note() {
-        "Your mic, transcribed on this Mac"
+        "Your mic, transcribed locally"
     } else {
-        "Your mic and call audio, transcribed on this Mac"
+        "Your mic and call audio, transcribed locally"
     };
     let live_subtitle = if meeting.platform.is_empty() {
         source_desc.to_string()

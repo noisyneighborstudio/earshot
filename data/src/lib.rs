@@ -28,6 +28,10 @@ mod summary_cli;
 mod summary_models;
 pub mod voice_actions;
 mod voice_router;
+#[cfg(windows)]
+mod windows_bridge;
+#[cfg(windows)]
+mod windows_desktop;
 
 #[cfg(test)]
 mod tests;
@@ -126,13 +130,7 @@ impl EarshotData {
             if std::env::var_os("EXACT_AGENT").is_some() {
                 return configured.map(|d| d.join("Earshot"));
             }
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-            Some(
-                PathBuf::from(home)
-                    .join("Library")
-                    .join("Application Support")
-                    .join("Earshot"),
-            )
+            Some(notes_index::NotesLibrary::data_directory())
         }
     }
 
@@ -164,7 +162,7 @@ impl EarshotData {
                 if st.overlay.phase != store::OverlayPhase::Idle
                     || st.overlay.hovering
                     || st.overlay.pressed_at_ms != started
-                    || !st.overlay.notice.as_ref().is_some_and(|n| n.text == text)
+                    || st.overlay.notice.as_ref().is_none_or(|n| n.text != text)
                 {
                     return;
                 }
@@ -217,6 +215,10 @@ impl EarshotData {
                         }
                         Self::notify_changed(&c_part);
                     }),
+                    #[cfg(windows)]
+                    computer_audio: false,
+                    #[cfg(windows)]
+                    on_other: Arc::new(|_, _| {}),
                     on_final: Arc::new(move |text, err| {
                         let now = cfa_date::CfDate::now();
                         if let Ok(mut g) = s_fin.lock() {
@@ -244,7 +246,13 @@ impl EarshotData {
             store::SpeechCommand::CancelDictation => {
                 macos_speech::cancel_session();
             }
-            store::SpeechCommand::StartRecording { locale, vocab } => {
+            store::SpeechCommand::StartRecording {
+                locale,
+                vocab,
+                computer_audio,
+            } => {
+                #[cfg(not(windows))]
+                let _ = computer_audio;
                 let s_lvl = Arc::clone(store_arc);
                 let s_part = Arc::clone(store_arc);
                 let s_fin = Arc::clone(store_arc);
@@ -267,28 +275,53 @@ impl EarshotData {
                         }
                         Self::notify_changed(&c_part);
                     }),
-                    on_final: Arc::new(move |text, _err| {
-                        if text.trim().is_empty() {
-                            return;
-                        }
+                    #[cfg(windows)]
+                    computer_audio,
+                    #[cfg(windows)]
+                    on_other: {
+                        let store = Arc::clone(store_arc);
+                        let changed = Arc::clone(changed_arc);
+                        Arc::new(move |text, finished| {
+                            if let Some(st) = store.lock().unwrap().as_mut() {
+                                st.op_transcript_chunk(
+                                    "others",
+                                    &text,
+                                    if finished { "final" } else { "partial" },
+                                );
+                            }
+                            Self::notify_changed(&changed);
+                        })
+                    },
+                    on_final: Arc::new(move |text, err| {
                         if let Ok(mut g) = s_fin.lock() {
                             if let Some(st) = g.as_mut() {
-                                st.op_transcript_chunk("me", &text, "final");
+                                if let Some(err) = err {
+                                    st.op_record_stop(cfa_date::CfDate::now());
+                                    st.recorder.last_error = err;
+                                } else if !text.trim().is_empty() {
+                                    st.op_transcript_chunk("me", &text, "final");
+                                }
                                 st.sync_native_panels();
                             }
                         }
+                        Self::drain_summarize_job(&s_fin, &c_fin);
                         Self::notify_changed(&c_fin);
                     }),
                 };
                 if let Err(err) = macos_speech::start_session(&locale, &vocab, true, cbs) {
                     if let Ok(mut g) = store_arc.lock() {
                         if let Some(st) = g.as_mut() {
+                            st.op_record_stop(cfa_date::CfDate::now());
                             st.recorder.last_error = err;
                         }
                     }
+                    Self::notify_changed(changed_arc);
                 }
             }
             store::SpeechCommand::StopRecording => {
+                #[cfg(windows)]
+                windows_bridge::cancel(true);
+                #[cfg(not(windows))]
                 macos_speech::cancel_session();
             }
         }
@@ -486,6 +519,7 @@ impl EarshotData {
                 }
             }
             Self::drain_speech_cmd(&store_hud, &changed_hud);
+            Self::drain_summarize_job(&store_hud, &changed_hud);
             Self::notify_changed(&changed_hud);
         }));
 

@@ -371,7 +371,7 @@ component TrayBar
                 background-color="status.recording"
                 color="pill.fg"
                 aria-keyshortcuts="Meta+Shift+N"
-                title="Stop recording (⇧⌘N)"
+                title="Stop recording"
                 testId="tray-stop-btn"
                 row gap=6 align-items="center" justify-content="center"
                   image "symbol:stop-fill" width=11 height=11 color="pill.fg" aria-hidden=true
@@ -384,7 +384,7 @@ component TrayBar
                 background-color="AccentColor"
                 color="pill.fg"
                 aria-keyshortcuts="Meta+Shift+N"
-                title="Start recording (⇧⌘N)"
+                title="Start recording"
                 testId="tray-record-btn"
                 row gap=6 align-items="center" justify-content="center"
                   image recordBtnIcon width=13 height=13 color="pill.fg" aria-hidden=true
