@@ -20,6 +20,36 @@ fn key(word: &str) -> String {
         .to_lowercase()
 }
 
+// A pause within a reply can be longer than the gap between two
+// independent interjections in a fast exchange.
+const TURN_PAUSE: f64 = 1.25;
+const WORD_GAP: f64 = 0.30;
+
+fn speech_end(word: &TranscriptSegment) -> f64 {
+    // Speech can include trailing silence in the final word's duration,
+    // even across another speaker's entire reply.
+    word.end.min(word.start + 0.8)
+}
+
+// An interjection can split another speaker's turn. Individual words
+// within an overlapping utterance should not each cause a handoff.
+fn speech_runs<'a>(words: impl Iterator<Item = &'a TranscriptSegment>) -> Vec<(f64, f64)> {
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for word in words {
+        let end = speech_end(word);
+        if let Some((_, last)) = runs.last_mut() {
+            // Zero-duration words in a live draft only have arrival times.
+            // Keep separate updates distinct until we have audio timings.
+            if word.start == *last || (word.end > word.start && word.start - *last < WORD_GAP) {
+                *last = last.max(end);
+                continue;
+            }
+        }
+        runs.push((word.start, end));
+    }
+    runs
+}
+
 impl Conversation {
     fn track(&mut self, speaker: Speaker) -> &mut Track {
         match speaker {
@@ -91,30 +121,25 @@ impl Conversation {
         }
         let mut lines = Vec::new();
         for (speaker, words, other) in [(Speaker::Others, call, mic), (Speaker::Me, mic, call)] {
+            let runs = speech_runs(
+                other
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, word)| (speaker == Speaker::Me || !echo[i]).then_some(word)),
+            );
             let mut previous: Option<&TranscriptSegment> = None;
             for (i, word) in words.iter().enumerate() {
                 if speaker == Speaker::Me && echo[i] {
                     continue;
                 }
                 let new_turn = previous.is_none_or(|prev| {
-                    // Speech may include trailing silence in the final word's
-                    // duration, even across another speaker's entire reply.
-                    let speech_end = prev.end.min(prev.start + 0.8);
-                    let gap = word.start - speech_end;
-                    if gap >= 0.85 {
+                    let end = speech_end(prev);
+                    if word.start - end >= TURN_PAUSE {
                         return true;
                     }
-                    if gap <= 0.0 {
-                        return false;
-                    }
-                    let mut j = other.partition_point(|w| w.start <= speech_end);
-                    while j < other.len() && other[j].start < word.start {
-                        if speaker == Speaker::Me || !echo[j] {
-                            return true;
-                        }
-                        j += 1;
-                    }
-                    false
+                    let next = runs.partition_point(|&(start, _)| start <= end);
+                    runs.get(next)
+                        .is_some_and(|&(start, finish)| start < word.start && finish <= word.start)
                 });
                 if new_turn {
                     let label = if speaker == Speaker::Others {
@@ -135,5 +160,94 @@ impl Conversation {
         }
         lines.sort_by(|a, b| a.start.total_cmp(&b.start));
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(start: f64, end: f64, text: &str) -> TranscriptSegment {
+        TranscriptSegment::new(start, end, text)
+    }
+
+    #[test]
+    fn simultaneous_speech_keeps_both_utterances_intact() {
+        // Reproduce a count over a list of stops. The other side keeps
+        // speaking through the short gaps between numbers and vice versa.
+        let call = vec![
+            word(30.18, 30.75, "I list"),
+            word(30.78, 31.17, "our"),
+            word(31.2, 31.98, "stops."),
+            word(32.02, 32.38, "Maple"),
+            word(32.48, 32.84, "Street,"),
+            word(32.94, 33.24, "Cedar"),
+            word(33.30, 33.65, "Park,"),
+            word(33.74, 34.15, "Ocean"),
+            word(34.26, 34.56, "Avenue"),
+            word(34.70, 35.72, "and the ferry terminal."),
+        ];
+        let mic = vec![
+            word(32.09, 32.32, "1"),
+            word(32.75, 33.01, "2"),
+            word(33.29, 33.57, "3"),
+            word(34.55, 34.69, "4"),
+            word(35.09, 35.39, "5"),
+        ];
+        for (first, second) in [
+            (Speaker::Others, Speaker::Me),
+            (Speaker::Me, Speaker::Others),
+        ] {
+            let mut c = Conversation::default();
+            c.finalize(second, mic.clone());
+            c.finalize(first, call.clone());
+            let lines = c.lines(&Vocabulary::default(), None);
+            assert_eq!(lines.len(), 2, "{lines:?}");
+            assert_eq!(lines[0].speaker, first);
+            assert_eq!(lines[1].speaker, second);
+            assert_eq!(lines[1].start, 32.09);
+            assert_eq!(lines[1].text, "1 2 3 4 5");
+        }
+    }
+
+    #[test]
+    fn rapid_back_and_forth_keeps_every_reply() {
+        let mut c = Conversation::default();
+        c.finalize(
+            Speaker::Me,
+            vec![
+                word(0.1, 0.35, "Ready?"),
+                word(0.9, 1.15, "Set?"),
+                word(1.7, 1.95, "Go!"),
+            ],
+        );
+        c.finalize(
+            Speaker::Others,
+            vec![word(0.5, 0.75, "Yes."), word(1.3, 1.55, "Yep.")],
+        );
+        let lines = c.lines(&Vocabulary::default(), None);
+        assert_eq!(
+            lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["Ready?", "Yes.", "Set?", "Yep.", "Go!"]
+        );
+    }
+
+    #[test]
+    fn short_interjection_and_long_silence_still_break_turns() {
+        let mut c = Conversation::default();
+        c.finalize(
+            Speaker::Others,
+            vec![
+                word(1.0, 1.35, "Ready?"),
+                word(2.0, 2.45, "Great."),
+                word(5.0, 5.6, "Next question."),
+            ],
+        );
+        c.finalize(Speaker::Me, vec![word(1.5, 1.8, "Yes.")]);
+        let lines = c.lines(&Vocabulary::default(), None);
+        assert_eq!(
+            lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["Ready?", "Yes.", "Great.", "Next question."]
+        );
     }
 }
