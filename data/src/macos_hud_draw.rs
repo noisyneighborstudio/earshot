@@ -1751,6 +1751,8 @@ pub(crate) unsafe fn draw_recording_pill(
         }
     }
 
+    // Buttons take precedence over the body in both dock orientations.
+    hits.extend(pill.body_hit(body));
     restore_gfx();
     hits
 }

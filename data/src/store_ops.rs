@@ -1026,6 +1026,12 @@ impl EarshotStore {
             };
 
         let hud_pill = crate::macos_hud::HudPillState {
+            meeting_id: self
+                .recorder
+                .current
+                .as_ref()
+                .map(|m| m.id.as_upper_string())
+                .unwrap_or_default(),
             visible: pill_vis,
             mode: pill_mode,
             is_note,

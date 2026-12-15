@@ -204,6 +204,37 @@ bun exact.mjs test macos                # native UI tests
 bun exact.mjs verify                    # web, Contract and Rust checks
 ```
 
+### Local test call
+
+Run `bun run test:call` on macOS and open [the test call](http://127.0.0.1:47321/) in Safari. The server listens only on this Mac. Set `CALL_PORT` to choose another port.
+
+1. Open the Earshot build you want to test. Use headphones to keep the other voice out of your microphone.
+2. Choose **Join call**, allow microphone access and keep the tab in front. Wait for Earshot to detect the meeting and start recording before choosing **Start script**.
+3. Answer Sam’s prompts. The page advances when you pause or you can choose **Next prompt**. Talk over the fourth prompt and continue past 45 seconds to test recognition rollover.
+4. Choose **End call** and stop Earshot if needed. Compare the script with **Others** and check for your answers under **Me**. The meters show browser audio levels only.
+
+The server generates speech with macOS `say`. The page uses microphone levels for turn-taking without sending or saving your voice. Earshot handles transcription and summaries according to its settings. Stop the server with Control-C.
+
+To test both recognizers without opening the microphone, build and stage the helper as above. The following macOS test plays one quiet clip through `afplay` and feeds a different synthetic voice into the mic recognition path. It checks for “count” on the call, “Baltimore” on the mic, and no mic restarts. Set `EARSHOT_TEST_HELPER` to test a specific packaged helper.
+
+```sh
+mkdir -p .exact
+say -v Samantha --file-format=WAVE --data-format=LEI16@22050 -o .exact/sam-test.wav \
+  "Let's try talking at the same time. Count from one to five while I list our stops. Maple Street, Cedar Park, Ocean Avenue, and the ferry terminal."
+say -v Daniel --file-format=WAVE --data-format=LEI16@22050 -o .exact/local-test.wav \
+  "My answer is Baltimore. I want to see the harbor in Baltimore."
+EARSHOT_TEST_AUDIO="$PWD/.exact/sam-test.wav" EARSHOT_TEST_MIC="$PWD/.exact/local-test.wav" \
+  cargo test --manifest-path data/Cargo.toml --lib transcribes_two_voices -- --ignored
+```
+
+For a 50-second conversation spanning the recognition rollover, run the following test. It checks 18 saved turns for speaker order, expected words and increasing timestamps. For a shorter six-turn run, set both cycle counts to 1.
+
+```sh
+python3 scripts/test-call/fixtures.py --cycles 3
+EARSHOT_TEST_AUDIO="$PWD/.exact/turn-call.wav" EARSHOT_TEST_MIC="$PWD/.exact/turn-mic.wav" EARSHOT_TEST_TURNS=3 \
+  cargo test --manifest-path data/Cargo.toml --lib transcribes_two_voices -- --ignored
+```
+
 ## How it works
 
 | Stage | File |

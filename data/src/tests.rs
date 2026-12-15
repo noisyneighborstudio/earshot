@@ -1265,3 +1265,186 @@ fn summary_settings_preserve_existing_preferences_and_round_trip() {
     assert_eq!(snap.summary_prompt, form["prompt"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn recording_finalizes_each_speaker_once_and_preserves_the_other_partial() {
+    let mut store = EarshotStore::new_in_memory();
+    let now = CfDate::now();
+    store.op_record_start("call", now);
+    store.op_transcript_chunk("me", "My first", "partial");
+    store.op_transcript_chunk("others", "Their response", "partial");
+    store.op_transcript_chunk("me", "My first turn", "final");
+    assert!(store
+        .recorder
+        .current
+        .as_ref()
+        .unwrap()
+        .lines
+        .iter()
+        .any(|line| line.text == "Their response"));
+    store.op_transcript_chunk("others", "Their response", "final");
+    store.op_transcript_chunk("me", "My last turn", "partial");
+    store.op_record_stop(now.add_secs(100.0));
+    let lines = &store.meetings[0].lines;
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0].text, "My first turn");
+    assert_eq!(lines[1].speaker, Speaker::Others);
+    assert_eq!(lines[2].text, "My last turn");
+}
+
+#[test]
+fn safari_meeting_routes_both_speakers_and_never_falls_back_to_global_audio() {
+    use crate::macos_speech::{call_processes, recording_sources, Source};
+    let sources: Vec<_> = recording_sources(Some("usb".into()), Some("safari".into())).collect();
+    assert_eq!(
+        sources,
+        [
+            Source::Microphone {
+                uid: Some("usb".into()),
+                echo_cancellation: true
+            },
+            Source::Computer("safari".into())
+        ]
+    );
+    assert_eq!(sources[0].speaker(), "me");
+    assert_eq!(sources[1].speaker(), "others");
+    assert_eq!(
+        recording_sources(None, None).collect::<Vec<_>>(),
+        [Source::Microphone {
+            uid: None,
+            echo_cancellation: false
+        }]
+    );
+    let browser = AudioProcess {
+        object_id: 84,
+        pid: 100,
+        bundle_id: "com.apple.WebKit.GPU".into(),
+        is_running_input: true,
+        is_running_output: true,
+    };
+    let music = AudioProcess {
+        object_id: 85,
+        bundle_id: "com.apple.Music".into(),
+        ..browser.clone()
+    };
+    assert!(call_processes("safari", std::slice::from_ref(&music)).is_err());
+    assert_eq!(call_processes("safari", &[browser, music]).unwrap(), [84]);
+    assert!(call_processes("", &[]).unwrap().is_empty());
+}
+
+#[test]
+fn speaker_bleed_keeps_the_replies_between_remote_phrases() {
+    let mut store = EarshotStore::new_in_memory();
+    let now = CfDate::now();
+    store.op_record_start("call", now);
+    store.op_transcript_chunk(
+        "me",
+        "Where would you like to go? Go to Baltimore. What will you pack? A notebook.",
+        "partial",
+    );
+    store.op_transcript_chunk(
+        "others",
+        "Where would you like to go? What will you pack?",
+        "partial",
+    );
+    let id = store
+        .recorder
+        .current
+        .as_ref()
+        .unwrap()
+        .id
+        .as_upper_string();
+    let live = build_meeting_detail(&store, &id, 0.0);
+    assert_eq!(
+        live.transcript_lines[0].text,
+        "Go to Baltimore. A notebook."
+    );
+    store.op_record_stop(now.add_secs(80.0));
+    let lines = &store.meetings[0].lines;
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].speaker, Speaker::Me);
+    assert_eq!(lines[0].text, "Go to Baltimore. A notebook.");
+    assert_eq!(lines[1].speaker, Speaker::Others);
+    assert_eq!(
+        lines[1].text,
+        "Where would you like to go? What will you pack?"
+    );
+}
+
+#[test]
+fn alternating_recording_keeps_the_last_answer_and_orders_by_speech_time() {
+    let mut store = EarshotStore::new_in_memory();
+    let start = CfDate::now();
+    store.op_record_start("call", start);
+    store.op_transcript_chunk("others", "Where should we go?", "partial");
+    store.op_transcript_chunk("me", "Baltimore", "partial");
+    store.op_transcript_chunk(
+        "others",
+        "Where should we go? What should we pack?",
+        "partial",
+    );
+    store.op_transcript_chunk("me", "Baltimore. Pizza, definitely pizza.", "partial");
+    store.op_record_stop(start.add_secs(75.0));
+    let lines = &store.meetings[0].lines;
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[0].speaker, Speaker::Others);
+    assert_eq!(lines[1].text, "Baltimore.");
+    assert_eq!(lines[2].text, "What should we pack?");
+    assert_eq!(lines[3].text, "Pizza, definitely pizza.");
+    assert!(lines[0].start < 1.0);
+}
+
+#[test]
+fn timed_utterances_survive_a_repeated_final_and_delayed_echo() {
+    let mut store = EarshotStore::new_in_memory();
+    let start = CfDate::now();
+    store.op_record_start("call", start);
+    let phrase = |t: f64, text: &str| {
+        text.split_whitespace()
+            .enumerate()
+            .map(|(i, word)| {
+                let at = start.cf_secs() + t + i as f64 * 0.2;
+                TranscriptSegment::new(at, at + 0.18, word)
+            })
+            .collect()
+    };
+    store.apply_timed_words("others", phrase(0.3, "What time works for you?"));
+    store.apply_timed_words("me", phrase(0.4, "What time works for you?"));
+    store.apply_timed_words("me", phrase(3.0, "What time works for you? I prefer noon."));
+    store.apply_timed_words("others", phrase(7.0, "How about the train?"));
+    store.apply_timed_words("others", phrase(7.0, "How about the train?"));
+    store.recorder.state = crate::store::RecorderState::Summarizing;
+    store.recorder.finishing = true;
+    store.apply_timed_words("me", phrase(11.0, "Yes. Meet me at the station."));
+    store.finish_recording(start.add_secs(15.0));
+    let lines = &store.meetings[0].lines;
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[1].text, "What time works for you? I prefer noon.");
+    assert_eq!(lines[3].text, "Yes. Meet me at the station.");
+    assert_eq!(lines[3].start, 11.0);
+}
+
+#[test]
+fn trailing_silence_in_word_duration_cannot_swallow_an_intervening_reply() {
+    let mut transcript = crate::conversation::Conversation::default();
+    transcript.finalize(
+        Speaker::Others,
+        vec![TranscriptSegment::new(0.4, 5.4, "Where?")],
+    );
+    transcript.finalize(
+        Speaker::Me,
+        vec![TranscriptSegment::new(1.5, 3.1, "Baltimore.")],
+    );
+    transcript.finalize(
+        Speaker::Others,
+        vec![TranscriptSegment::new(5.4, 6.7, "When?")],
+    );
+    let lines = transcript.lines(&Vocabulary::default(), None);
+    assert_eq!(
+        lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Where?", "Baltimore.", "When?"]
+    );
+}

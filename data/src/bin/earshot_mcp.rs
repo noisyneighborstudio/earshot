@@ -30,6 +30,14 @@ use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "macos")]
+    if args == ["--call-speech"] {
+        if let Err(error) = earshot_data::macos_speech::run_call_worker() {
+            eprintln!("Call transcription failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut directory: Option<PathBuf> = None;
     let mut http_bind: Option<String> = None;
     let mut tunnel_slug: Option<String> = None;

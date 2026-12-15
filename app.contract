@@ -226,6 +226,9 @@ component App
   task syncEditRequest when snap.editRequestFile != "" key=snap.editRequestFile
     change(openRequestedCommand)
 
+  task syncPillOpen when snap.pillOpenNonce > 0 and (page.name == "main" or page.name == "") key=snap.pillOpenNonce
+    after(1, openPillMeeting)
+
   task syncTrayDismiss when snap.trayDismissNonce > 0 key=snap.trayDismissNonce
     change(hideTrayPopover)
 
@@ -278,6 +281,10 @@ component App
     if id != ""
       selectedMeetingIds = []
       nav = replace(nav, path("meeting", id))
+
+  action openPillMeeting
+    hidePopover("tray-popover")
+    openMeetingAndFocus(snap.pillOpenId)
 
   action openHomeFromTray
     hidePopover("tray-popover")

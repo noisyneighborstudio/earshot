@@ -487,7 +487,7 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
             .as_ref()
             .map(|m| m.id.as_upper_string())
             .unwrap_or_default(),
-        recorder_last_error: store.recorder.last_error.clone(),
+        recorder_last_error: store.recorder.capture_error(),
         dot_kind,
         record_card_title,
         record_card_subtitle,
@@ -561,6 +561,8 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         overlay,
         pill,
         tray_dismiss_nonce: store.tray_dismiss_nonce as f64,
+        pill_open_nonce: store.pill_open_nonce as f64,
+        pill_open_id: store.pill_open_id.clone(),
     }
 }
 
@@ -758,7 +760,10 @@ pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> 
     } else {
         "Your mic and call audio, transcribed on this Mac"
     };
-    let live_subtitle = if meeting.platform.is_empty() {
+    let error = store.recorder.capture_error();
+    let live_subtitle = if is_recording && !error.is_empty() {
+        error
+    } else if meeting.platform.is_empty() {
         source_desc.to_string()
     } else {
         format!("{} · {source_desc}", meeting.platform)
@@ -766,28 +771,6 @@ pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> 
 
     let mut pending_lines = Vec::new();
     if is_recording {
-        if let Some(mine) = &store.recorder.pending_me {
-            let mut heard: Vec<&str> = Vec::new();
-            if let Some(oth) = &store.recorder.pending_others {
-                heard.push(oth.as_str());
-            }
-            for l in meeting
-                .lines
-                .iter()
-                .rev()
-                .filter(|l| l.speaker == crate::model::Speaker::Others)
-                .take(3)
-            {
-                heard.push(l.text.as_str());
-            }
-            if !Meeting::is_echo(mine, &heard) {
-                pending_lines.push(LivePendingLineView {
-                    name: "Me".to_string(),
-                    color_slot: "me".to_string(),
-                    text: mine.clone(),
-                });
-            }
-        }
         if let Some(theirs) = &store.recorder.pending_others {
             let spk = store.recorder.speaking_now.first().cloned();
             let (name, slot) = match spk {

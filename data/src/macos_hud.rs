@@ -33,6 +33,7 @@ pub struct HudOverlayState {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudPillState {
+    pub meeting_id: String,
     pub visible: bool,
     pub mode: String, // "recording" | "summarizing" | "callPrompt"
     pub is_note: bool,
@@ -45,11 +46,29 @@ pub struct HudPillState {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) const OPEN_PILL_MEETING: &str = "open_pill_meeting";
+
+#[cfg(target_os = "macos")]
 #[derive(Clone)]
 pub(crate) struct HitRegion {
     pub rect: crate::macos_ffi::imp::CGRect,
     pub op: String,
     pub arg: String,
+}
+
+#[cfg(target_os = "macos")]
+impl HudPillState {
+    pub(crate) fn body_hit(&self, rect: crate::macos_ffi::imp::CGRect) -> Option<HitRegion> {
+        if !matches!(self.mode.as_str(), "recording" | "summarizing") || self.meeting_id.is_empty()
+        {
+            return None;
+        }
+        Some(HitRegion {
+            rect,
+            op: OPEN_PILL_MEETING.into(),
+            arg: self.meeting_id.clone(),
+        })
+    }
 }
 
 pub type HudActionFn = Arc<dyn Fn(&str, &str) + Send + Sync>;
@@ -208,6 +227,7 @@ mod imp {
         mouse_down_screen: Option<(f64, f64)>,
         drag_start_origin: Option<(f64, f64)>,
         dragging_pill: bool,
+        pressed_meeting: Option<String>,
         last_drag_ended_at: Option<Instant>,
 
         // Manual tray popover light-dismiss monitors
@@ -256,6 +276,7 @@ mod imp {
                 mouse_down_screen: None,
                 drag_start_origin: None,
                 dragging_pill: false,
+                pressed_meeting: None,
                 last_drag_ended_at: None,
                 tray_global_monitor: 0,
                 tray_local_monitor: 0,
@@ -1342,23 +1363,58 @@ mod imp {
         }
     }
 
+    impl HudRuntime {
+        fn pill_hit(&self, pt: CGPoint) -> Option<&HitRegion> {
+            self.pill_hits.iter().find(|h| pt_in_rect(pt, h.rect))
+        }
+
+        // Button actions fire on press. A body press can still turn into a
+        // dock drag, so defer navigation until the matching mouse-up.
+        fn begin_pill_press(&mut self, pt: CGPoint) -> Option<HitRegion> {
+            self.pressed_meeting = None;
+            let hit = self.pill_hit(pt)?.clone();
+            if self
+                .last_drag_ended_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
+            {
+                return None;
+            }
+            if hit.op == OPEN_PILL_MEETING {
+                self.pressed_meeting = Some(hit.arg);
+                None
+            } else {
+                Some(hit)
+            }
+        }
+
+        fn end_pill_press(&mut self, pt: CGPoint) -> (bool, Option<String>) {
+            let dragged = std::mem::take(&mut self.dragging_pill);
+            self.mouse_down_screen = None;
+            self.drag_start_origin = None;
+            let pressed = self.pressed_meeting.take();
+            if dragged {
+                self.last_drag_ended_at = Some(Instant::now());
+                return (true, None);
+            }
+            let meeting = pressed.filter(|id| {
+                self.pill.visible
+                    && self.pill.meeting_id == *id
+                    && self
+                        .pill_hit(pt)
+                        .is_some_and(|h| h.op == OPEN_PILL_MEETING && h.arg == *id)
+            });
+            (false, meeting)
+        }
+    }
+
     unsafe extern "C" fn pill_mouse_down(this: Id, _cmd: Sel, event: Id) {
         let pt = event_local_point(this, event);
-        let (hit, suppressed) = hud_lock()
+        let hit = hud_lock()
             .lock()
             .ok()
-            .map(|g| {
-                let sup = g
-                    .last_drag_ended_at
-                    .is_some_and(|t| t.elapsed() < Duration::from_millis(250));
-                let h = g.pill_hits.iter().find(|h| pt_in_rect(pt, h.rect)).cloned();
-                (h, sup)
-            })
-            .unwrap_or((None, false));
+            .and_then(|mut g| g.begin_pill_press(pt));
         if let Some(h) = hit {
-            if !suppressed {
-                emit_action(&h.op, &h.arg);
-            }
+            emit_action(&h.op, &h.arg);
             return;
         }
         let win: Id = msg0(this, sel(c"window"));
@@ -1415,21 +1471,16 @@ mod imp {
         show_dock_preview(dock, vis, win);
     }
 
-    unsafe extern "C" fn pill_mouse_up(this: Id, _cmd: Sel, _event: Id) {
-        let was_dragging = hud_lock()
+    unsafe extern "C" fn pill_mouse_up(this: Id, _cmd: Sel, event: Id) {
+        let pt = event_local_point(this, event);
+        let (was_dragging, meeting) = hud_lock()
             .lock()
             .ok()
-            .map(|mut g| {
-                let d = g.dragging_pill;
-                g.dragging_pill = false;
-                g.mouse_down_screen = None;
-                g.drag_start_origin = None;
-                if d {
-                    g.last_drag_ended_at = Some(Instant::now());
-                }
-                d
-            })
-            .unwrap_or(false);
+            .map(|mut g| g.end_pill_press(pt))
+            .unwrap_or_default();
+        if let Some(id) = meeting {
+            emit_action(OPEN_PILL_MEETING, &id);
+        }
         if !was_dragging {
             return;
         }
@@ -2033,6 +2084,92 @@ mod imp {
                 timer,
                 crate::macos_ffi::imp::kCFRunLoopCommonModes as Id,
             );
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::store::{EarshotStore, RecorderState};
+
+        fn pill(mode: &str, id: &str) -> HudRuntime {
+            let mut hud = HudRuntime {
+                pill: HudPillState {
+                    visible: true,
+                    mode: mode.into(),
+                    meeting_id: id.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let body = CGRect {
+                origin: CGPoint::default(),
+                size: CGSize {
+                    width: 460.0,
+                    height: 48.0,
+                },
+            };
+            if mode == "recording" {
+                hud.pill_hits.push(HitRegion {
+                    rect: CGRect {
+                        origin: CGPoint { x: 380.0, y: 10.0 },
+                        size: CGSize {
+                            width: 68.0,
+                            height: 28.0,
+                        },
+                    },
+                    op: "record_stop".into(),
+                    arg: String::new(),
+                });
+            }
+            hud.pill_hits.extend(hud.pill.body_hit(body));
+            hud
+        }
+
+        #[test]
+        fn pill_click_requests_the_same_meeting_again_during_summary() {
+            let mut st = EarshotStore::new_in_memory();
+            st.op_record_start("call", crate::cfa_date::CfDate::now());
+            let id = st.recorder.current.as_ref().unwrap().id.as_upper_string();
+            let store = Arc::new(Mutex::new(Some(st)));
+            let handler = crate::EarshotData::hud_action_handler(&store, &Arc::default());
+            let pt = CGPoint { x: 100.0, y: 22.0 };
+            for (mode, state, nonce) in [
+                ("recording", RecorderState::Recording, 1.0),
+                ("summarizing", RecorderState::Summarizing, 2.0),
+            ] {
+                store.lock().unwrap().as_mut().unwrap().recorder.state = state;
+                let mut hud = pill(mode, &id);
+                assert!(hud.begin_pill_press(pt).is_none());
+                let (dragged, clicked) = hud.end_pill_press(pt);
+                assert!(!dragged);
+                handler(OPEN_PILL_MEETING, &clicked.unwrap());
+                let guard = store.lock().unwrap();
+                let st = guard.as_ref().unwrap();
+                let snap = crate::snapshot::build_snapshot(st, 0.0);
+                assert_eq!(snap.pill_open_nonce, nonce);
+                assert_eq!(snap.pill_open_id, id);
+                assert_eq!(st.recorder.state, state);
+            }
+        }
+
+        #[test]
+        fn pill_stop_drag_prompt_and_cancel_do_not_open_a_meeting() {
+            let body = CGPoint { x: 100.0, y: 22.0 };
+            let stop = CGPoint { x: 400.0, y: 22.0 };
+            let mut hud = pill("recording", "id");
+            assert_eq!(hud.begin_pill_press(stop).unwrap().op, "record_stop");
+            assert_eq!(hud.end_pill_press(body), (false, None));
+            hud.begin_pill_press(body);
+            assert_eq!(hud.end_pill_press(stop), (false, None));
+            hud.begin_pill_press(body);
+            hud.dragging_pill = true;
+            assert_eq!(hud.end_pill_press(body), (true, None));
+            hud.begin_pill_press(body);
+            assert_eq!(hud.end_pill_press(body), (false, None));
+            let mut prompt = pill("callPrompt", "id");
+            prompt.begin_pill_press(body);
+            assert_eq!(prompt.end_pill_press(body), (false, None));
         }
     }
 }

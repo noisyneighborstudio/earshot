@@ -365,6 +365,8 @@ shape AppSnapshot
   overlay: OverlayStateView
   pill: PillStateView
   trayDismissNonce: number
+  pillOpenNonce: number
+  pillOpenId: string
 
 fn speakerFg(slot: string): string = slot == "me" ? "speaker.me" : slot == "c0" ? "speaker.c0" : slot == "c1" ? "speaker.c1" : slot == "c2" ? "speaker.c2" : slot == "c3" ? "speaker.c3" : slot == "c4" ? "speaker.c4" : "speaker.unknown"
 
