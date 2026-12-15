@@ -1063,6 +1063,7 @@ impl EarshotStore {
         }
 
         // Reset clean state
+        self.fn_emoji_override = Some(true);
         self.set_pending_update(String::new());
         self.settings = AppSettingsState::default();
         self.audio_inputs = vec![crate::model::AudioInputDevice {

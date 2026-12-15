@@ -79,6 +79,7 @@ component App
   state searchQuery = ""
   state selectedMeetingIds: string[] = []
   state copiedLastDictation = false
+  state fnConflictDismissed = false
   state copiedTrayId = ""
 
   // Action Items, Dictations & Dictionary view states
@@ -702,6 +703,9 @@ component App
   action setHotkey(v: string)
     send act = dispatchAction("set_setting", "hotkey", v, "", time.epochAtZero + round(performanceNow()))
 
+  action dismissFnConflict
+    fnConflictDismissed = true
+
   action setFnEmojiPicker(on: bool)
     send act = dispatchAction("fn_emoji_picker", on ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
 
@@ -1108,6 +1112,9 @@ component App
                 snap=snap,
                 copiedLastDictation=copiedLastDictation,
                 onGrant=requestPerm,
+                fnConflictDismissed=fnConflictDismissed,
+                onDismissFnConflict=dismissFnConflict,
+                onSetFnEmojiPicker=setFnEmojiPicker,
                 onToggleTask=toggleTask,
                 onOpenMeeting=openMeeting,
                 onViewAllActions=selectSection("actions"),

@@ -88,6 +88,15 @@ fn spacing_join() {
 }
 
 #[test]
+fn fn_conflict_fix_rechecks_the_selected_hotkey() {
+    let mut store = EarshotStore::new_in_memory();
+    store.settings.hotkey = Hotkey::RightOption;
+    let reply = store.dispatch_action("fn_emoji_picker", "false", "", "", 0.0);
+    assert!(!reply.ok);
+    assert_eq!(store.fn_emoji_override, Some(true));
+}
+
+#[test]
 fn hotkey_codes_and_flags() {
     assert_ne!(
         Hotkey::RightOption.device_flag(),
