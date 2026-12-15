@@ -32,7 +32,23 @@ internal static partial class Program
         if (!overlay.CheckFrame(480, null, 22, "expanded", shots)) return 8;
         overlay.Hide();
         if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "whisper")) && !Whisper.Available) return 9;
+        if (!CheckMicrophoneMix()) return 10;
         return 0;
+    }
+
+    static bool CheckMicrophoneMix()
+    {
+        // Successive stereo blocks: left only, right only, real stereo, silence.
+        float[] pairs = [.5f, 0, -.25f, 0, 0, .75f, 0, -.5f, .5f, .25f, -.25f, .75f, 0, 0, 0, 0];
+        var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(pairs.AsSpan()).ToArray();
+        using var stream = new NAudio.Wave.RawSourceWaveStream(new MemoryStream(bytes),
+            NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(44100, 2));
+        var source = new MicrophoneMono(new NAudio.Wave.SampleProviders.WaveToSampleProvider(stream));
+        float[] result = new float[8];
+        for (int offset = 0; offset < result.Length; offset += 2)
+            if (source.Read(result, offset, 2) != 2) return false;
+        return source.Read(result, 0, 1) == 0 &&
+            result.SequenceEqual(new float[] { .5f, -.25f, .75f, -.5f, .375f, .25f, 0, 0 });
     }
 }
 

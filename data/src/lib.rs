@@ -254,6 +254,8 @@ impl EarshotData {
                 macos_speech::cancel_session();
             }
             store::SpeechCommand::StartRecording {
+                #[cfg(windows)]
+                whisper,
                 locale,
                 vocab,
                 computer_audio,
@@ -285,7 +287,7 @@ impl EarshotData {
                     #[cfg(windows)]
                     computer_audio,
                     #[cfg(windows)]
-                    whisper: false,
+                    whisper,
                     #[cfg(windows)]
                     on_other: {
                         let store = Arc::clone(store_arc);
@@ -355,6 +357,41 @@ impl EarshotData {
         let spawned = std::thread::Builder::new()
             .name("studio.noisyneighbor.earshot.summarize".into())
             .spawn(move || {
+                #[cfg(windows)]
+                let job = {
+                    let mut job = job;
+                    // The live preview was persisted on stop. Refine outside the store
+                    // lock, then save the same lines that the summary CLI will see.
+                    if let Some(lines) = job.note.take().and_then(|note| note.wait(&job.vocab)) {
+                        {
+                            let mut guard = store_bg.lock().unwrap();
+                            let Some(st) = guard.as_mut() else { return };
+                            let Some(mut latest) =
+                                st.meetings.iter().find(|m| m.id == job_id).cloned()
+                            else {
+                                // Deleted while Whisper ran. Do not recreate or summarize it.
+                                if st.recorder.current.as_ref().map(|m| m.id) == Some(job_id) {
+                                    st.recorder.state = store::RecorderState::Idle;
+                                    st.recorder.current = None;
+                                    st.sync_native_panels();
+                                }
+                                drop(guard);
+                                Self::notify_changed(&changed_bg);
+                                return;
+                            };
+                            if latest.lines == job.meeting.lines {
+                                latest.lines = lines;
+                                st.save_meeting_in_list(latest.clone());
+                                if st.recorder.current.as_ref().map(|m| m.id) == Some(job_id) {
+                                    st.recorder.current = Some(latest.clone());
+                                }
+                            }
+                            job.meeting = latest;
+                        }
+                        Self::notify_changed(&changed_bg);
+                    }
+                    job
+                };
                 let result = job.run();
                 if let Ok(mut g) = store_bg.lock() {
                     if let Some(st) = g.as_mut() {

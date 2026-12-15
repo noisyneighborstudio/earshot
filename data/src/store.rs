@@ -200,6 +200,8 @@ pub enum SpeechCommand {
     FinishDictation,
     CancelDictation,
     StartRecording {
+        #[cfg(windows)]
+        whisper: bool,
         locale: String,
         vocab: Vec<String>,
         computer_audio: bool,
@@ -207,8 +209,11 @@ pub enum SpeechCommand {
     StopRecording,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+#[cfg_attr(not(windows), derive(Clone))]
 pub struct SummarizeJob {
+    #[cfg(windows)]
+    pub(crate) note: Option<crate::windows_bridge::PendingNote>,
     pub meeting: Meeting,
     pub vocab: Vocabulary,
     pub cli: String,
@@ -1211,6 +1216,10 @@ impl EarshotStore {
         self.recorder.mic_level = 0.45;
         if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
             self.pending_speech_cmd = Some(SpeechCommand::StartRecording {
+                #[cfg(windows)]
+                whisper: self.settings.whisper_dictation
+                    && !computer_audio
+                    && self.settings.locale_identifier.starts_with("en"),
                 computer_audio,
                 locale: self.settings.locale_identifier.clone(),
                 vocab: self.vocabulary().terms,
@@ -1261,6 +1270,18 @@ impl EarshotStore {
 
         let id = meeting.id;
         self.start_or_run_summarize(meeting);
+        // Only a live stop has audio. Regeneration always uses the saved transcript.
+        #[cfg(windows)]
+        if let Some(job) = self
+            .pending_summarize
+            .as_mut()
+            .filter(|job| job.meeting.is_note())
+        {
+            job.note = crate::windows_bridge::finish_note();
+            if job.note.is_some() {
+                self.pending_speech_cmd = None;
+            }
+        }
         ActionReplyData::ok_id(id.as_upper_string())
     }
 
@@ -1340,6 +1361,8 @@ impl EarshotStore {
         self.recorder.current = Some(meeting.clone());
         // Snapshot the selected CLI and prompt together before releasing the store lock.
         self.pending_summarize = Some(SummarizeJob {
+            #[cfg(windows)]
+            note: None,
             meeting,
             vocab,
             cli: self.settings.summary_cli.clone(),

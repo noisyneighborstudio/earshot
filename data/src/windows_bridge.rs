@@ -4,7 +4,7 @@
 use crate::macos_ffi::NativeHotkeyEvent;
 use crate::macos_hud::{HudActionFn, HudOverlayState, HudPillState};
 use crate::macos_speech::SpeechCallbacks;
-use crate::model::Hotkey;
+use crate::model::{Hotkey, Line, Speaker, Vocabulary};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -24,6 +24,7 @@ static RECORDING: Mutex<Option<Session>> = Mutex::new(None);
 
 struct Session {
     id: u64,
+    note: Option<mpsc::Sender<Value>>,
     callbacks: Arc<SpeechCallbacks>,
 }
 
@@ -167,6 +168,17 @@ fn dispatch(msg: Value) {
                 let Some(s) = lock.as_ref().filter(|s| s.id == id) else {
                     continue;
                 };
+                if let Some(tx) = &s.note {
+                    // Late hypotheses must not append to a stopped note. Only
+                    // deliver the final replacement to its own summary worker.
+                    if matches!(kind, "note" | "error" | "final") {
+                        if kind == "note" {
+                            let _ = tx.send(msg[3].clone());
+                        }
+                        lock.take();
+                    }
+                    return;
+                }
                 let cb = s.callbacks.clone();
                 if matches!(kind, "error" | "final") {
                     lock.take();
@@ -234,10 +246,56 @@ pub fn start_session(
     )?;
     *session = Some(Session {
         id,
+        note: None,
         callbacks: Arc::new(callbacks),
     });
     Ok(())
 }
+#[derive(Debug)]
+pub(crate) struct PendingNote {
+    id: u64,
+    rx: mpsc::Receiver<Value>,
+}
+
+pub(crate) fn finish_note() -> Option<PendingNote> {
+    let mut guard = RECORDING.lock().unwrap();
+    let session = guard.as_mut()?;
+    if !session.callbacks.whisper || session.callbacks.computer_audio || session.note.is_some() {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    session.note = Some(tx);
+    post(json!(["finish", session.id]));
+    Some(PendingNote { id: session.id, rx })
+}
+
+impl PendingNote {
+    pub(crate) fn wait(self, vocab: &Vocabulary) -> Option<Vec<Line>> {
+        // Allow the companion's bounded inference timeout plus capture drain.
+        let data = self.rx.recv_timeout(Duration::from_secs(135)).ok()?;
+        let mut lines = Vec::new();
+        for segment in data.as_array()? {
+            let start = segment["offsets"]["from"].as_u64()? as f64 / 1000.0;
+            let text = segment["text"].as_str()?.trim();
+            if !text.is_empty() {
+                lines.push(Line::new(Speaker::Me, start, vocab.apply(text), None));
+            }
+        }
+        (!lines.is_empty()).then_some(lines)
+    }
+}
+
+impl Drop for PendingNote {
+    fn drop(&mut self) {
+        // A timeout or a failed thread spawn must not leak the capture session.
+        let mut guard = RECORDING.lock().unwrap();
+        if guard.as_ref().is_some_and(|s| s.id == self.id) {
+            guard.take();
+            post(json!(["cancel", self.id]));
+        }
+    }
+}
+
 pub fn finish_session() {
     if let Some(session) = DICTATION.lock().unwrap().as_ref() {
         post(json!(["finish", session.id]));
@@ -257,6 +315,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unusable_whisper_output_keeps_the_live_note() {
+        for value in [
+            json!([]),
+            json!(null),
+            json!([{"offsets":{"from":-1},"text":"invalid timestamp"}]),
+            json!([{"text":"missing timestamp"}]),
+            json!([{"offsets":{"from":0},"text":"  "}]),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            tx.send(value).unwrap();
+            assert!(PendingNote { id: 901, rx }
+                .wait(&Vocabulary::default())
+                .is_none());
+        }
+    }
+
+    #[test]
     fn audio_streams_ignore_late_events_and_keep_each_others_sessions_alive() {
         let received = Arc::new(Mutex::new(Vec::new()));
         for (id, recording) in [(41, false), (42, true)] {
@@ -264,6 +339,7 @@ mod tests {
             let others = received.clone();
             *slot(recording).lock().unwrap() = Some(Session {
                 id,
+                note: None,
                 callbacks: Arc::new(SpeechCallbacks {
                     computer_audio: recording,
                     whisper: false,
@@ -279,8 +355,33 @@ mod tests {
         dispatch(json!(["speech", 41, "final", "dictation"]));
         dispatch(json!(["speech", 41, "final", "duplicate"]));
         dispatch(json!(["speech", 42, "otherFinal", "remote"]));
-        cancel(true);
-        dispatch(json!(["speech", 42, "segment", "after cancel"]));
+        // A meeting with computer audio cannot be replaced by a mic-only result.
+        assert!(finish_note().is_none());
+        {
+            let mut guard = RECORDING.lock().unwrap();
+            let session = guard.as_mut().unwrap();
+            let cb = Arc::get_mut(&mut session.callbacks).unwrap();
+            cb.whisper = true;
+        }
+        assert!(finish_note().is_none());
+        {
+            let mut guard = RECORDING.lock().unwrap();
+            let session = guard.as_mut().unwrap();
+            Arc::get_mut(&mut session.callbacks).unwrap().computer_audio = false;
+        }
+        let pending = finish_note().unwrap();
+        dispatch(json!(["speech", 42, "segment", "late preview"]));
+        dispatch(json!(["speech", 42, "note", [
+            {"offsets":{"from":0},"text":" Review the weekly report"},
+            {"offsets":{"from":2150},"text":"and send a copy to Maya."}
+        ]]));
+        let lines = pending.wait(&Vocabulary::default()).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].speaker, Speaker::Me);
+        assert_eq!(lines[0].text, "Review the weekly report");
+        assert_eq!(lines[1].start, 2.15);
+        assert!(RECORDING.lock().unwrap().is_none());
+        dispatch(json!(["speech", 42, "segment", "after completion"]));
         assert_eq!(
             *received.lock().unwrap(),
             [

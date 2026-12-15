@@ -805,13 +805,13 @@ component SettingsWindow
               if snap.isWindows and snap.localeIdentifier.startsWith("en")
                 row gap=12 align-items="center"
                   column flex=1 min-width=0 gap=2
-                    text "Refine dictation with Whisper"
-                    text "Windows shows live text. Whisper Base English checks the audio locally after you release the key. This can take a few seconds."
+                    text "Refine dictation and voice notes with Whisper"
+                    text "Windows shows live text. When you stop, Whisper checks English dictation and mic-only notes up to five minutes long on this PC."
                       font-size=11 color="-exact-secondary-label"
                   input type="checkbox" switch
                     checked=snap.whisperDictation
                     change=onSetWhisperDictation
-                    aria-label="Refine dictation with Whisper"
+                    aria-label="Refine dictation and voice notes with Whisper"
                     testId="settings-whisper"
               row
                 text "Play sounds"

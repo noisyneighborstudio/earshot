@@ -15,7 +15,7 @@ internal sealed class SpeechSession : IDisposable
     readonly Action completed;
     readonly SpeechRecognitionEngine mic;
     SpeechRecognitionEngine? remote;
-    PcmStream? loopback, dictation;
+    PcmStream? loopback, microphone;
     readonly CancellationTokenSource cancel = new();
     string committed = "", interim = "";
     volatile bool disposed;
@@ -34,21 +34,22 @@ internal sealed class SpeechSession : IDisposable
         try
         {
             mic.AudioLevelUpdated += (_, e) => Emit("level", e.AudioLevel / 100.0);
-            if (!recording && useWhisper && culture.TwoLetterISOLanguageName == "en" && Whisper.Available)
+            bool refine = !computerAudio && useWhisper && culture.TwoLetterISOLanguageName == "en" && Whisper.Available;
+            try
             {
-                try
-                {
-                    dictation = new PcmStream(new NAudio.CoreAudioApi.WasapiCapture(), retain: true);
-                    mic.SetInputToAudioStream(dictation, PcmStream.Format);
-                }
-                catch
-                {
-                    dictation?.Dispose();
-                    dictation = null;
-                    mic.SetInputToDefaultAudioDevice();
-                }
+                // Use the same normalized input for dictation and the near side of
+                // a meeting, but only retain samples for the Whisper final pass.
+                using var device = NAudio.CoreAudioApi.WasapiCapture.GetDefaultCaptureDevice();
+                var capture = new NAudio.CoreAudioApi.WasapiCapture(device, useEventSync: true, audioBufferMillisecondsLength: 200);
+                microphone = new PcmStream(capture, retain: refine);
+                mic.SetInputToAudioStream(microphone, PcmStream.Format);
             }
-            else mic.SetInputToDefaultAudioDevice();
+            catch
+            {
+                microphone?.Dispose();
+                microphone = null;
+                mic.SetInputToDefaultAudioDevice();
+            }
             if (computerAudio && recording)
             {
                 remote = Recognizer(info, true);
@@ -89,13 +90,22 @@ internal sealed class SpeechSession : IDisposable
         engine.RecognizeCompleted += async (_, e) =>
         {
             if (disposed || (e.Cancelled && !finishing)) return;
-            if (e.Error != null || recording) Emit("error", e.Error?.Message ?? "Windows audio capture stopped.");
+            if (recording && finishing && !other)
+            {
+                // The main process requests this only for a mic-only note with
+                // live speech. An empty reply preserves the original segments.
+                var pcm = microphone?.Samples();
+                var lines = pcm == null ? null : await Whisper.TranscribeNote(pcm, cancel.Token);
+                if (disposed) return;
+                Emit("note", (object?)lines ?? Array.Empty<object>());
+            }
+            else if (e.Error != null || recording) Emit("error", e.Error?.Message ?? "Windows audio capture stopped.");
             else
             {
                 string preview = (committed + " " + interim).Trim();
                 // Require speech evidence before asking a generative recognizer
                 // for text, particularly when the hotkey was pressed in silence.
-                var pcm = preview.Length > 0 ? dictation?.Samples() : null;
+                var pcm = preview.Length > 0 ? microphone?.Samples() : null;
                 var result = pcm == null ? null : await Whisper.Transcribe(pcm, cancel.Token);
                 if (disposed) return;
                 Emit("final", result ?? preview);
@@ -109,7 +119,7 @@ internal sealed class SpeechSession : IDisposable
     {
         finishing = true;
         // The stream drains its queued samples, then signals end of input to SAPI.
-        if (dictation != null) dictation.Finish();
+        if (microphone != null) microphone.Finish();
         else mic.RecognizeAsyncStop();
     }
     public void Dispose()
@@ -118,7 +128,7 @@ internal sealed class SpeechSession : IDisposable
         disposed = true;
         cancel.Cancel();
         cancel.Dispose();
-        dictation?.Dispose();
+        microphone?.Dispose();
         loopback?.Dispose();
         remote?.Dispose();
         mic.Dispose();
@@ -136,7 +146,9 @@ internal sealed class PcmStream : Stream
     const int MaxBytes = 5 * 60 * 16000 * 2;
     MemoryStream? samples;
     bool closed;
-    readonly BlockingCollection<byte[]> blocks = new(64);
+    // Event-driven WASAPI normally delivers 10 ms packets. Permit brief
+    // scheduling stalls without dropping samples from the speech preview.
+    readonly BlockingCollection<byte[]> blocks = new(256);
     byte[] current = [];
     int offset;
     public byte[]? Samples() => samples?.ToArray();
@@ -157,13 +169,15 @@ internal sealed class PcmStream : Stream
         if (source.WaveFormat.Channels > 1)
         {
             var mixer = new MultiplexingSampleProvider([source], 2);
-            source = new StereoToMonoSampleProvider(mixer);
+            source = capture is WasapiLoopbackCapture
+                ? new StereoToMonoSampleProvider(mixer)
+                : new MicrophoneMono(mixer);
         }
         var output = new SampleToWaveProvider16(new WdlResamplingSampleProvider(source, 16000));
+        var buffer = new byte[8192];
         capture.DataAvailable += (_, e) =>
         {
             input.AddSamples(e.Buffer, 0, e.BytesRecorded);
-            var buffer = new byte[8192];
             int n;
             while ((n = output.Read(buffer, 0, buffer.Length)) > 0)
             {
