@@ -178,7 +178,7 @@ pub(crate) mod imp {
             app: CFStringRef,
             valid: *mut u8,
         ) -> isize;
-        fn CFPreferencesSetAppValue(key: CFStringRef, value: CFTypeRef, app: CFStringRef);
+        fn CFPreferencesAppValueIsForced(key: CFStringRef, app: CFStringRef) -> u8;
         fn CFPreferencesAppSynchronize(app: CFStringRef) -> u8;
         pub(crate) fn CFRelease(cf: CFTypeRef);
         pub(crate) fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
@@ -589,9 +589,45 @@ pub(crate) mod imp {
         }
     }
 
-    // macOS Keyboard → Press Globe key to. Never replace input-source or
-    // Dictation shortcuts with the emoji shortcut. Reading has no side effects.
+    // Keyboard Settings uses these undocumented HIToolbox functions. The getter
+    // resolves the hardware/input-source default when AppleFnUsageType is absent.
+    // The setter also broadcasts the change to running apps. Resolve at runtime
+    // so a missing symbol can never prevent Earshot from launching.
+    type GetFnUsage = unsafe extern "C" fn() -> i32;
+    type UpdateFnUsage = unsafe extern "C" fn(i32);
+
+    fn fn_usage_api() -> Option<(GetFnUsage, UpdateFnUsage)> {
+        static API: OnceLock<Option<(GetFnUsage, UpdateFnUsage)>> = OnceLock::new();
+        *API.get_or_init(|| unsafe {
+            let get = libc::dlsym(libc::RTLD_DEFAULT, c"TISGetFnUsageType".as_ptr());
+            let update = libc::dlsym(libc::RTLD_DEFAULT, c"TISUpdateFnUsageType".as_ptr());
+            if get.is_null() || update.is_null() {
+                return None;
+            }
+            Some((
+                std::mem::transmute::<*mut c_void, GetFnUsage>(get),
+                std::mem::transmute::<*mut c_void, UpdateFnUsage>(update),
+            ))
+        })
+    }
+
+    const FN_NOTHING: i32 = 0;
+    const FN_EMOJI: i32 = 2;
+
+    fn emoji_assignment(active: i32, saved: Option<isize>) -> Option<bool> {
+        // Don't overwrite a newer assignment if HIToolbox still has a cached value.
+        if saved.is_some_and(|value| value != active as isize) {
+            return None;
+        }
+        match active {
+            FN_EMOJI => Some(true),
+            FN_NOTHING => Some(false),
+            _ => None,
+        }
+    }
+
     pub fn fn_emoji_picker() -> Option<bool> {
+        let (get, _) = fn_usage_api()?;
         let _pool = AutoreleasePool::new();
         unsafe {
             let mut valid = 0;
@@ -600,11 +636,7 @@ pub(crate) mod imp {
                 nsstring("com.apple.HIToolbox"),
                 &mut valid,
             );
-            match (valid, value) {
-                (0, _) | (_, 2) => Some(true),
-                (_, 0) => Some(false),
-                _ => None,
-            }
+            emoji_assignment(get(), (valid != 0).then_some(value))
         }
     }
 
@@ -612,20 +644,38 @@ pub(crate) mod imp {
         if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
             return false;
         }
+        let Some((_, update)) = fn_usage_api() else {
+            return false;
+        };
         let _pool = AutoreleasePool::new();
         unsafe {
             let app = nsstring("com.apple.HIToolbox");
-            if CFPreferencesAppSynchronize(app) == 0 || fn_emoji_picker().is_none() {
+            if CFPreferencesAppSynchronize(app) == 0
+                || CFPreferencesAppValueIsForced(nsstring("AppleFnUsageType"), app) != 0
+            {
                 return false;
             }
-            let number: Id = msg1(
-                cls(c"NSNumber"),
-                sel(c"numberWithInteger:"),
-                if show { 2isize } else { 0isize },
-            );
-            CFPreferencesSetAppValue(nsstring("AppleFnUsageType"), number, app);
+            let Some(current) = fn_emoji_picker() else {
+                return false;
+            };
+            if current != show {
+                update(if show { FN_EMOJI } else { FN_NOTHING });
+            }
             CFPreferencesAppSynchronize(app) != 0 && fn_emoji_picker() == Some(show)
         }
+    }
+
+    #[test]
+    fn fn_emoji_uses_effective_default_and_protects_other_assignments() {
+        assert_eq!(emoji_assignment(2, None), Some(true));
+        assert_eq!(emoji_assignment(0, None), Some(false));
+        assert_eq!(emoji_assignment(2, Some(2)), Some(true));
+        assert_eq!(emoji_assignment(0, Some(0)), Some(false));
+        for other in [1, 3, 4] {
+            assert_eq!(emoji_assignment(other, None), None);
+            assert_eq!(emoji_assignment(2, Some(other as isize)), None);
+        }
+        assert_eq!(emoji_assignment(3, Some(2)), None);
     }
 
     // MARK: - Global Hotkey Monitor (CGEventTap)

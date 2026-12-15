@@ -5,6 +5,11 @@ test "first-run home shows the setup checklist and transitions to populated data
   expect tree has "sidebar"
   expect tree has "home-screen"
   expect tree has "setup-checklist"
+  expect tree has "home-fn-conflict"
+  tap "home-fn-disable"
+  clock data
+  expect state snap.fnEmojiPicker == "off"
+  expect tree missing "home-fn-conflict"
   expect tree has "call-status-card"
   type "app" "/?scenario=populated"
   clock data
@@ -14,6 +19,16 @@ test "first-run home shows the setup checklist and transitions to populated data
   expect tree has "home-last-dictation"
   tap "home-last-dictation"
   expect text "home-last-dictation-copied" == "Copied"
+
+test "declining the fn conflict fix leaves the emoji shortcut enabled"
+  size 820x540
+  at "/?scenario=populated"
+  clock data
+  expect tree has "home-fn-conflict"
+  tap "home-fn-dismiss"
+  clock data
+  expect tree missing "home-fn-conflict"
+  expect state snap.fnEmojiPicker == "on"
 
 test "sidebar navigates meetings, meeting notes task toggle, owner reassign, and star toggle"
   size 1140x720

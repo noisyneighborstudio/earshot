@@ -349,9 +349,8 @@ impl EarshotStore {
             overlay: OverlayRuntime::default(),
             deleted_meeting: None,
             edit_request_file: String::new(),
-            fn_emoji_override: (cfg!(any(test, target_arch = "wasm32"))
-                || std::env::var_os("EXACT_AGENT").is_some())
-            .then_some(true),
+            fn_emoji_override: (cfg!(test) || std::env::var_os("EXACT_AGENT").is_some())
+                .then_some(true),
             permissions_override: if std::env::var_os("EXACT_AGENT").is_some()
                 || cfg!(target_arch = "wasm32")
             {

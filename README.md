@@ -26,7 +26,7 @@ Dictation uses Apple speech recognition. Earshot requests on-device recognition 
 
 Choose a microphone in **Settings → General → Microphone** for dictation, voice notes and meetings. **System Default** follows the Mac’s input setting. If a chosen microphone is unavailable when you start, Earshot uses the system default for that session and remembers your choice for next time.
 
-If fn opens the emoji picker, turn off **Settings → General → Show emoji picker on fn press**. This changes the Globe key for all Mac apps. Turn it back on to restore the picker. If fn is assigned to Dictation or input switching, choose **Do Nothing** under **System Settings → Keyboard → Press 🌐 key to**.
+When fn is your hotkey and also opens the emoji picker, Home offers **Turn off**. This sets the Globe key to **Do Nothing** for all Mac apps. You can still use fn + E for emoji. To restore the shortcut, turn on **Settings → General → Show emoji picker on fn press**. If fn is assigned to Dictation or input switching, choose **Do Nothing** under **System Settings → Keyboard → Press 🌐 key to**.
 
 ## Summaries
 

@@ -165,6 +165,9 @@ component HomeView
   props
     snap: AppSnapshot
     copiedLastDictation: bool
+    fnConflictDismissed: bool
+    onDismissFnConflict: action
+    onSetFnEmojiPicker: action
     onGrant: action
     onToggleTask: action
     onOpenMeeting: action
@@ -200,6 +203,30 @@ component HomeView
             text "Hold" font-size=11 color="-exact-secondary-label"
             Keycap(label=keyLabel)
             text "anywhere to dictate" font-size=11 color="-exact-secondary-label"
+
+        if snap.hotkey == "fn" and snap.fnEmojiPicker == "on" and not fnConflictDismissed
+          row gap=12 align-items="center" padding="12px 8px" flex-wrap="wrap"
+            border-radius=11
+            background-color="surface.tray.strip"
+            testId="home-fn-conflict"
+            column flex-grow=1 flex-basis=260 min-width=0 gap=3
+              text "fn also opens the emoji picker" font-size=13 font-weight=600 color="-exact-label"
+              text "Turn off the fn shortcut for emoji in all Mac apps. You can still use fn + E." font-size=12 color="-exact-secondary-label"
+            button press=onDismissFnConflict
+              appearance="none"
+              padding="5px 4px"
+              max-width="100%"
+              testId="home-fn-dismiss"
+              text "Not now" font-size=12 color="-exact-secondary-label"
+            button press=onSetFnEmojiPicker(false)
+              appearance="none"
+              padding="5px 4px"
+              aria-label="Turn off the fn shortcut for emoji"
+              max-width="100%"
+              border-radius=6
+              background-color="-exact-label"
+              testId="home-fn-disable"
+              text "Turn off" font-size=12 font-weight=600 color="-exact-background"
 
         if snap.isFirstRun
           column gap=8
