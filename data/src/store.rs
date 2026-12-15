@@ -132,13 +132,25 @@ impl RecorderState {
 pub struct RecorderRuntime {
     pub state: RecorderState,
     pub current: Option<Meeting>,
-    pub last_error: String,
+    pub mic_error: String,
+    pub call_error: String,
     pub speaking_now: Vec<String>,
-    pub pending_me: Option<String>,
+    pub(crate) conversation: crate::conversation::Conversation,
+    pub(crate) finishing: bool,
     pub pending_others: Option<String>,
     pub mic_level: f64,
     pub detected_call: Option<DetectedCall>,
     pub call_prompt: Option<DetectedCall>,
+}
+
+impl RecorderRuntime {
+    pub fn capture_error(&self) -> String {
+        match (self.mic_error.is_empty(), self.call_error.is_empty()) {
+            (true, _) => self.call_error.clone(),
+            (_, true) => self.mic_error.clone(),
+            _ => format!("{} {}", self.mic_error, self.call_error),
+        }
+    }
 }
 
 impl Default for RecorderRuntime {
@@ -146,9 +158,11 @@ impl Default for RecorderRuntime {
         Self {
             state: RecorderState::Idle,
             current: None,
-            last_error: String::new(),
+            mic_error: String::new(),
+            call_error: String::new(),
             speaking_now: Vec::new(),
-            pending_me: None,
+            conversation: Default::default(),
+            finishing: false,
             pending_others: None,
             mic_level: 0.0,
             detected_call: None,
@@ -198,11 +212,22 @@ impl OverlayNotice {
 
 #[derive(Debug, Clone)]
 pub enum SpeechCommand {
-    StartDictation { locale: String, vocab: Vec<String> },
+    StartDictation {
+        locale: String,
+        vocab: Vec<String>,
+    },
     FinishDictation,
     CancelDictation,
-    StartRecording { locale: String, vocab: Vec<String> },
-    StopRecording,
+    StartRecording {
+        id: UpperUuid,
+        locale: String,
+        vocab: Vec<String>,
+        computer_audio: Option<String>,
+    },
+    StopRecording {
+        id: UpperUuid,
+        now: CfDate,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -317,6 +342,8 @@ pub struct EarshotStore {
     pub pending_summarize: Option<SummarizeJob>,
     pub(crate) summary_providers: Vec<crate::shapes::SummaryProviderView>,
     pub tray_dismiss_nonce: u64,
+    pub pill_open_nonce: u64,
+    pub pill_open_id: String,
     pub(crate) next_mem_action_id: usize,
 }
 
@@ -378,6 +405,8 @@ impl EarshotStore {
             pending_summarize: None,
             summary_providers: crate::summary_models::initial_providers(),
             tray_dismiss_nonce: 0,
+            pill_open_nonce: 0,
+            pill_open_id: String::new(),
             next_mem_action_id: 1,
         }
     }
@@ -716,6 +745,19 @@ impl EarshotStore {
             "seed_scenario" => self.seed_scenario(a, now),
 
             // Recording & Call Prompt
+            "open_pill_meeting" => {
+                // Keep the clicked ID even if summarization finishes before
+                // the main window observes this request.
+                if let Some(id) = UpperUuid::parse(a) {
+                    if self.recorder.current.as_ref().is_some_and(|m| m.id == id)
+                        || self.meetings.iter().any(|m| m.id == id)
+                    {
+                        self.pill_open_id = id.as_upper_string();
+                        self.pill_open_nonce = self.pill_open_nonce.wrapping_add(1);
+                    }
+                }
+                ActionReplyData::ok()
+            }
             "record_start" => self.op_record_start(a, now),
             "record_stop" => self.op_record_stop(now),
             "resummarize" => self.op_resummarize(a),
@@ -1217,17 +1259,23 @@ impl EarshotStore {
         } else {
             MeetingKind::Note
         });
-        let id_str = meeting.id.as_upper_string();
+        let id = meeting.id;
+        let id_str = id.as_upper_string();
         self.save_meeting_in_list(meeting.clone());
         self.recorder.current = Some(meeting);
         self.recorder.state = RecorderState::Recording;
-        self.recorder.last_error.clear();
-        self.recorder.pending_me = None;
+        self.recorder.mic_error.clear();
+        self.recorder.call_error.clear();
+        self.recorder.conversation = Default::default();
+        self.recorder.finishing = false;
         self.recorder.pending_others = None;
         self.recorder.speaking_now.clear();
-        self.recorder.mic_level = 0.45;
+        self.recorder.mic_level = 0.0;
         if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
             self.pending_speech_cmd = Some(SpeechCommand::StartRecording {
+                id,
+                computer_audio: computer_audio
+                    .then(|| call.map(|c| c.platform.id).unwrap_or_default()),
                 locale: self.settings.locale_identifier.clone(),
                 vocab: self.vocabulary().terms,
             });
@@ -1240,22 +1288,28 @@ impl EarshotStore {
         if self.recorder.state != RecorderState::Recording {
             return ActionReplyData::ok();
         }
-        if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
-            self.pending_speech_cmd = Some(SpeechCommand::StopRecording);
+        if cfg!(target_os = "macos") && std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
+            if let Some(meeting) = self.recorder.current.clone() {
+                let id = meeting.id;
+                self.recorder.finishing = true;
+                self.recorder.state = RecorderState::Summarizing;
+                self.pending_speech_cmd = Some(SpeechCommand::StopRecording { id, now });
+                self.save_meeting_in_list(meeting);
+                self.sync_native_panels();
+                return ActionReplyData::ok_id(id.as_upper_string());
+            }
         }
+        self.finish_recording(now)
+    }
+
+    pub(crate) fn finish_recording(&mut self, now: CfDate) -> ActionReplyData {
+        self.recorder.finishing = false;
+        self.recorder.conversation = Default::default();
         let Some(mut meeting) = self.recorder.current.take() else {
             self.recorder.state = RecorderState::Idle;
             return ActionReplyData::ok();
         };
-        // Flush any pending volatile text into lines so short test recordings retain spoken chunks.
         let elapsed = now.secs_since(meeting.started_at).max(1.0);
-        if let Some(p_me) = self.recorder.pending_me.take() {
-            if !p_me.trim().is_empty() {
-                meeting
-                    .lines
-                    .push(Line::new(Speaker::Me, elapsed, p_me, None));
-            }
-        }
         if let Some(p_oth) = self.recorder.pending_others.take() {
             if !p_oth.trim().is_empty() {
                 let spk = self.recorder.speaking_now.first().cloned();
@@ -1268,6 +1322,11 @@ impl EarshotStore {
         self.recorder.speaking_now.clear();
         self.recorder.mic_level = 0.0;
 
+        if meeting.lines.is_empty() && self.recorder.capture_error().is_empty() {
+            self.recorder.mic_error =
+                "No transcript was saved. Start a new recording and check for live text as you speak."
+                    .into();
+        }
         if meeting.is_discardable() {
             self.delete_meeting_internal(meeting.id);
             self.recorder.state = RecorderState::Idle;
@@ -1401,36 +1460,65 @@ impl EarshotStore {
         {
             self.overlay.partial = cleaned.clone();
         }
-        if self.recorder.state == RecorderState::Recording {
-            let (speaker, named) = match speaker_arg {
-                "" | "me" | "Me" => (Speaker::Me, None),
-                "others" | "Others" => {
-                    (Speaker::Others, self.recorder.speaking_now.first().cloned())
+        if self.recorder.state == RecorderState::Recording || self.recorder.finishing {
+            let speaker = match speaker_arg {
+                "" | "me" | "Me" => Speaker::Me,
+                "others" | "Others" => Speaker::Others,
+                person => {
+                    self.recorder.speaking_now = vec![person.to_string()];
+                    Speaker::Others
                 }
-                person => (Speaker::Others, Some(person.to_string())),
             };
-            if mode == "partial" || mode == "volatile" {
-                match speaker {
-                    Speaker::Me => self.recorder.pending_me = Some(cleaned),
-                    Speaker::Others => {
-                        if let Some(n) = named {
-                            self.recorder.speaking_now = vec![n];
-                        }
-                        self.recorder.pending_others = Some(cleaned);
-                    }
-                }
-            } else if let Some(curr) = &mut self.recorder.current {
-                let next_start = curr.lines.last().map(|l| l.start + 4.0).unwrap_or(0.0);
-                if let Some(n) = &named {
-                    curr.add_participant(n);
-                }
-                curr.lines
-                    .push(Line::new(speaker, next_start, cleaned, named));
+            if let Some(curr) = &self.recorder.current {
+                let elapsed = CfDate::now().secs_since(curr.started_at).max(0.0);
+                let done = mode != "partial" && mode != "volatile";
+                self.recorder
+                    .conversation
+                    .revise(speaker, text, elapsed, done);
+                self.refresh_turns(done);
+            }
+        }
+        ActionReplyData::ok()
+    }
+
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn apply_timed_words(
+        &mut self,
+        source: &str,
+        mut words: Vec<crate::model::TranscriptSegment>,
+    ) {
+        if self.recorder.state != RecorderState::Recording && !self.recorder.finishing {
+            return;
+        }
+        let Some(curr) = &self.recorder.current else {
+            return;
+        };
+        let speaker = if source == "me" {
+            Speaker::Me
+        } else {
+            Speaker::Others
+        };
+        for word in &mut words {
+            word.start = (word.start - curr.started_at.cf_secs()).max(0.0);
+            word.end = (word.end - curr.started_at.cf_secs()).max(word.start);
+        }
+        self.recorder.conversation.finalize(speaker, words);
+        self.refresh_turns(true);
+    }
+
+    fn refresh_turns(&mut self, save: bool) {
+        let vocab = self.vocabulary();
+        if let Some(curr) = &mut self.recorder.current {
+            let name = self.recorder.speaking_now.first().map(String::as_str);
+            curr.lines = self.recorder.conversation.lines(&vocab, name);
+            if let Some(n) = name {
+                curr.add_participant(n);
+            }
+            if save {
                 let snapshot = curr.clone();
                 self.save_meeting_in_list(snapshot);
             }
         }
-        ActionReplyData::ok()
     }
 
     pub(crate) fn op_hotkey_event(

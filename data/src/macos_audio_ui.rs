@@ -129,7 +129,7 @@ pub fn list_audio_processes() -> Vec<AudioProcess> {
         ids.into_iter()
             .map(|id| AudioProcess {
                 object_id: id,
-                pid: ca_scalar::<i32>(id, b"pid ").unwrap_or(-1),
+                pid: ca_scalar::<i32>(id, b"ppid").unwrap_or(-1),
                 bundle_id: ca_string(id, b"pbid").unwrap_or_default(),
                 is_running_input: ca_scalar::<u32>(id, b"piri").unwrap_or(0) != 0,
                 is_running_output: ca_scalar::<u32>(id, b"piro").unwrap_or(0) != 0,
@@ -511,14 +511,7 @@ impl SystemAudioTapHandle {
                 return Err("Couldn't read call audio tap format.".to_string());
             }
 
-            let out_dev = ca_scalar::<u32>(AUDIO_SYSTEM_OBJECT, b"dOut")
-                .filter(|&d| d != 0)
-                .or_else(|| ca_scalar::<u32>(AUDIO_SYSTEM_OBJECT, b"sOut"))
-                .unwrap_or(0);
-            let Some(out_uid) = ca_string(out_dev, b"uid ") else {
-                let _ = AudioHardwareDestroyProcessTap(tap_id);
-                return Err("Couldn't find default output device.".to_string());
-            };
+            // A tap-only aggregate never includes a duplex output device's microphone.
             let tap_uid_str = from_nsstring(msg0(tap_uuid, sel(c"UUIDString"))).unwrap_or_default();
             let agg_uid_str = crate::cfa_date::UpperUuid::new_v4().as_upper_string();
 
@@ -538,28 +531,14 @@ impl SystemAudioTapHandle {
             let _: () = msg2(
                 agg,
                 sel(c"setObject:forKey:"),
-                nsstring(&out_uid),
-                nsstring("master"),
+                kCFBooleanTrue as Id,
+                nsstring("private"),
             );
             let _: () = msg2(
                 agg,
                 sel(c"setObject:forKey:"),
                 kCFBooleanTrue as Id,
-                nsstring("private"),
-            );
-            let sub_dev: Id = msg0(cls(c"NSMutableDictionary"), sel(c"dictionary"));
-            let _: () = msg2(
-                sub_dev,
-                sel(c"setObject:forKey:"),
-                nsstring(&out_uid),
-                nsstring("uid"),
-            );
-            let sub_list: Id = msg1(cls(c"NSArray"), sel(c"arrayWithObject:"), sub_dev);
-            let _: () = msg2(
-                agg,
-                sel(c"setObject:forKey:"),
-                sub_list,
-                nsstring("subdevices"),
+                nsstring("tapautostart"),
             );
             let sub_tap: Id = msg0(cls(c"NSMutableDictionary"), sel(c"dictionary"));
             let _: () = msg2(

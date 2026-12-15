@@ -5,9 +5,14 @@ mod agent_connections;
 mod agent_plugins;
 pub mod agents_cli;
 pub mod cfa_date;
+mod conversation;
 pub mod hud_anim;
 #[cfg(target_os = "macos")]
 mod macos_audio_ui;
+#[cfg(target_os = "macos")]
+mod macos_call_audio;
+#[cfg(target_os = "macos")]
+mod macos_call_worker;
 pub mod macos_ffi;
 pub mod macos_hud;
 #[cfg(target_os = "macos")]
@@ -208,6 +213,7 @@ impl EarshotData {
                 let c_part = Arc::clone(changed_arc);
                 let c_fin = Arc::clone(changed_arc);
                 let cbs = macos_speech::SpeechCallbacks {
+                    on_words: Arc::new(|_| {}),
                     on_level: Arc::new(move |lvl| {
                         if let Ok(mut g) = s_lvl.lock() {
                             if let Some(st) = g.as_mut() {
@@ -241,9 +247,13 @@ impl EarshotData {
                         Self::notify_changed(&c_fin);
                     }),
                 };
-                if let Err(err) =
-                    macos_speech::start_session(&locale, &vocab, input_uid.as_deref(), false, cbs)
-                {
+                if let Err(err) = macos_speech::start_session(
+                    &locale,
+                    &vocab,
+                    macos_speech::Source::Dictation(input_uid),
+                    cbs,
+                    || true,
+                ) {
                     let now = cfa_date::CfDate::now();
                     if let Ok(mut g) = store_arc.lock() {
                         if let Some(st) = g.as_mut() {
@@ -259,54 +269,104 @@ impl EarshotData {
             store::SpeechCommand::CancelDictation => {
                 macos_speech::cancel_session();
             }
-            store::SpeechCommand::StartRecording { locale, vocab } => {
-                let s_lvl = Arc::clone(store_arc);
-                let s_part = Arc::clone(store_arc);
-                let s_fin = Arc::clone(store_arc);
-                let c_part = Arc::clone(changed_arc);
-                let c_fin = Arc::clone(changed_arc);
-                let cbs = macos_speech::SpeechCallbacks {
-                    on_level: Arc::new(move |lvl| {
-                        if let Ok(mut g) = s_lvl.lock() {
-                            if let Some(st) = g.as_mut() {
-                                st.recorder.mic_level = lvl;
-                                st.sync_native_panels();
-                            }
-                        }
-                    }),
-                    on_partial: Arc::new(move |text| {
-                        if let Ok(mut g) = s_part.lock() {
-                            if let Some(st) = g.as_mut() {
-                                st.op_transcript_chunk("me", &text, "partial");
-                            }
-                        }
-                        Self::notify_changed(&c_part);
-                    }),
-                    on_final: Arc::new(move |text, _err| {
-                        if text.trim().is_empty() {
-                            return;
-                        }
-                        if let Ok(mut g) = s_fin.lock() {
-                            if let Some(st) = g.as_mut() {
-                                st.op_transcript_chunk("me", &text, "final");
-                                st.sync_native_panels();
-                            }
-                        }
-                        Self::notify_changed(&c_fin);
-                    }),
+            store::SpeechCommand::StartRecording {
+                id,
+                locale,
+                vocab,
+                computer_audio,
+            } => {
+                let still_recording = || {
+                    store_arc.lock().ok().is_some_and(|guard| {
+                        guard.as_ref().is_some_and(|st| {
+                            st.recorder.state == store::RecorderState::Recording
+                                && st.recorder.current.as_ref().map(|m| m.id) == Some(id)
+                        })
+                    })
                 };
-                if let Err(err) =
-                    macos_speech::start_session(&locale, &vocab, input_uid.as_deref(), true, cbs)
-                {
-                    if let Ok(mut g) = store_arc.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.recorder.last_error = err;
+                if !still_recording() {
+                    return;
+                }
+                macos_speech::stop_recording();
+                for source in macos_speech::recording_sources(input_uid, computer_audio) {
+                    let speaker = source.speaker();
+                    let store = Arc::clone(store_arc);
+                    let changed = Arc::clone(changed_arc);
+                    let update = move |text: String, mode: &str, error: Option<String>| {
+                        if let Ok(mut guard) = store.lock() {
+                            let Some(st) = guard.as_mut() else { return };
+                            if st.recorder.current.as_ref().map(|m| m.id) != Some(id) {
+                                return;
+                            }
+                            let issue = if speaker == "me" {
+                                &mut st.recorder.mic_error
+                            } else {
+                                &mut st.recorder.call_error
+                            };
+                            if let Some(err) = error {
+                                *issue = err;
+                            } else if !text.trim().is_empty() {
+                                issue.clear();
+                            }
+                            if !text.trim().is_empty() {
+                                st.op_transcript_chunk(speaker, &text, mode);
+                            }
                         }
+                        Self::notify_changed(&changed);
+                    };
+                    let partial = update.clone();
+                    let finalized = update.clone();
+                    let levels = Arc::clone(store_arc);
+                    let timed_store = Arc::clone(store_arc);
+                    let timed_changed = Arc::clone(changed_arc);
+                    let cbs = macos_speech::SpeechCallbacks {
+                        on_words: Arc::new(move |words| {
+                            if let Ok(mut guard) = timed_store.lock() {
+                                if let Some(st) = guard.as_mut().filter(|s| {
+                                    s.recorder.current.as_ref().map(|m| m.id) == Some(id)
+                                }) {
+                                    st.apply_timed_words(speaker, words);
+                                }
+                            }
+                            Self::notify_changed(&timed_changed);
+                        }),
+                        on_level: Arc::new(move |lvl| {
+                            if speaker == "me" {
+                                if let Ok(mut guard) = levels.try_lock() {
+                                    if let Some(st) = guard.as_mut().filter(|s| {
+                                        s.recorder.current.as_ref().map(|m| m.id) == Some(id)
+                                    }) {
+                                        st.recorder.mic_level = lvl;
+                                        st.sync_native_panels();
+                                    }
+                                }
+                            }
+                        }),
+                        on_partial: Arc::new(move |text| partial(text, "partial", None)),
+                        on_final: Arc::new(move |text, err| finalized(text, "final", err)),
+                    };
+                    if let Err(err) =
+                        macos_speech::start_session(&locale, &vocab, source, cbs, still_recording)
+                    {
+                        update(String::new(), "final", Some(err));
                     }
                 }
             }
-            store::SpeechCommand::StopRecording => {
-                macos_speech::cancel_session();
+            store::SpeechCommand::StopRecording { id, now } => {
+                let store = Arc::clone(store_arc);
+                let changed = Arc::clone(changed_arc);
+                std::thread::spawn(move || {
+                    macos_speech::finish_recording();
+                    if let Ok(mut guard) = store.lock() {
+                        if let Some(st) = guard
+                            .as_mut()
+                            .filter(|s| s.recorder.current.as_ref().map(|m| m.id) == Some(id))
+                        {
+                            st.finish_recording(now);
+                        }
+                    }
+                    Self::drain_summarize_job(&store, &changed);
+                    Self::notify_changed(&changed);
+                });
             }
         }
     }
@@ -1073,7 +1133,7 @@ impl DataSource for EarshotData {
     }
 
     fn grants(&self) -> &str {
-        "device.microphone purpose.microphone\ndevice.speech-recognition purpose.speechRecognition\ndevice.notifications purpose.notifications\ndevice.global-shortcuts\ndevice.accessibility\ndevice.window-management\nclipboard.read\nclipboard.probe"
+        "device.microphone purpose.microphone\ndevice.system-audio-recording purpose.systemAudio\ndevice.speech-recognition purpose.speechRecognition\ndevice.notifications purpose.notifications\ndevice.global-shortcuts\ndevice.accessibility\ndevice.window-management\nclipboard.read\nclipboard.probe"
     }
 
     fn app_id(&self) -> &str {

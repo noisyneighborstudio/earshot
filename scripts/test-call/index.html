@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Earshot test call</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { color-scheme: dark; --mint: #83eaca; --dim: #afb7bf; --line: #34393f }
+    body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; background: #141719; color: #f4f7f8 }
+    main { width: min(760px, 90%); margin: 0 auto; padding: 5vh 0 40px }
+    header, footer, .controls, .track { display: flex; gap: 14px; align-items: center }
+    header, footer { justify-content: space-between }
+    header { padding-bottom: 20px; border-bottom: 1px solid var(--line); font-weight: 600 }
+    header span { display: flex; align-items: center; gap: 10px }
+    svg { color: var(--mint) }
+    time, #phase, #round { font: 13px ui-monospace, monospace; letter-spacing: .04em }
+    time, #round, p, footer, details { color: var(--dim) }
+    #phase { color: var(--mint); text-transform: uppercase }
+    .stage { padding: clamp(28px, 6vh, 65px) 0 30px }
+    h1 { margin: 14px 0; font-size: clamp(27px, 4.6vw, 40px); line-height: 1.2; font-weight: 550; letter-spacing: -.025em; text-wrap: balance }
+    p { margin: 0; max-width: 64ch }
+    .track { padding: 15px 0; border-top: 1px solid var(--line) }
+    .track strong { font-weight: 550; width: 94px; flex-shrink: 0 }
+    small { margin-left: auto; font-size: 13px; color: var(--dim); width: 80px; text-align: right; flex-shrink: 0 }
+    .meter { height: 18px; flex: 1; background: #353c40; mask-image: repeating-linear-gradient(90deg,black 0 4px,transparent 4px 7px) }
+    .meter i { display: block; height: 100%; background: var(--mint); transform-origin: left; transform: scaleX(0); transition: transform .07s }
+    .controls { padding: 22px 0; flex-wrap: wrap; gap: 10px }
+    button { border: 0; border-radius: 9px; padding: 13px 18px; font: inherit; font-weight: 550; color: inherit; background: #30353a; cursor: pointer }
+    button:hover { filter: brightness(1.12) }
+    button:disabled { opacity: .55; cursor: wait }
+    #primary { color: #10241f; background: var(--mint) }
+    #end { margin-left: auto; background: #522a30; color: #ffc0bd }
+    details, footer { border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px }
+    summary { cursor: pointer }
+    li { margin-bottom: 12px }
+    footer { margin-top: 18px; flex-wrap: wrap }
+    [hidden] { display: none }
+  </style>
+  <script defer src="/call.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M3 12v4M8.5 7v14M14 3v22M19.5 9v10M25 12v4"/></svg> Earshot / Test call</span>
+      <time id="clock">00:00</time>
+    </header>
+    <section class="stage" aria-live="polite">
+      <div id="phase">Sound check</div>
+      <h1 id="line">Test both sides of a call.</h1>
+      <p id="hint">Join in Safari and allow microphone access. Use headphones to keep Sam’s voice out of your mic.</p>
+    </section>
+    <div class="track"><strong>You</strong><div class="meter"><i id="mic"></i></div><small id="micState">Mic off</small></div>
+    <div class="track"><strong>Sam</strong><div class="meter"><i id="remote"></i></div><small id="voiceState">Ready</small></div>
+    <div class="controls">
+      <button id="primary">Join call</button>
+      <button id="repeat" hidden>Repeat</button>
+      <button id="end" hidden>End call</button>
+    </div>
+    <details>
+      <summary>Compare with Earshot’s transcript</summary>
+      <p>Look for your answers under “Me” and Sam’s lines under “Others.” Check both voices after 45 seconds and during the counting exercise.</p>
+      <ol id="script"></ol>
+    </details>
+    <footer><span>This page checks levels locally. It never saves or sends your voice.</span><span id="round"></span></footer>
+  </main>
+</body>
+</html>
