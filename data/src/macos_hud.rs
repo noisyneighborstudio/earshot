@@ -1168,7 +1168,18 @@ mod imp {
     unsafe extern "C" fn draw_overlay_view(this: Id, _cmd: Sel, _dirty: CGRect) {
         let _pool = AutoreleasePool::new();
         let bounds: CGRect = msg0(this, sel(c"bounds"));
-        let (ov, splash_t, bars, presence, cur_w, cur_h, cur_expand, spinner_t, pressed_idx) = {
+        let (
+            ov,
+            splash_t,
+            bars,
+            presence,
+            cur_w,
+            cur_h,
+            cur_expand,
+            drawer_open,
+            spinner_t,
+            pressed_idx,
+        ) = {
             let Ok(g) = hud_lock().lock() else { return };
             let use_ov = if g.overlay.visible {
                 g.overlay.clone()
@@ -1193,6 +1204,7 @@ mod imp {
                 g.ov_width,
                 g.ov_height,
                 g.ov_expand,
+                g.ov_target_expand == 1.0,
                 g.pulse_started.elapsed().as_secs_f64(),
                 g.pressed_overlay_hit,
             )
@@ -1214,6 +1226,7 @@ mod imp {
             cur_w,
             cur_h,
             cur_expand,
+            drawer_open,
             spinner_t,
             pressed_idx,
         );

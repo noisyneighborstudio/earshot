@@ -230,9 +230,12 @@ mod imp {
         }
     }
 
+    #[derive(Default)]
     struct BufferState {
         committed: String,
         current: String,
+        /// Request-relative end of the last timed dictation hypothesis.
+        timed_end: Option<f64>,
         /// Retained `SFSpeechAudioBufferRecognitionRequest` pointer; swapped on seamless rollover.
         request: usize,
         /// Retained `SFSpeechRecognitionTask` pointer.
@@ -244,7 +247,30 @@ mod imp {
     }
 
     impl BufferState {
+        fn dictation_update(&mut self, latest: &str, timing: Option<(f64, f64)>) -> String {
+            let latest = latest.trim();
+            if latest.is_empty() {
+                return join_segments(&self.committed, &self.current);
+            }
+            // A pause gives us a timed hypothesis even before isFinal. The next
+            // untimed hypothesis starts fresh, even if it repeats the same words.
+            // endAudio can replay or revise the same timed audio as a final.
+            if let Some(end) = self.timed_end {
+                if timing.is_none_or(|(start, _)| start >= end) {
+                    self.commit(false);
+                }
+            }
+            if let Some((_, end)) = timing {
+                self.timed_end = Some(end);
+                self.current = latest.to_owned();
+                join_segments(&self.committed, &self.current)
+            } else {
+                merge_recognition_partial(&mut self.committed, &mut self.current, latest)
+            }
+        }
+
         fn commit(&mut self, recording: bool) -> String {
+            self.timed_end = None;
             let text = join_segments(&self.committed, &self.current);
             self.current.clear();
             if recording {
@@ -700,6 +726,7 @@ mod imp {
         let mut is_final = false;
         let mut latest = String::new();
         let mut words = Vec::new();
+        let mut timing = None;
         if !result.is_null() {
             let best: Id = msg0(result, sel(c"bestTranscription"));
             if !best.is_null() {
@@ -711,13 +738,20 @@ mod imp {
             is_final = msg0::<bool>(result, sel(c"isFinal"));
             // Apple can emit a timestamped utterance at each pause with
             // isFinal == false, then start a new untimed hypothesis.
-            if core.continuous_segments && !best.is_null() {
+            if !best.is_null() {
                 let segments: Id = msg0(best, sel(c"segments"));
                 let count: usize = msg0(segments, sel(c"count"));
                 for index in 0..count {
                     let part: Id = msg1(segments, sel(c"objectAtIndex:"), index);
                     let start: f64 = msg0(part, sel(c"timestamp"));
                     let duration: f64 = msg0(part, sel(c"duration"));
+                    if !core.continuous_segments {
+                        if duration > 0.0 {
+                            let range = timing.get_or_insert((start, start + duration));
+                            range.1 = start + duration;
+                        }
+                        continue;
+                    }
                     if let Some(text) = from_nsstring(msg0(part, sel(c"substring"))) {
                         words.push(crate::model::TranscriptSegment::new(
                             start,
@@ -748,7 +782,11 @@ mod imp {
                     word.start += st.started;
                     word.end += st.started;
                 }
-                let full = merge_recognition_partial(&mut st.committed, &mut st.current, &latest);
+                let full = if core.continuous_segments {
+                    merge_recognition_partial(&mut st.committed, &mut st.current, &latest)
+                } else {
+                    st.dictation_update(&latest, timing)
+                };
                 let seg = if is_final || !error.is_null() || words.iter().any(|w| w.end > w.start) {
                     st.commit(core.continuous_segments)
                 } else {
@@ -997,15 +1035,7 @@ mod imp {
             continuous_segments,
             callbacks,
             recognizer: recognizer as usize,
-            state: Mutex::new(BufferState {
-                committed: String::new(),
-                current: String::new(),
-                request: 0,
-                task: 0,
-                task_gen: 0,
-                started: 0.0,
-                queued: None,
-            }),
+            state: Mutex::new(BufferState::default()),
             last_signal: Mutex::new(Instant::now()),
             meeting_mic: AtomicBool::new(false),
             last_voice: Mutex::new(Instant::now()),
@@ -1444,15 +1474,35 @@ mod imp {
     }
 
     #[test]
+    fn dictation_keeps_same_prefix_after_pauses_and_revises_final_once() {
+        let mut st = BufferState::default();
+        let first = "I should pick up some orange juice for breakfast";
+        assert_eq!(st.dictation_update(first, None), first);
+        assert_eq!(st.dictation_update(first, Some((0.0, 2.5))), first);
+        assert_eq!(st.dictation_update("", None), first);
+        assert_eq!(st.dictation_update("I", None), format!("{first} I"));
+        st.dictation_update("I should buy some fruit", None);
+        let second = "I should buy some food";
+        let both = format!("{first} {second}");
+        assert_eq!(st.dictation_update(second, Some((5.0, 7.0))), both);
+        assert_eq!(st.dictation_update(second, Some((5.0, 7.0))), both);
+        assert_eq!(
+            st.dictation_update(second, Some((9.0, 11.0))),
+            format!("{both} {second}")
+        );
+        st.commit(false);
+        assert_eq!(
+            st.dictation_update("Thanks", Some((0.0, 0.8))),
+            format!("{both} {second} Thanks")
+        );
+    }
+
+    #[test]
     fn recording_rollover_drains_all_words_and_dictation_accumulates() {
         let mut st = BufferState {
             committed: "First phrase".into(),
             current: "second phrase".into(),
-            request: 0,
-            task: 0,
-            task_gen: 0,
-            started: 0.0,
-            queued: None,
+            ..Default::default()
         };
         assert_eq!(st.commit(true), "First phrase second phrase");
         assert_eq!(st.commit(true), "");
