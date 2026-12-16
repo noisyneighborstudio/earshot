@@ -238,6 +238,7 @@ component MeetingNotesView
     onBeginRenameMeeting: action
     onToggleStar: action
     onShareMeeting: action
+    copied: bool
     onCopyNotes: action
     onAimMeetingDetail: action
     onAimParticipant: action
@@ -298,7 +299,8 @@ component MeetingNotesView
                   title="Share notes and transcript"
                   testId="meeting-share-btn"
                   image "symbol:share" width=15 height=15
-                button press=onCopyNotes(detail.markdown)
+                button press=onCopyNotes(`meeting:${detail.id}`, detail.markdown)
+                  disabled=(detail.markdown == "")
                   appearance="none"
                   width=30
                   height=28
@@ -306,11 +308,11 @@ component MeetingNotesView
                   display="flex"
                   align-items="center"
                   justify-content="center"
-                  color="-exact-secondary-label"
-                  aria-label="Copy Notes"
-                  title="Copy notes and transcript as Markdown"
+                  color=(copied ? "status.detected" : "-exact-secondary-label")
+                  aria-label=(copied ? "Notes copied" : "Copy Notes")
+                  title=(copied ? "Notes copied" : "Copy notes and transcript as Markdown")
                   testId="meeting-copy-btn"
-                  image "symbol:copy" width=15 height=15
+                  image (copied ? "symbol:checkmark" : "symbol:copy") width=15 height=15
                 button press=onAimMeetingDetail(detail.id, detail.combineCandidates)
                   popovertarget="meeting-context-menu"
                   appearance="none"

@@ -61,7 +61,7 @@ component TrayHistoryRow
     copied: bool
     onCopy: action
   view
-    button press=onCopy(entry.id, entry.display)
+    button press=onCopy(`tray:${entry.id}`, entry.display)
       appearance="none"
       padding="7px 12px"
       border-radius=8
@@ -202,7 +202,7 @@ fn menuBarSymbol(raw: string): string = (
 component TrayBar
   props
     snap: AppSnapshot
-    copiedHistoryId: string
+    copiedTarget: string
     onGrant: action
     onRecordStart: action
     onRecordStop: action
@@ -482,7 +482,7 @@ component TrayBar
               for entry in snap.history.slice(0, 3) key=entry.id
                 TrayHistoryRow(
                   entry=entry,
-                  copied=(copiedHistoryId == entry.id),
+                  copied=(copiedTarget == `tray:${entry.id}`),
                   onCopy=onCopy
                 )
 

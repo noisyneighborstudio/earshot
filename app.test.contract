@@ -19,6 +19,12 @@ test "first-run home shows the setup checklist and transitions to populated data
   expect tree has "home-last-dictation"
   tap "home-last-dictation"
   expect text "home-last-dictation-copied" == "Copied"
+  clock +1000
+  tap "home-last-dictation"
+  clock +1000
+  expect tree has "home-last-dictation-copied"
+  clock +900
+  expect tree missing "home-last-dictation-copied"
 
 test "declining the fn conflict fix leaves the emoji shortcut enabled"
   size 820x540
@@ -42,6 +48,15 @@ test "sidebar navigates meetings, meeting notes task toggle, owner reassign, and
   clock data
   expect tree has "meeting-notes-view"
   expect text "meeting-detail-title" == "Kestrel Release Go-Ahead"
+  tap "meeting-copy-btn"
+  expect name "meeting-copy-btn" == "Notes copied"
+  tap "meeting-more-btn"
+  clock settle
+  tap "menu-copy-notes"
+  expect text "menu-notes-copied" == "Notes copied"
+  expect name "meeting-copy-btn" == "Copy Notes"
+  clock +1900
+  expect tree missing "menu-notes-copied"
   expect tree has "notes-section-summary"
   expect tree has "notes-section-actions"
   expect tree has "transcript-panel"
@@ -79,6 +94,11 @@ test "action items filter and grouping switch, dictations search, raw toggle, an
   expect tree has "dictations-screen"
   expect text "dictations-heading" == "Dictations"
   tap "dictation-toggle-raw-D1111111-1111-4111-8111-111111111111"
+  tap "dictation-copy-D1111111-1111-4111-8111-111111111111"
+  expect name "dictation-copy-D1111111-1111-4111-8111-111111111111" == "Copied"
+  tap "dictation-copy-D2222222-2222-4222-8222-222222222222"
+  expect name "dictation-copy-D1111111-1111-4111-8111-111111111111" == "Copy"
+  expect name "dictation-copy-D2222222-2222-4222-8222-222222222222" == "Copied"
   expect tree has "dictations-clear-btn"
   tap "dictation-toggle-raw-D1111111-1111-4111-8111-111111111111"
   type "dictations-search" "Kestrel"
@@ -122,6 +142,8 @@ test "menu-bar status item and tray popover show status, hotkey, meeting card, a
   expect tree has "tray-hotkey-card"
   expect tree has "tray-meeting-card"
   expect tree has "tray-recent"
+  tap "tray-history-D1111111-1111-4111-8111-111111111111"
+  expect tree has "tray-history-copied-D1111111-1111-4111-8111-111111111111"
   tap "tray-open-meetings"
   clock settle
   expect tree has "meetings-list-screen"
@@ -177,7 +199,13 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   expect tree has "cloud-claude"
   expect state snap.remoteMcpEnabled == false
   tap "agents-advanced"
-  expect tree has "agents-copy-json"
+  tap "agents-copy-json"
+  expect text "agents-copy-json" == "JSON Copied"
+  tap "agents-copy-cmd"
+  expect text "agents-copy-json" == "Copy JSON Config"
+  expect text "agents-copy-cmd" == "Command Copied"
+  clock +1900
+  expect text "agents-copy-cmd" == "Copy Command"
   expect tree has "agents-check-again"
   tap "agent-connect-codex"
   clock data
@@ -296,7 +324,10 @@ test "cloud access starts on Connect and keeps the access code in Advanced"
   clock data
   expect state snap.remoteMcpEnabled == true
   expect state snap.cloudSetup == "manual"
-  expect tree has "cloud-copy-approval"
+  tap "cloud-copy-url"
+  expect text "cloud-copy-url" == "URL Copied"
+  tap "cloud-copy-approval"
+  expect text "cloud-copy-approval" == "Code Copied"
   expect tree missing "remote-mcp-access-code"
   tap "cloud-check"
   clock data
@@ -310,6 +341,14 @@ test "cloud access starts on Connect and keeps the access code in Advanced"
   expect tree missing "cloud-approval"
   tap "agents-advanced"
   expect tree has "remote-mcp-toggle"
+  tap "remote-mcp-copy-url"
+  expect text "remote-mcp-copy-url" == "URL Copied"
+  tap "remote-mcp-copy-code"
+  expect text "remote-mcp-copy-code" == "Copied"
+  tap "remote-mcp-custom-toggle"
+  clock data
+  tap "remote-mcp-copy-custom-url"
+  expect text "remote-mcp-copy-custom-url" == "MCP URL Copied"
 
 test "pending updates can be reviewed from the menu bar"
   size 1140x720
