@@ -594,6 +594,7 @@ pub(crate) unsafe fn draw_overlay_pill(
     smoothed_width: f64,
     smoothed_height: f64,
     expand: f64,
+    drawer_open: bool,
     spinner_t: f64,
     pressed_hit_idx: Option<usize>,
 ) -> OverlayLayoutResult {
@@ -645,7 +646,9 @@ pub(crate) unsafe fn draw_overlay_pill(
         let max_single_line_w =
             (480.0_f64 - 14.0 - 27.0 - 12.0 - cmd_w - lock_w - right_reserve).max(80.0);
 
-        if !ov.partial.is_empty() && txt_sz.width > max_single_line_w {
+        // A recognition correction can shorten a line. Keep the drawer open
+        // until listening ends, even while the opening animation is in flight.
+        if !ov.partial.is_empty() && (drawer_open || txt_sz.width > max_single_line_w) {
             let wrapped_attrs = text_attrs_wrapped(font14, white, 3.0);
             let wrapped_h = measure_wrapped_height(&ov.partial, 480.0 - 32.0, wrapped_attrs);
             let drawer_h = (wrapped_h + 24.0).clamp(52.0, 176.0);
