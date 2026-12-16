@@ -78,9 +78,9 @@ component App
   state activeFilter = "all"
   state searchQuery = ""
   state selectedMeetingIds: string[] = []
-  state copiedLastDictation = false
+  state copiedTarget = ""
+  state copySequence = 0
   state fnConflictDismissed = false
-  state copiedTrayId = ""
 
   // Action Items, Dictations & Dictionary view states
   state actionsFilter = "mine"
@@ -232,8 +232,8 @@ component App
   task syncTrayDismiss when snap.trayDismissNonce > 0 key=snap.trayDismissNonce
     change(hideTrayPopover)
 
-  task clearTrayCopiedTimer when copiedTrayId != "" key=copiedTrayId
-    after(1800, clearTrayCopied)
+  task clearCopyTimer when copiedTarget != "" key=copySequence
+    after(1800, clearCopy)
 
   task forwardInterimSpeech when recognitionId != "" and interimHeard != "" key=interimHeard
     change(sendInterimChunk)
@@ -308,8 +308,8 @@ component App
     hidePopover("tray-popover")
 
   action onTrayToggle(e: ToggleEvent)
-    if e.newState != "open"
-      copiedTrayId = ""
+    if e.newState != "open" and copiedTarget.startsWith("tray:")
+      clearCopy()
     send act = dispatchAction("tray_open_state", e.newState == "open" ? "true" : "false", "", "", time.epochAtZero + round(performanceNow()))
 
   action toggleTray
@@ -510,20 +510,15 @@ component App
   action shareMeeting(title: string, md: string)
     share(title=title, text=(md == "" ? title : md))
 
-  action copyNotesText(md: string)
-    if md != ""
-      copyText(md)
-
   action copyAimedMeetingNotes(id: string)
     if detail.id == id and detail.markdown != ""
-      copyText(detail.markdown)
+      copyToClipboard("menu-notes", detail.markdown)
     else
       let fallback = match snap.meetings.filter(m => m.id == id).at(0) {
         case some(m) => (m.summaryLine != "" ? `# ${m.title}\n\n${m.summaryLine}` : m.title),
         case none => ""
       }
-      if fallback != ""
-        copyText(fallback)
+      copyToClipboard("menu-notes", fallback)
 
   action toggleTask(meetingId: string, lineStr: string, _checked: bool)
     send act = dispatchAction("toggle_task", meetingId, lineStr, "", time.epochAtZero + round(performanceNow()))
@@ -640,22 +635,15 @@ component App
         send act = dispatchAction("name_unknown_speakers", promptTargetA, val, "", now)
 
   // Clipboard, Dictations & Dictionary actions
-  action copyToClipboard(txt: string)
+  action copyToClipboard(target: string, txt: string)
     if txt != ""
       copyText(txt)
+      copiedTarget = target
+      // Restart the timeout even when the same button is pressed twice.
+      copySequence = copySequence + 1
 
-  action copyLastDictation(txt: string)
-    if txt != ""
-      copyText(txt)
-      copiedLastDictation = true
-
-  action copyFromTray(id: string, txt: string)
-    if txt != ""
-      copyText(txt)
-      copiedTrayId = id
-
-  action clearTrayCopied
-    copiedTrayId = ""
+  action clearCopy
+    copiedTarget = ""
 
   action setActionsFilter(f: string)
     actionsFilter = f
@@ -899,6 +887,8 @@ component App
 
   // Agents & Test Seeding actions
   action agentConnection(operation: string, target: string)
+    if operation == "connect"
+      clearCopy()
     send act = dispatchAction("agent_connection", operation, target, "", time.epochAtZero + round(performanceNow()))
 
   action installAgent(agentId: string)
@@ -937,12 +927,12 @@ component App
   action runUrlScenario
     if urlScenario != ""
       focus()
-      copiedLastDictation = false
+      clearCopy()
       selectedMeetingIds = []
       send act = dispatchAction("seed_scenario", urlScenario, "", "", time.epochAtZero + round(performanceNow()))
 
   action seedScenario(name: string)
-    copiedLastDictation = false
+    clearCopy()
     selectedMeetingIds = []
     send act = dispatchAction("seed_scenario", name, "", "", time.epochAtZero + round(performanceNow()))
 
@@ -1002,6 +992,7 @@ component App
               onSetRemoteMcpPort=setRemoteMcpPort,
               onRegenerateRemoteMcpCode=regenerateRemoteMcpCode,
               onRevokeRemoteMcpTokens=revokeRemoteMcpTokens,
+              copiedTarget=copiedTarget,
               onCopy=copyToClipboard
             )
         else if e.name == "overlay"
@@ -1075,7 +1066,8 @@ component App
                   onBeginRenameMeeting=beginRenameMeeting,
                   onToggleStar=toggleStar,
                   onShareMeeting=shareMeeting,
-                  onCopyNotes=copyNotesText,
+                  copied=(copiedTarget == `meeting:${detail.id}`),
+                  onCopyNotes=copyToClipboard,
                   onAimMeetingDetail=aimMeetingDetail,
                   onAimParticipant=aimParticipant,
                   onBeginAddParticipant=beginAddParticipant,
@@ -1101,6 +1093,7 @@ component App
                 rawShownIds=rawDictationIds,
                 onQueryInput=setDictationsQuery,
                 onToggleRaw=toggleRawDictation,
+                copiedTarget=copiedTarget,
                 onCopy=copyToClipboard,
                 onDeleteDictation=deleteDictation
               )
@@ -1117,7 +1110,7 @@ component App
             else
               HomeView(
                 snap=snap,
-                copiedLastDictation=copiedLastDictation,
+                copiedTarget=copiedTarget,
                 onGrant=requestPerm,
                 fnConflictDismissed=fnConflictDismissed,
                 onDismissFnConflict=dismissFnConflict,
@@ -1127,20 +1120,27 @@ component App
                 onViewAllActions=selectSection("actions"),
                 onViewAllMeetings=selectSection("meetings"),
                 onResummarize=resummarize,
-                onCopyLastDictation=copyLastDictation,
+                onCopyLastDictation=copyToClipboard,
                 onAcceptSuggestion=acceptSuggestion,
                 onDismissSuggestion=dismissSuggestion
               )
 
       if page.name == "main" or page.name == ""
+        if copiedTarget == "menu-notes"
+          row position="absolute" bottom=24 left=0 right=0 justify-content="center" pointer-events="none"
+            row role="status" gap=6 align-items="center" padding="8px 14px" border-radius=16
+              background-color="surface.tray"
+              border-width=1 border-style="solid" border-color="border.hairline"
+              image "symbol:checkmark" font-size="0.8125rem" color="status.detected" aria-hidden=true
+              text "Notes copied" font-size="0.8125rem" font-weight=500 color="-exact-label" testId="menu-notes-copied"
         TrayBar(
           snap=snap,
-          copiedHistoryId=copiedTrayId,
+          copiedTarget=copiedTarget,
           onGrant=requestPerm,
           onRecordStart=startRecording,
           onRecordStop=stopRecording,
           onToggleComputerAudio=toggleComputerAudio,
-          onCopy=copyFromTray,
+          onCopy=copyToClipboard,
           onCheckUpdates=checkUpdates,
           onOpenHome=openHomeFromTray,
           onOpenMeetings=openMeetingsFromTray,

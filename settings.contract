@@ -549,6 +549,22 @@ component SummarySettings
         button press=save disabled=(not changed or problem != "") buttonStyle="filled" testId="summary-save"
           text "Save"
 
+component SettingsCopyButton
+  props
+    target: string
+    value: string
+    label: string
+    confirmation: string
+    primary: bool
+    copiedTarget: string
+    onCopy: action
+  view
+    button press=onCopy(target, value)
+      disabled=(value == "")
+      buttonStyle=(primary ? "filled" : "bordered")
+      testId=target
+      text (copiedTarget == target ? confirmation : label)
+
 component SettingsWindow
   props
     snap: AppSnapshot
@@ -587,18 +603,11 @@ component SettingsWindow
     onSetRemoteMcpPort: action
     onRegenerateRemoteMcpCode: action
     onRevokeRemoteMcpTokens: action
+    copiedTarget: string
     onCopy: action
   state advanced = false
   state cloudPending = ""
   state previousClients: string[] = []
-  state copiedConnection = ""
-  action copyConnection(field: string)
-    copiedConnection = field
-    onCopy(field == "approval" ? snap.remoteMcpAccessCode : snap.remoteMcpEndpointUrl)
-  task resetCopied when copiedConnection != "" key=copiedConnection
-    after(1800, clearCopy)
-  action clearCopy
-    copiedConnection = ""
   derive newClient = snap.remoteClients.filter(c => not previousClients.includes(c.id)).length > 0
   task approvalDone when not snap.agentBusy and ((snap.cloudSetup == "other" and newClient) or (hasClaude and claudeSetup)) key=snap.cloudSetup
     after(1, closeSetup)
@@ -612,7 +621,6 @@ component SettingsWindow
     onSetRemoteMcpEnabled(false)
   action connectCloud(target: string)
     previousClients = snap.remoteClients.map(c => c.id)
-    copiedConnection = ""
     if remoteIsConnected
       if waitingClaude and target == "claude"
         onConnection("connect", "manual")
@@ -1021,10 +1029,16 @@ component SettingsWindow
                       font-size="0.9rem" line-height=1.4
                     text "Paste the approval code only on the Earshot authorization page, then select Authorize." font-size="0.875rem" color="-exact-secondary-label"
                     row gap=6 align-items="center" flex-wrap="wrap"
-                      button press=copyConnection("url") buttonStyle="bordered" testId="cloud-copy-url"
-                        text (copiedConnection == "url" ? "URL Copied" : "Copy URL")
-                      button press=copyConnection("approval") buttonStyle="filled" testId="cloud-copy-approval"
-                        text (copiedConnection == "approval" ? "Code Copied" : "Copy Approval Code")
+                      SettingsCopyButton(
+                        target="cloud-copy-url", value=snap.remoteMcpEndpointUrl,
+                        label="Copy URL", confirmation="URL Copied", primary=false,
+                        copiedTarget=copiedTarget, onCopy=onCopy
+                      )
+                      SettingsCopyButton(
+                        target="cloud-copy-approval", value=snap.remoteMcpAccessCode,
+                        label="Copy Approval Code", confirmation="Code Copied", primary=true,
+                        copiedTarget=copiedTarget, onCopy=onCopy
+                      )
                       button press=onConnection("test", "remote") disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-check"
                         text "Test Connection"
                       button press=onConnection("close", "") disabled=snap.agentBusy buttonStyle="bordered" testId="cloud-hide"
@@ -1066,10 +1080,16 @@ component SettingsWindow
               if advanced
                 if localReady
                   row gap=8
-                    button press=onCopy(snap.agentJsonConfig) buttonStyle="bordered" testId="agents-copy-json"
-                      text "Copy JSON Config"
-                    button press=onCopy(snap.agentCliCommand) buttonStyle="bordered" testId="agents-copy-cmd"
-                      text "Copy Command"
+                    SettingsCopyButton(
+                      target="agents-copy-json", value=snap.agentJsonConfig,
+                      label="Copy JSON Config", confirmation="JSON Copied", primary=false,
+                      copiedTarget=copiedTarget, onCopy=onCopy
+                    )
+                    SettingsCopyButton(
+                      target="agents-copy-cmd", value=snap.agentCliCommand,
+                      label="Copy Command", confirmation="Command Copied", primary=false,
+                      copiedTarget=copiedTarget, onCopy=onCopy
+                    )
                 column gap=8 padding-top=8 testId="remote-mcp-section"
                   row gap=8 align-items="center"
                     text "Remote MCP (Cloud Agents)" font-size=12 font-weight=600 color="-exact-secondary-label" flex=1
@@ -1135,10 +1155,11 @@ component SettingsWindow
                             flex=1
                             min-width=0
                             testId="remote-mcp-endpoint-url"
-                          button press=onCopy(snap.remoteMcpEndpointUrl)
-                            buttonStyle="bordered"
-                            testId="remote-mcp-copy-url"
-                            text "Copy URL"
+                          SettingsCopyButton(
+                            target="remote-mcp-copy-url", value=snap.remoteMcpEndpointUrl,
+                            label="Copy URL", confirmation="URL Copied", primary=false,
+                            copiedTarget=copiedTarget, onCopy=onCopy
+                          )
 
                     if snap.remoteMcpAccessCode != ""
                       row gap=8 align-items="center"
@@ -1150,10 +1171,11 @@ component SettingsWindow
                           flex=1
                           min-width=0
                           testId="remote-mcp-access-code"
-                        button press=onCopy(snap.remoteMcpAccessCode)
-                          buttonStyle="bordered"
-                          testId="remote-mcp-copy-code"
-                          text "Copy"
+                        SettingsCopyButton(
+                          target="remote-mcp-copy-code", value=snap.remoteMcpAccessCode,
+                          label="Copy", confirmation="Copied", primary=false,
+                          copiedTarget=copiedTarget, onCopy=onCopy
+                        )
                         button press=onRegenerateRemoteMcpCode
                           buttonStyle="bordered"
                           testId="remote-mcp-regen-code"
@@ -1199,10 +1221,11 @@ component SettingsWindow
                           width="6rem"
                           testId="remote-mcp-port"
                         box flex=1
-                        button press=onCopy(snap.remoteMcpEndpointUrl)
-                          buttonStyle="bordered"
-                          testId="remote-mcp-copy-custom-url"
-                          text "Copy MCP URL"
+                        SettingsCopyButton(
+                          target="remote-mcp-copy-custom-url", value=snap.remoteMcpEndpointUrl,
+                          label="Copy MCP URL", confirmation="MCP URL Copied", primary=false,
+                          copiedTarget=copiedTarget, onCopy=onCopy
+                        )
 
 
 component SettingsModals

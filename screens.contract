@@ -186,6 +186,7 @@ fn historyMatchesQuery(h: HistoryItemView, q: string): bool = (
 component DictationEntryRow
   props
     entry: HistoryItemView
+    copied: bool
     showingRaw: bool
     showDivider: bool
     onToggleRaw: action
@@ -213,14 +214,15 @@ component DictationEntryRow
               color="-exact-link"
               testId=`dictation-toggle-raw-${entry.id}`
               text (showingRaw ? "Show Cleaned" : "Show Raw") font-size=11
-          button press=onCopy(shownText)
+          button press=onCopy(`dictation:${entry.id}`, shownText)
+            disabled=(shownText == "")
             appearance="none"
             padding=4
-            color="-exact-secondary-label"
-            aria-label="Copy"
-            title="Copy"
+            color=(copied ? "status.detected" : "-exact-secondary-label")
+            aria-label=(copied ? "Copied" : "Copy")
+            title=(copied ? "Copied" : "Copy")
             testId=`dictation-copy-${entry.id}`
-            image "symbol:copy" width=13 height=13
+            image (copied ? "symbol:checkmark" : "symbol:copy") width=13 height=13
           button press=onDelete(entry.id)
             appearance="none"
             padding=4
@@ -234,6 +236,7 @@ component DictationsScreen
   props
     snap: AppSnapshot
     query: string
+    copiedTarget: string
     rawShownIds: string[]
     onQueryInput: action
     onToggleRaw: action
@@ -302,6 +305,7 @@ component DictationsScreen
             for entry, idx in filtered key=entry.id
               DictationEntryRow(
                 entry=entry,
+                copied=(copiedTarget == `dictation:${entry.id}`),
                 showingRaw=rawShownIds.includes(entry.id),
                 showDivider=(idx > 0),
                 onToggleRaw=onToggleRaw,
