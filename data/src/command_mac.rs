@@ -226,11 +226,18 @@ impl Choices {
     }
 }
 
+struct ScrollFollowUp {
+    at: Instant,
+    target: Arc<Target>,
+    direction: String,
+    revision: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct Control {
     pub session: Option<Arc<Session>>,
     target: Option<Arc<Target>>,
-    more: Option<(Instant, Arc<Target>, String)>,
+    more: Option<ScrollFollowUp>,
     pub running: bool,
     completed: String,
     practice_mic: bool,
@@ -545,6 +552,31 @@ unsafe extern "C" fn earshot_bar_action(action: i32, text: *const c_char) {
     if let (Some(store), Some(changed)) = (LIVE_STORE.get(), LIVE_CHANGED.get()) {
         EarshotData::drain_recorder_work(store, changed);
     }
+}
+
+// The event tap may be disabled by macOS. We cannot tell whether Escape,
+// a click, or a window switch happened in the gap. Re-enabling the tap must
+// never resume the previous command or make old badges usable again.
+fn invalidate_input(session: Option<Arc<Session>>) -> Option<u64> {
+    INPUT_REVISION.fetch_add(1, SeqCst);
+    REVISION.fetch_add(1, SeqCst);
+    let s = session.filter(|s| s.active())?;
+    s.stop();
+    Some(s.id)
+}
+
+pub(crate) fn input_interrupted() {
+    let Some(id) = invalidate_input(current()) else {
+        return;
+    };
+    // Avoid blocking the tap on the store. A new session may already own it
+    // when this cleanup runs, so only touch the interrupted session.
+    thread::spawn(move || {
+        owned(id, |st| stop(st, false));
+        if let (Some(store), Some(changed)) = (LIVE_STORE.get(), LIVE_CHANGED.get()) {
+            EarshotData::drain_recorder_work(store, changed);
+        }
+    });
 }
 
 // Called directly by the event tap. Stop is independent of the store lock.
@@ -944,8 +976,12 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             }
             let selected = language(2);
             let plan = plan_with_scroll(&matcher, &raw, selected, || {
-                more.filter(|(when, t, _)| when.elapsed() < Duration::from_secs(15) && t.valid())
-                    .map(|(_, _, dir)| dir)
+                more.filter(|last| {
+                    last.revision == REVISION.load(SeqCst)
+                        && last.at.elapsed() < Duration::from_secs(15)
+                        && last.target.valid()
+                })
+                .map(|last| last.direction)
             })?;
             if plan
                 .key_group
@@ -1033,8 +1069,12 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             owned(id, |st| {
                 if session.active() && report == [Outcome::Dispatched] {
                     if let [ActionStep::Scroll(dir)] = &plan.steps[..] {
-                        st.control.more =
-                            Some((Instant::now(), desktop.target.clone(), dir.clone()));
+                        st.control.more = Some(ScrollFollowUp {
+                            at: Instant::now(),
+                            target: desktop.target.clone(),
+                            direction: dir.clone(),
+                            revision: REVISION.load(SeqCst),
+                        });
                     }
                 }
                 finish(st, &summarize(&report))
@@ -1427,5 +1467,31 @@ impl Desktop for Mac {
         }
         self.prior.push_str("Sent");
         Ok(Outcome::Dispatched)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_input_revokes_review_and_invalidates_scans_even_between_sessions() {
+        let s = Arc::new(Session::new());
+        let revision = REVISION.load(SeqCst);
+        let invocation = INPUT_REVISION.load(SeqCst);
+        let result = s.request_approval(
+            |ticket| {
+                assert!(s.arm(ticket));
+                assert_eq!(invalidate_input(Some(s.clone())), Some(s.id));
+                assert!(!s.approve(ticket));
+            },
+            || panic!("resumed after interruption"),
+        );
+        assert!(result.is_err() && !s.active());
+        assert_ne!(INPUT_REVISION.load(SeqCst), invocation);
+        assert_ne!(REVISION.load(SeqCst), revision);
+        let revision = REVISION.load(SeqCst);
+        assert_eq!(invalidate_input(None), None);
+        assert_ne!(REVISION.load(SeqCst), revision);
     }
 }

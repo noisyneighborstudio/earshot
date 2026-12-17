@@ -880,6 +880,7 @@ pub(crate) mod imp {
         }
         match event_type {
             TAP_DISABLED_BY_TIMEOUT | TAP_DISABLED_BY_USER_INPUT => {
+                crate::command::mac::input_interrupted();
                 if !state.tap.is_null() {
                     CGEventTapEnable(state.tap, true);
                 }
