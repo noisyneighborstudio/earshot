@@ -23,6 +23,12 @@ This branch implements a development preview of the [macOS plan](computer-contro
 
 The AppKit fixture passed separately with Korean, Simplified Chinese and Traditional Chinese selected using process arguments. It checks that menu labels remain distinct, sensitive settings keep their positions, translation format arguments match English and unknown keys fall back to English. This verifies wiring. Native review, long-text layout checks, real input methods and the remaining English messages are still open.
 
+## Control checks
+
+The [AX fixture](../scripts/test-command-controls.inc) substitutes the focused window, child enumeration, hit tests and action delivery. The production scan rejects ambiguous names, partial enumeration, secure fields and inaccessible subtrees. The panel test creates real AppKit badges and outlines, checks the 48-item limit, and verifies that highlighting sends no press. A native selection is consumed by a single attempt, including one with an uncertain result. The fixture also checks cancelled, moved, relabelled, hidden and disabled controls, and records synthetic secondary and double-click event pairs in memory. A one-point cursor change prevents dispatch to a pointer target.
+
+A direct query for the fixture process’s own AX windows returned an application element in place of a window. Cross-process hit testing and actual control effects remain unverified. No synthetic events were posted to another application.
+
 ## Capture checks
 
 On macOS 14.4 or newer, `python3 scripts/test-mac.py` runs the [capture fixture](../scripts/test-command-capture.inc) with outbound IP traffic denied. ScreenCaptureKit selects only the test process’s own synthetic window by PID and window number. The test supplies its AX bounds from the same shareable-content snapshot because successive current-process queries returned different redacted geometry. No external window, full display, general pasteboard or user Movies directory is used.

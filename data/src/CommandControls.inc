@@ -54,6 +54,34 @@ static bool hit(NSArray *record, CGPoint point) {
     return false;
 }
 
+// A native selection is bound to the snapshot that produced it. Reading
+// labels or outlining does not authorize an action. One attempted input
+// consumes the entire selection, even if delivery is uncertain.
+@interface ESControlSelection : NSObject
+@property NSArray *focus;
+@property NSArray *records;
+@property NSValue *point;
+@property BOOL consumed;
+@end
+@implementation ESControlSelection
+- (BOOL)claim:(NSArray *)focus {
+    @synchronized(self) {
+        if (self.consumed)
+            return NO;
+        self.consumed = YES;
+        return [_focus isEqual:focus];
+    }
+}
+@end
+
+static void *selectionFor(NSArray *focus, NSArray *records, NSValue *point) {
+    ESControlSelection *selection = [ESControlSelection new];
+    selection.focus = focus;
+    selection.records = [records copy];
+    selection.point = point;
+    return (void *)CFBridgingRetain(selection);
+}
+
 void *earshot_scan(void *target, uint64_t session, const char *name) {
     @autoreleasepool {
         NSArray *t = (__bridge NSArray *)target;
@@ -84,24 +112,41 @@ void *earshot_scan(void *target, uint64_t session, const char *name) {
             CFArrayRef children = NULL;
             CFIndex count = 0;
             AXUIElementRef element = (__bridge AXUIElementRef)node;
-            if (AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute, &count) || !count)
+            AXError error = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute, &count);
+            if (error == kAXErrorAttributeUnsupported || error == kAXErrorNoValue)
+                continue;
+            if (error || count < 0) {
+                if (name)
+                    return NULL;
+                continue;
+            }
+            if (!count)
                 continue;
             if (name && count > 384 - todo.count)
                 return NULL;
             count = MIN(count, 384 - todo.count);
-            if (count &&
-                !AXUIElementCopyAttributeValues(element, kAXChildrenAttribute, 0, count, &children))
-                [todo addObjectsFromArray:CFBridgingRelease(children)];
+            if (!count)
+                continue;
+            AXError copied =
+                AXUIElementCopyAttributeValues(element, kAXChildrenAttribute, 0, count, &children);
+            NSArray *nodes = CFBridgingRelease(children);
+            if (copied || nodes.count != (NSUInteger)count) {
+                if (name)
+                    return NULL;
+                continue;
+            }
+            [todo addObjectsFromArray:nodes];
         }
         if (!found.count || !earshot_matches(target, NULL) || !earshot_active(session))
             return NULL;
-        return (void *)CFBridgingRetain([found copy]);
+        return selectionFor(t, found, nil);
     }
 }
 
 static NSArray *choice(void *results, unsigned index) {
-    NSArray *items = (__bridge NSArray *)results;
-    return index < items.count ? items[index] : nil;
+    ESControlSelection *selection = (__bridge ESControlSelection *)results;
+    NSArray *items = selection.records;
+    return !selection.consumed && index < items.count ? items[index] : nil;
 }
 char *earshot_label(void *results, unsigned index) {
     @autoreleasepool {
@@ -115,7 +160,9 @@ bool earshot_press(void *target, void *results, unsigned index, uint64_t session
     @autoreleasepool {
         NSArray *item = choice(results, index);
         NSArray *t = (__bridge NSArray *)target;
-        if (!item || ![item isEqual:describeControl(item[0], t[2])])
+        ESControlSelection *selection = (__bridge ESControlSelection *)results;
+        if (!item || selection.point || ![selection claim:t] ||
+            ![item isEqual:describeControl(item[0], t[2])])
             return false;
         CGRect r = [item[3] rectValue];
         if (!earshot_matches(target, NULL) || !earshot_active(session))
@@ -139,8 +186,7 @@ void earshot_hide_marks(uint64_t owner) {
     });
 }
 
-void earshot_mark(void *results, bool numbers, uint64_t owner) {
-    NSArray *items = (__bridge NSArray *)results;
+static void markRecords(NSArray *items, bool numbers, uint64_t owner) {
     earshot_hide_marks(0);
     dispatch_async(dispatch_get_main_queue(), ^{
       markerOwner = owner;
@@ -178,19 +224,26 @@ void earshot_mark(void *results, bool numbers, uint64_t owner) {
     });
 }
 
+void earshot_mark(void *results, bool numbers, uint64_t owner) {
+    ESControlSelection *selection = (__bridge ESControlSelection *)results;
+    if (selection && !selection.consumed)
+        markRecords(selection.records, numbers, owner);
+}
+
 // Resolve a label to the original retained control. This path can only
 // draw an outline. No selection is installed in the numbered click session.
 bool earshot_outline(void *target, void *results, unsigned index, uint64_t session) {
     @autoreleasepool {
         NSArray *item = choice(results, index);
         NSArray *t = (__bridge NSArray *)target;
-        if (!item || ![item isEqual:describeControl(item[0], t[2])])
+        ESControlSelection *selection = (__bridge ESControlSelection *)results;
+        if (!item || ![selection.focus isEqual:t] || ![item isEqual:describeControl(item[0], t[2])])
             return false;
         CGRect rect = [item[3] rectValue];
         if (!hit(item, CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect))) ||
             !earshot_matches(target, NULL) || !earshot_active(session))
             return false;
-        earshot_mark((__bridge void *)@[ item ], false, session);
+        markRecords(@[ item ], false, session);
         return true;
     }
 }
@@ -232,7 +285,7 @@ void *earshot_pointer(void *target) {
         for (int i = 0; i < 4 && node; i++) {
             NSArray *record = describeControl(node, t[2]);
             if (record && CGRectContainsPoint([record[3] rectValue], point))
-                return (void *)CFBridgingRetain(@[ record, [NSValue valueWithPoint:point] ]);
+                return selectionFor(t, @[ record ], [NSValue valueWithPoint:point]);
             node = attribute(node, kAXParentAttribute);
         }
         return NULL;
@@ -241,9 +294,11 @@ void *earshot_pointer(void *target) {
 bool earshot_pointer_click(void *target, void *selection, uint64_t session, int count, bool secondary) {
     @autoreleasepool {
         NSArray *t = (__bridge NSArray *)target;
-        NSArray *items = (__bridge NSArray *)selection;
-        NSArray *item = items[0];
-        CGPoint point = [items[1] pointValue];
+        ESControlSelection *pointer = (__bridge ESControlSelection *)selection;
+        if (!pointer.point || ![pointer claim:t] || count < 1 || count > 2 || (secondary && count != 1))
+            return false;
+        NSArray *item = pointer.records.firstObject;
+        CGPoint point = pointer.point.pointValue;
         for (int i = 1; i <= count; i++) {
             if (![item isEqual:describeControl(item[0], t[2])] || !hit(item, point) ||
                 !earshot_matches(target, NULL) || !CGPointEqualToPoint(point, cursorPoint()))

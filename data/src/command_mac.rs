@@ -152,7 +152,7 @@ impl Target {
     }
 }
 
-// The array of AX references is consumed once. No coordinates are persisted.
+// The retained native selection is consumed once. No coordinates are persisted.
 struct Choices {
     target: Arc<Target>,
     items: *mut c_void,

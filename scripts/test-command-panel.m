@@ -1,6 +1,7 @@
-// Exercise the real editor and target comparison without AX permission or
-// injecting any global input. Only the system's focus query is substituted.
+// Exercise the real editor and target comparison with private fixtures.
+// The focus query and cross-process AX operations are substituted.
 #define EARSHOT_TEST
+#include "test-command-controls.inc"
 #import "../data/src/AskEarshot.m"
 #include <assert.h>
 
@@ -129,6 +130,130 @@ static void testBarLanguages(void) {
     }
 }
 
+static NSMutableDictionary *testNode(NSString *role, NSString *label, CGRect frame) {
+    NSMutableDictionary *node = [@{
+        @"AXRole" : role,
+        @"AXTitle" : label,
+        @"AXEnabled" : @YES,
+        @"AXPosition" : CFBridgingRelease(AXValueCreate(kAXValueCGPointType, &frame.origin)),
+        @"AXSize" : CFBridgingRelease(AXValueCreate(kAXValueCGSizeType, &frame.size))
+    } mutableCopy];
+    if (testAXWindow)
+        node[@"AXWindow"] = testAXWindow;
+    return node;
+}
+
+static void testControlScan(void) {
+    testAXWindow = testNode(@"AXWindow", @"Fixture", CGRectMake(0, 0, 900, 600));
+    NSMutableDictionary *find = testNode(@"AXButton", @"Search", CGRectMake(60, 80, 95, 36));
+    NSMutableDictionary *other = testNode(@"AXButton", @"Filter", CGRectMake(200, 80, 95, 36));
+    NSMutableDictionary *secure = testNode(@"AXTextField", @"Password", CGRectMake(60, 180, 100, 24));
+    secure[@"AXSubrole"] = @"AXSecureTextField";
+    testAXChildren = @[ find, other, secure ];
+    fixtureFocus = @[ @(getpid()), @"fixture", testAXWindow, find, @"", NSNull.null, @"Fixture" ];
+    void *target = earshot_capture();
+    assert(!earshot_scan(target, 94, NULL));
+    assert(!earshot_scan(target, 95, "Password"));
+    assert(!earshot_scan(target, 95, "Missing"));
+    other[@"AXTitle"] = @"search";
+    assert(!earshot_scan(target, 95, "Search"));
+    other[@"AXTitle"] = @"Filter";
+    unreadable = other;
+    assert(!earshot_scan(target, 95, "Search"));
+    unreadable = nil;
+    partialRead = YES;
+    assert(!earshot_scan(target, 95, "Search"));
+    partialRead = NO;
+    void *list = earshot_scan(target, 95, NULL);
+    assert(list && !earshot_label(list, 2));
+    char *label = earshot_label(list, 1);
+    assert(label && [@(label) isEqual:@"AXButton · Filter"]);
+    free(label);
+    earshot_mark(list, true, 95);
+    drain();
+    assert(markers.count == 2 && markers.firstObject.visible && markers.firstObject.ignoresMouseEvents);
+    earshot_hide_marks(94);
+    drain();
+    assert(markers.count == 2);
+    assert(earshot_outline(target, list, 1, 95));
+    drain();
+    assert(markers.count == 1 && !presses);
+    earshot_hide_marks(95);
+    drain();
+    assert(!markers.count);
+    assert(earshot_press(target, list, 1, 95));
+    assert(!earshot_press(target, list, 1, 95));
+    assert(!earshot_press(target, list, 0, 95));
+    assert(presses == 1);
+    earshot_release(list);
+    for (int reason = 0; reason < 6; reason++) {
+        list = earshot_scan(target, 95, "search");
+        assert(list);
+        NSDictionary *original = find.copy;
+        NSArray *focus = fixtureFocus;
+        if (reason == 0)
+            occluded = find;
+        if (reason == 1)
+            find[@"AXTitle"] = @"Send";
+        if (reason == 2)
+            find[@"AXPosition"] = other[@"AXPosition"];
+        if (reason == 3)
+            find[@"AXEnabled"] = @NO;
+        if (reason == 4)
+            fixtureFocus = nil;
+        uint64_t session = reason == 5 ? 94 : 95;
+        assert(!earshot_outline(target, list, 0, session));
+        assert(!earshot_press(target, list, 0, session));
+        assert(presses == 1);
+        fixtureFocus = focus;
+        [find setDictionary:original];
+        occluded = nil;
+        earshot_release(list);
+    }
+    list = earshot_scan(target, 95, "Search");
+    assert(list);
+    rejectPress = YES;
+    assert(!earshot_press(target, list, 0, 95));
+    rejectPress = NO;
+    assert(!earshot_press(target, list, 0, 95) && presses == 2);
+    earshot_release(list);
+
+    // Pointer events go only to recordInput above, including generated down/up
+    // pairs. No global cursor or app receives a click from this test.
+    testCursor = CGPointMake(105, 96);
+    void *pointer = earshot_pointer(target);
+    assert(pointer && earshot_pointer_click(target, pointer, 95, 2, false));
+    assert(postedCount == 4 && posted[0] == kCGEventLeftMouseDown && posted[1] == kCGEventLeftMouseUp &&
+           posted[2] == kCGEventLeftMouseDown && posted[3] == kCGEventLeftMouseUp);
+    assert(!earshot_pointer_click(target, pointer, 95, 2, false));
+    earshot_release(pointer);
+    postedCount = 0;
+    pointer = earshot_pointer(target);
+    assert(pointer && earshot_pointer_click(target, pointer, 95, 1, true));
+    assert(postedCount == 2 && posted[0] == kCGEventRightMouseDown && posted[1] == kCGEventRightMouseUp);
+    earshot_release(pointer);
+    pointer = earshot_pointer(target);
+    testCursor.x++;
+    assert(!earshot_pointer_click(target, pointer, 95, 1, false) && postedCount == 2);
+    earshot_release(pointer);
+
+    NSMutableArray *many = [NSMutableArray array];
+    for (int i = 0; i < 49; i++)
+        [many addObject:testNode(@"AXButton", @(i).stringValue,
+                                 CGRectMake(40 + 80 * (i % 8), 50 + 55 * (i / 8), 50, 32))];
+    testAXChildren = many;
+    list = earshot_scan(target, 95, NULL);
+    assert(list && !earshot_label(list, 48));
+    label = earshot_label(list, 47);
+    assert(label && [@(label) isEqual:@"AXButton · 47"]);
+    free(label);
+    earshot_release(list);
+    earshot_release(target);
+    fixtureFocus = nil;
+    testAXWindow = nil;
+    testAXChildren = nil;
+}
+
 static void testScrollContext(NSWindow *window) {
     NSMutableDictionary *scroll = [@{
         @"AXRole" : @"AXScrollBar",
@@ -203,6 +328,7 @@ int main(void) {
                                                   styleMask:NSWindowStyleMaskTitled
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
+        testControlScan();
         testScrollContext(a);
         NSTextField *field = [NSTextField new];
         [a.contentView addSubview:field];
