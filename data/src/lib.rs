@@ -792,6 +792,18 @@ impl EarshotData {
                         macos_ffi::window_titles_for_platform,
                     );
                     if let Some(call) = found {
+                        #[cfg(target_os = "macos")]
+                        if command::mac::live_reserved() {
+                            // Revoke the mic immediately on first evidence of a call.
+                            // Normal detection resumes after the stream has closed.
+                            if let Ok(mut guard) = store_det.lock() {
+                                if let Some(st) = guard.as_mut() {
+                                    command::mac::stop(st, true);
+                                }
+                            }
+                            Self::notify_changed(&changed_det);
+                            continue;
+                        }
                         missing_streak = 0;
                         seen_streak += 1;
                         if active.is_none()

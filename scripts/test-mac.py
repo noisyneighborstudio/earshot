@@ -102,12 +102,15 @@ if __name__ == "__main__":
         fixture = Path(directory) / "test-panel"
         subprocess.run([
             "xcrun", "clang", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
-            "-framework", "ServiceManagement", "-framework", "Security", "-framework", "Vision",
+            "-framework", "ServiceManagement", "-framework", "Security", "-framework", "Vision", "-framework", "AVFoundation",
             Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
         ], check=True)
         subprocess.run([
             "sandbox-exec", "-p", '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))',
             fixture, "-AskOffline", "YES",
         ], check=True, timeout=20)
+        subprocess.run([
+            "bun", Path(__file__).with_name("test-command-live.ts"), fixture,
+        ], check=True, timeout=30)
         smoke_test(directory)
     print("Earshot macOS smoke test passed")

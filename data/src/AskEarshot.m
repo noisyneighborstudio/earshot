@@ -145,7 +145,7 @@ long earshot_drift(void) {
 static NSArray *groups(void) {
     return @[
         @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing",
-        @"AskMeetingDrafts", @"AskVision", @"AskOffline"
+        @"AskMeetingDrafts", @"AskVision", @"AskOffline", @"AskLive"
     ];
 }
 bool earshot_group(int group) {
@@ -176,6 +176,12 @@ int earshot_bar_key(void) { return atomic_load(&chosenKey); }
 void earshot_setup_panel(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
       refreshShortcut();
+      [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"com.apple.screenIsLocked"
+                                                                 object:nil
+                                                                  queue:NSOperationQueue.mainQueue
+                                                             usingBlock:^(NSNotification *note) {
+                                                               earshot_bar_action(4, "");
+                                                             }];
       NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
       for (NSString *event in @[
                NSWorkspaceWillSleepNotification, NSWorkspaceSessionDidResignActiveNotification,
@@ -240,7 +246,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [_options addItemsWithTitles:@[
         ui(@"Settings"), @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
         @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
-        @"Offline commands", @"Assistant setup…", ui(@"Languages…"), @"Launch at login"
+        @"Offline commands", @"Live conversation", @"Assistant setup…", ui(@"Languages…"),
+        @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);
@@ -471,3 +478,5 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
 }
 #include "CommandControls.inc"
 #include "CommandCapture.inc"
+
+#include "CommandLive.inc"

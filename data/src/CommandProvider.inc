@@ -147,6 +147,22 @@ static void setupAssistant(void) {
 }
 @end
 
+static BOOL authorizeRequest(NSMutableURLRequest *request, NSString *base) {
+    if (getenv("EXACT_AGENT"))
+        return NO;
+    NSMutableDictionary *query = account(base).mutableCopy;
+    query[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef data = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) != errSecSuccess)
+        return NO;
+    NSString *key = [[NSString alloc] initWithData:CFBridgingRelease(data) encoding:NSASCIIStringEncoding];
+    if (!key.length ||
+        [key rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound)
+        return NO;
+    [request setValue:[@"Bearer " stringByAppendingString:key] forHTTPHeaderField:@"Authorization"];
+    return YES;
+}
+
 int earshot_model_request(const char *endpoint, const char *body, const void *session, char **reply) {
     @autoreleasepool {
         NSString *base = @(endpoint);
@@ -156,19 +172,8 @@ int earshot_model_request(const char *endpoint, const char *body, const void *se
             return 0;
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
         if ([url.scheme isEqual:@"https"]) {
-            if (getenv("EXACT_AGENT"))
+            if (!authorizeRequest(request, base))
                 return -1;
-            NSMutableDictionary *query = account(base).mutableCopy;
-            query[(__bridge id)kSecReturnData] = @YES;
-            CFTypeRef data = NULL;
-            if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) != errSecSuccess)
-                return -1;
-            NSString *key =
-                [[NSString alloc] initWithData:CFBridgingRelease(data) encoding:NSASCIIStringEncoding];
-            if (!key.length ||
-                [key rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound)
-                return -1;
-            [request setValue:[@"Bearer " stringByAppendingString:key] forHTTPHeaderField:@"Authorization"];
         } else if (![url.scheme isEqual:@"http"] || ![url.host isEqual:@"127.0.0.1"])
             return 0;
         if (body) {

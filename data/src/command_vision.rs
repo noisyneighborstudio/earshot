@@ -6,6 +6,7 @@ use super::{
 };
 
 extern "C" {
+    fn earshot_live(id: u64, target: *mut c_void, png: *const c_char) -> i32;
     fn earshot_read_text(png: *const c_char, session: u64) -> *mut c_char;
     fn earshot_frame(
         target: *mut c_void,
@@ -103,6 +104,73 @@ pub(super) fn read_local(s: &Session, target: Arc<Target>) -> Result<String, Str
         return Err("Stopped.".into());
     }
     Ok(format!("Recognized text · Local only\n{text}"))
+}
+
+pub(super) fn live(
+    s: &Session,
+    target: Option<Arc<Target>>,
+    share: bool,
+) -> Result<String, String> {
+    let id = s.id;
+    let check = || {
+        if !s.active() || offline() || !unsafe { earshot_group(9) } {
+            return Err("Live stopped.".into());
+        }
+        if share
+            && (!unsafe { earshot_group(7) && earshot_group(1) && earshot_screen_access() }
+                || !target.as_ref().is_some_and(|t| t.valid()))
+        {
+            return Err(
+                "Window changed or unavailable. Enable Screen assistance and Local capture.".into(),
+            );
+        }
+        Ok(())
+    };
+    check()?;
+    let mut frame = None;
+    if share {
+        let t = target.as_ref().ok_or("Missing window.")?;
+        let app = Mac::bound(t.clone(), "")?.app;
+        approve_once(
+            s,
+            &format!(
+                "Preview the {app} window locally for Live? Sharing requires another approval."
+            ),
+            check,
+        )?;
+        owned(id, |st| panel(st, 3, "Preparing Live preview…"));
+        frame = Some(local_frame(s, t, [0; 4])?);
+        let message=format!("Share this {app} window with OpenAI at api.openai.com every five seconds for up to 45 seconds? Future changes will also be visible. Stop sharing at any time.");
+        approve_once(s, &message, check)?;
+    }
+    let source = if share {
+        "and the approved window"
+    } else {
+        "only, without screen sharing"
+    };
+    let message=format!("Start OpenAI Realtime at api.openai.com? Send your microphone {source} for up to 45 seconds. Charges may apply. Text replies only. Esc stops.");
+    approve_once(s, &message, check)?;
+    check()?;
+    owned(id, |st| panel(st, 3, "Connecting to OpenAI Realtime…"));
+    LIVE_STREAMING.store(true, SeqCst);
+    let elapsed = unsafe {
+        earshot_live(
+            id,
+            target.as_ref().map_or(std::ptr::null_mut(), |t| t.0),
+            frame
+                .as_ref()
+                .map_or(std::ptr::null(), |(_, png)| png.as_ptr()),
+        )
+    };
+    LIVE_STREAMING.store(false, SeqCst);
+    match elapsed {
+        -2 => Err("Configure the OpenAI API key in Assistant setup.".into()),
+        -3 => Err("Microphone unavailable. Check access and start a new session.".into()),
+        ..0 => Err("Live ended. Check the connection and start a fresh session.".into()),
+        _ => Ok(format!(
+            "OpenAI Live ended after {elapsed} s. Microphone and sharing stopped."
+        )),
+    }
 }
 
 pub(super) fn observe(

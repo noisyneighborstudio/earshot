@@ -14,16 +14,79 @@ void earshot_bar_action(int action, const char *text) {
     submittedAction = action;
     submitted = @(text);
 }
-bool earshot_active(uint64_t session) { return session == 95; }
+static atomic_bool activeLive;
+double earshot_live_remaining(uint64_t owner) { return earshot_active(owner) ? 35 : 0; }
+void earshot_live_ended(uint64_t owner) {
+    if (owner == 91)
+        atomic_store(&activeLive, false);
+}
+bool earshot_active(uint64_t session) {
+    return session == 95 || (session == 91 && atomic_load(&activeLive));
+}
 void earshot_prompt_visible(uint64_t ticket) { visible = ticket; }
 
 static void drain(void) {
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
 }
 
+// Only the transport and native controls run. No microphone permission,
+// Keychain lookup, desktop capture or external connection is used.
+static void liveFixture(int port, BOOL disconnect) {
+    assert(earshot_group(9) && !earshot_group(8));
+    atomic_store(&activeLive, true);
+    testEndpoint = [NSURL URLWithString:[NSString stringWithFormat:@"ws://127.0.0.1:%d", port]];
+    fixtureFocus = @[ @123, @"fixture", @"window", @"field", @"", NSNull.null ];
+    void *target = earshot_capture();
+    earshot_panel(3, "Connecting", "", 0);
+    drain();
+    __block int result;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      result = earshot_live(91, target, "AQID");
+      dispatch_semaphore_signal(done);
+    });
+    double deadline = NSProcessInfo.processInfo.systemUptime + 8;
+    while (!testLive && NSProcessInfo.processInfo.systemUptime < deadline)
+        drain();
+    assert(testLive && testLive.ready && testLive.muteButton.superview);
+    assert(testLive.sharing && !testLive.muted && testLive.secondsLeft == 35);
+    NSData *samples = [NSData dataWithBytes:"ab" length:2];
+    [testLive mute:nil];
+    assert(testLive.muted);
+    [testLive sendAudio:samples generation:testLive.audioGeneration];
+    NSUInteger old = testLive.audioGeneration;
+    [testLive mute:nil];
+    [testLive sendAudio:samples generation:old];
+    [testLive stopSharing:nil];
+    [testLive sendImage:@"late"];
+    assert(!testLive.sharing && !testLive.shareButton.enabled);
+    [testLive sendAudio:samples generation:testLive.audioGeneration];
+    while (!testLive.reply.length && !testLive.ended && NSProcessInfo.processInfo.systemUptime < deadline)
+        drain();
+    assert([testLive.reply isEqual:@"click Send"]);
+    if (!disconnect)
+        atomic_store(&activeLive, false);
+    while (dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)) {
+        assert(NSProcessInfo.processInfo.systemUptime < deadline);
+        drain();
+    }
+    assert(testLive.ended && !testLive.engine && !testLive.muteButton.superview);
+    assert((result < 0) == disconnect && !submittedAction);
+    [testLive sendAudio:samples generation:testLive.audioGeneration];
+    [testLive sendImage:@"late"];
+    drain();
+    assert(!imagePreview);
+    earshot_release(target);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        if (getenv("EARSHOT_LIVE_FIXTURE")) {
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+            liveFixture(atoi(getenv("EARSHOT_LIVE_FIXTURE")), getenv("EARSHOT_DISCONNECT") != NULL);
+            return 0;
+        }
         assert(earshot_group(8));
         char *reply = NULL;
         assert(earshot_model_request("http://127.0.0.1:1/v1", NULL, NULL, &reply) == 0 && !reply);

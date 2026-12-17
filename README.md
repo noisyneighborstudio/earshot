@@ -71,6 +71,15 @@ Enable **Screen assistance** separately from **Text assistant**. Choose one of t
 - To explain a window, also enable **Local capture**. Verify the exact provider and model with `/test PROVIDER MODEL image`, then use **Retry** and `/explain PROVIDER MODEL window QUESTION`. For a crop, replace `window` with `0,0,640,480` in window pixels. Approve local capture, inspect the preview, then approve sharing that PNG and question. Stop clears the model check. No clipboard or file is used.
 - To locate a control, also enable **Control targeting**. Use `/locate PROVIDER MODEL QUESTION` and review the list before sharing labels and your question. The model can suggest an outline on one of the listed controls. Earshot rechecks the control locally. This path shares no pixels and cannot click, type or create a numbered selection.
 
+### Live conversation pilot
+
+This experimental option starts off. It requires an OpenAI API key saved under `openai` in **Assistant setup**, microphone access, and **Offline commands** turned off. Requests can incur charges. No provider account was used to qualify this build.
+
+1. Enable **Live conversation** and enter `/live openai`. Review the destination before authorizing the microphone. The pilot uses the default input device, so verify the input in macOS first. Avoid virtual or mixed inputs that contain other people’s audio. Never use Live during calls. Earshot blocks Live during recording and stops it if its call detector detects a call.
+2. To also send a single window every five seconds, enable **Screen assistance** and **Local capture**. Start with `/live openai window` from that window. Review the preview and approve the ongoing window updates before authorizing the mic. Later updates can include any new content visible in that window.
+3. The bar shows the recipient, mic and window states, time left, and frame count. **Mute** silences outgoing audio while the mic stays open. **Stop sharing** ends window updates for the rest of that session. Each session lasts at most 45 seconds within the original command deadline. Responses are text only and cannot run commands.
+4. Press **Stop** or Escape to end Live. Opening Settings, locking or sleeping the Mac, and disconnecting also end the session. Start again explicitly to reconnect.
+
 See the [implementation and release checks](plans/computer-control-status.md) before testing on a real desktop.
 
 ## Summaries
