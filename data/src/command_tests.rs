@@ -435,3 +435,26 @@ fn synthetic_command_baseline() {
     stop.sort_unstable();
     eprintln!("Synthetic command median/p95 {} / {} ns, token invalidation {} / {} ns, target decisions 200/200",command[99],command[189],stop[99],stop[189]);
 }
+
+#[test]
+fn catalog_switches_apply_to_the_resolved_command_and_preserve_saved_precedence() {
+    let mut matcher = safari();
+    for (phrase, group) in [
+        ("tab 7", KeyGroup::Browser),
+        ("새 탭", KeyGroup::Browser),
+        ("press cmd+d", KeyGroup::Editing),
+        ("copy", KeyGroup::Editing),
+        ("page down", KeyGroup::Navigation),
+    ] {
+        assert_eq!(plan(&matcher, phrase).unwrap().key_group, Some(group));
+    }
+    let p = plan_with_scroll(&matcher, "조금 더", 2, || Some("up".into())).unwrap();
+    assert_eq!(p.steps, [ActionStep::Scroll("up".into())]);
+    assert!(plan(&matcher, "a little more").is_err());
+    matcher.actions.push(serde_json::from_str(r#"{"name":"Test","say":["a little more","page down"],"steps":[{"keystroke":"cmd+f"}]}"#).unwrap());
+    for phrase in ["a little more", "page down"] {
+        let p = plan_with_scroll(&matcher, phrase, 0, || panic!("shadowed follow-up")).unwrap();
+        assert_eq!(p.steps, [key()]);
+        assert!(!p.navigation && p.key_group.is_none());
+    }
+}

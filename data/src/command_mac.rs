@@ -909,26 +909,15 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                 return Ok(());
             }
             let selected = language(2);
-            let normalized = phrase_alias(&raw, selected)
-                .map(str::to_owned)
-                .unwrap_or_else(|| Phrase::normalize(&raw));
-            let plan = if normalized == "a little more" {
-                let (_, _, dir) = more
-                    .filter(|(when, t, _)| when.elapsed() < Duration::from_secs(15) && t.valid())
-                    .ok_or("Scroll again to set a direction.")?;
-                Plan {
-                    steps: vec![ActionStep::Scroll(dir)],
-                    navigation: true,
-                }
-            } else {
-                plan_for(&matcher, &raw, selected)?
-            };
-            for (idx, group) in ["navigation", "browser", "editing"].iter().enumerate() {
-                if catalog()[group][&normalized].is_string()
-                    && !unsafe { earshot_group(3 + idx as i32) }
-                {
-                    return Err("This command group is off in Ask Earshot settings.".into());
-                }
+            let plan = plan_with_scroll(&matcher, &raw, selected, || {
+                more.filter(|(when, t, _)| when.elapsed() < Duration::from_secs(15) && t.valid())
+                    .map(|(_, _, dir)| dir)
+            })?;
+            if plan
+                .key_group
+                .is_some_and(|group| !unsafe { earshot_group(group as i32) })
+            {
+                return Err("This command group is off in Ask Earshot settings.".into());
             }
             for step in &plan.steps {
                 use ActionStep::*;

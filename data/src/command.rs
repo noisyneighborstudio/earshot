@@ -337,7 +337,18 @@ fn browser(bundle: &str) -> bool {
     )
 }
 
+#[derive(Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum KeyGroup {
+    Navigation = 3,
+    Browser = 4,
+    Editing = 5,
+}
+
 struct Plan {
+    // Only built-in keystrokes belong to the catalog. A saved command or
+    // menu with the same phrase retains its own semantics and review policy.
+    key_group: Option<KeyGroup>,
     steps: Vec<ActionStep>,
     navigation: bool,
 }
@@ -346,10 +357,26 @@ fn plan(matcher: &CommandMatcher, raw: &str) -> Result<Plan, String> {
     plan_for(matcher, raw, 0)
 }
 fn plan_for(matcher: &CommandMatcher, raw: &str, selected: i32) -> Result<Plan, String> {
+    plan_with_scroll(matcher, raw, selected, || None)
+}
+fn plan_with_scroll(
+    matcher: &CommandMatcher,
+    raw: &str,
+    selected: i32,
+    last_scroll: impl FnOnce() -> Option<String>,
+) -> Result<Plan, String> {
     use ActionStep::*;
+    let builtin_key = |keys: String, group, navigation| {
+        Ok(Plan {
+            key_group: Some(group),
+            steps: vec![Keystroke(keys)],
+            navigation,
+        })
+    };
     let text = Phrase::normalize(raw);
     let one = |step, navigation| {
         Ok(Plan {
+            key_group: None,
             steps: vec![step],
             navigation,
         })
@@ -390,6 +417,7 @@ fn plan_for(matcher: &CommandMatcher, raw: &str, selected: i32) -> Result<Plan, 
                     }
                 }
                 Ok(Plan {
+                    key_group: None,
                     steps,
                     navigation: false,
                 })
@@ -482,16 +510,21 @@ fn plan_for(matcher: &CommandMatcher, raw: &str, selected: i32) -> Result<Plan, 
             return one(Type(value.into()), false);
         }
         if prefix.eq_ignore_ascii_case("press") {
-            return one(Keystroke(value.into()), false);
+            return builtin_key(value.into(), KeyGroup::Editing, false);
         }
     }
-    for group in ["navigation", "browser", "editing"] {
+    for (group, category) in [
+        ("navigation", KeyGroup::Navigation),
+        ("browser", KeyGroup::Browser),
+        ("editing", KeyGroup::Editing),
+    ] {
         if let Some(key) = catalog()[group][&text].as_str() {
             if group == "browser" && !browser(&matcher.bundle_id) {
                 return Err("Switch to a supported browser.".into());
             }
-            return one(
-                Keystroke(key.into()),
+            return builtin_key(
+                key.into(),
+                category,
                 group == "navigation" || group == "browser" && key == "cmd+f",
             );
         }
@@ -502,8 +535,14 @@ fn plan_for(matcher: &CommandMatcher, raw: &str, selected: i32) -> Result<Plan, 
         .filter(|n| (1..=9).contains(n))
     {
         if browser(&matcher.bundle_id) {
-            return one(Keystroke(format!("cmd+{n}")), false);
+            return builtin_key(format!("cmd+{n}"), KeyGroup::Browser, false);
         }
+    }
+    if text == "a little more" {
+        return one(
+            Scroll(last_scroll().ok_or("Scroll again to set a direction.")?),
+            true,
+        );
     }
     if let Some(dir @ ("up" | "down" | "left" | "right")) = text.strip_prefix("scroll ") {
         return one(Scroll(dir.into()), true);
