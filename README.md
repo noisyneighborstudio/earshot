@@ -50,6 +50,17 @@ With **Local capture** enabled, use `/read window` to recognize text from the fo
 
 **Settings → Languages** has independent choices for bar controls, the bar mic, command phrases and assistant replies. Available pilots include English, Korean, Simplified Chinese and Traditional Chinese. English commands and all Stop phrases remain available. Numbered choices accept 1–48. Localized controls and phrases are partial and await native review. Review messages remain in English.
 
+### Downloadable model pilot on Apple silicon
+
+This optional development path requires trusted local builds of [whisper.cpp](https://github.com/ggml-org/whisper.cpp) or [llama.cpp](https://github.com/ggml-org/llama.cpp) in `/opt/homebrew/bin`. Nothing downloads on launch. With power connected, run the relevant installer from this checkout. The installer checks architecture, memory, disk space, file size and pinned SHA-256 digests. Use Ctrl-C to interrupt and repeat to resume. Replace `install` with `status` or `remove` to verify or delete the corresponding files.
+
+| Install command | Model files | Required executable |
+| --- | --- | --- |
+| `python3 scripts/command-models.py install speech` | [Multilingual Whisper base](https://huggingface.co/ggerganov/whisper.cpp) · 148 MB · MIT | `whisper-cli` |
+| `python3 scripts/command-models.py install vision` | [SmolVLM 256M and projector](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF) · 279 MB · Apache-2.0 | `llama-mtmd-cli` |
+
+Enable **Local model pilot** in the bar. Use `/whisper` for five seconds of speech from the default mic. Check the editable transcript before pressing Run. With **Local capture** enabled, use `/describe window` to get a local description. It cannot act. Escape cancels either command. Both helpers run with networking and file writes denied. Earshot passes input through a private file descriptor unlinked before writing. Model accuracy and startup speed vary. Use `scripts/qualify-command-models.sh` after installing both to check synthetic examples.
+
 ### Local meeting drafts
 
 Enable **Meeting drafts** on the bar and enter `/meetings` or `/meetings SEARCH` to list matching meetings with notes. Focus the intended editor, reopen the bar and enter `/draft ID` using the displayed eight-character ID. Review the app and exact text before insertion. Earshot uses only unchecked items assigned to “Me” in that meeting. The command inserts a single line as literal text, without pressing Return, invoking a provider or sending a message. The destination app can still sync or publish edits, so choose a private editor.

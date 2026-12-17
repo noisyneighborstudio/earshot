@@ -99,9 +99,10 @@ def smoke_test(directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        subprocess.run(["python3", Path(__file__).with_name("test-command-models.py")], check=True)
         fixture = Path(directory) / "test-panel"
         subprocess.run([
-            "xcrun", "clang", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
+            "xcrun", "clang", "-mmacosx-version-min=14.0", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
             "-framework", "ServiceManagement", "-framework", "Security", "-framework", "Vision", "-framework", "AVFoundation",
             Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
         ], check=True)

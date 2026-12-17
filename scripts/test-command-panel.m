@@ -70,7 +70,7 @@ static void liveFixture(int port, BOOL disconnect) {
         assert(NSProcessInfo.processInfo.systemUptime < deadline);
         drain();
     }
-    assert(testLive.ended && !testLive.engine && !testLive.muteButton.superview);
+    assert(testLive.ended && !testLive.mic && !testLive.muteButton.superview);
     assert((result < 0) == disconnect && !submittedAction);
     [testLive sendAudio:samples generation:testLive.audioGeneration];
     [testLive sendImage:@"late"];
@@ -167,6 +167,10 @@ int main(void) {
         [bar submit:nil];
         assert(submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);
         assert(!bar.visible && earshot_matches(target, NULL));
+        earshot_panel(7, "Click Send", "", 0);
+        drain();
+        assert(bar.query.enabled && !bar.replying && [bar.query.stringValue isEqual:@"Click Send"]);
+        assert([submitted isEqual:@"type 한글, 世界!"]);
         earshot_panel(3, "Allow once", "", 73);
         assert(visible == 0);
         drain();

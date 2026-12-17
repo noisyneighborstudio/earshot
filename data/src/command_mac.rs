@@ -1,5 +1,7 @@
 #[path = "command_assistant.rs"]
 mod assistant;
+#[path = "command_offline.rs"]
+mod local;
 #[path = "command_meeting.rs"]
 mod meeting;
 #[path = "command_vision.rs"]
@@ -226,10 +228,10 @@ pub(crate) fn motion(dx: i64, dy: i64, source: i64) {
 static CURRENT: Mutex<Weak<Session>> = Mutex::new(Weak::new());
 // A reservation survives Stop until native teardown finishes. No other
 // command microphone or meeting can start in that interval.
-static LIVE_RESERVED: AtomicBool = AtomicBool::new(false);
+static MIC_RESERVED: AtomicBool = AtomicBool::new(false);
 static LIVE_STREAMING: AtomicBool = AtomicBool::new(false);
-pub(crate) fn live_reserved() -> bool {
-    LIVE_RESERVED.load(SeqCst)
+pub(crate) fn mic_reserved() -> bool {
+    MIC_RESERVED.load(SeqCst)
 }
 #[no_mangle]
 extern "C" fn earshot_live_remaining(id: u64) -> f64 {
@@ -247,11 +249,11 @@ extern "C" fn earshot_live_ended(id: u64) {
         session.stop();
     }
 }
-struct LiveReservation;
-impl Drop for LiveReservation {
+struct MicReservation;
+impl Drop for MicReservation {
     fn drop(&mut self) {
         LIVE_STREAMING.store(false, SeqCst);
-        LIVE_RESERVED.store(false, SeqCst);
+        MIC_RESERVED.store(false, SeqCst);
     }
 }
 static VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -368,7 +370,7 @@ pub(crate) fn begin(st: &mut EarshotStore, voice: bool) {
 }
 fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
     if st.control.practice_mic
-        || live_reserved()
+        || mic_reserved()
         || st.control.running
         || (!voice && st.overlay.phase != OverlayPhase::Idle)
     {
@@ -429,7 +431,7 @@ pub(crate) fn stop_practice(st: &mut EarshotStore) {
 }
 
 pub(crate) fn practice_mic(st: &mut EarshotStore, now_ms: f64, now: crate::cfa_date::CfDate) {
-    if live_reserved()
+    if mic_reserved()
         || st.control.session.is_some()
         || st.overlay.phase != OverlayPhase::Idle
         || st.recorder.state == RecorderState::Recording
@@ -668,10 +670,11 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     } else {
         None
     };
-    let live = if raw == "/live" || raw.starts_with("/live ") {
-        if !matches!(raw, "/live openai" | "/live openai window")
-            || !unsafe { earshot_group(9) }
-            || offline()
+    let mic = if raw == "/whisper" || raw == "/live" || raw.starts_with("/live ") {
+        if raw != "/whisper"
+            && (!matches!(raw, "/live openai" | "/live openai window")
+                || !unsafe { earshot_group(9) }
+                || offline())
         {
             finish(st,"Enable Live conversation, turn off Offline commands and use /live openai or /live openai window.");
             return;
@@ -679,13 +682,13 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
         if st.recorder.state != RecorderState::Idle
             || st.recorder.finishing
             || st.recorder.detected_call.is_some()
-            || LIVE_RESERVED.swap(true, SeqCst)
+            || MIC_RESERVED.swap(true, SeqCst)
         {
-            finish(st, "End the call or recording before starting Live.");
+            finish(st, "End the call or recording before using the microphone.");
             return;
         }
         st.control.conversation = Default::default();
-        Some(LiveReservation)
+        Some(MicReservation)
     } else {
         None
     };
@@ -715,7 +718,29 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     thread::spawn(move || {
         let id = session.id;
         let work = || -> Result<(), String> {
-            if let Some(guard) = live {
+            if raw == "/describe window" {
+                let text = local::execute(&session, local::Model::Vision, target.as_ref())?;
+                owned(id, |st| {
+                    finish(st, if session.active() { &text } else { "Stopped." })
+                });
+                return Ok(());
+            }
+            if let Some(guard) = mic {
+                if raw == "/whisper" {
+                    let text = local::execute(&session, local::Model::Speech, target.as_ref())?;
+                    drop(guard);
+                    owned(id, |st| {
+                        if !session.active() || is_stop(&text) {
+                            stop(st, false);
+                            return;
+                        }
+                        st.control.target = target;
+                        st.control.running = false;
+                        RUNNING.store(false, SeqCst);
+                        panel(st, 7, &text);
+                    });
+                    return Ok(());
+                }
                 let result = vision::live(&session, target, raw.ends_with(" window"));
                 drop(guard);
                 owned(id, |st| finish(st, &result.unwrap_or_else(|e| e)));

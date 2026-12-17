@@ -1,0 +1,19 @@
+{
+  "speech": {
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "license": "MIT",
+    "files": [
+      ["ggml-base.bin",147951465,"60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"]
+    ]
+  },
+  "vision": {
+    "repository": "ggml-org/SmolVLM-256M-Instruct-GGUF",
+    "revision": "b9e4379657e1450d04d02eec8e345667265b0a00",
+    "license": "Apache-2.0",
+    "files": [
+      ["SmolVLM-256M-Instruct-Q8_0.gguf",175054528,"2a31195d3769c0b0fd0a4906201666108834848db768af11de1d2cef7cd35e65"],
+      ["mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",103769856,"7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd"]
+    ]
+  }
+}

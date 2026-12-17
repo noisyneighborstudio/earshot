@@ -279,6 +279,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
  "webpki-roots",
 ]

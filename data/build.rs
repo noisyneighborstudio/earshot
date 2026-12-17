@@ -21,6 +21,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/CommandProvider.inc");
         println!("cargo:rerun-if-changed=src/CommandLanguages.inc");
         println!("cargo:rerun-if-changed=src/CommandLive.inc");
+        println!("cargo:rerun-if-changed=src/CommandMic.inc");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rustc-link-lib=framework=Vision");

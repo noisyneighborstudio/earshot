@@ -4,18 +4,19 @@
 extern void earshot_live_ended(uint64_t owner);
 extern double earshot_live_remaining(uint64_t owner);
 
-@interface ESLive : NSObject <NSURLSessionWebSocketDelegate>
+#include "CommandMic.inc"
+@interface ESLive : NSObject <NSURLSessionWebSocketDelegate, ESMicrophoneSink>
 @property uint64_t owner;
 @property NSURLSession *client;
 @property NSURLSessionWebSocketTask *socket;
-@property AVAudioEngine *engine;
+@property ESCommandMic *mic;
 @property BOOL ready;
 @property BOOL muted;
 @property BOOL sharing;
 @property BOOL ended;
 @property BOOL failed;
 @property BOOL configured;
-@property BOOL tapped;
+
 @property NSString *reply;
 @property NSButton *muteButton;
 @property NSButton *shareButton;
@@ -172,63 +173,8 @@ extern double earshot_live_remaining(uint64_t owner);
 #ifdef EARSHOT_TEST
     return self.active;
 #else
-    if (!self.active || [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] !=
-                            AVAuthorizationStatusAuthorized)
-        return NO;
-    self.engine = [AVAudioEngine new];
-    AVAudioInputNode *input = self.engine.inputNode;
-    AVAudioFormat *format = [input outputFormatForBus:0];
-    if (format.sampleRate < 8000 || !format.channelCount)
-        return NO;
-    AVAudioFormat *out = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16
-                                                          sampleRate:24000
-                                                            channels:1
-                                                         interleaved:YES];
-    AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:format toFormat:out];
-    if (!converter)
-        return NO;
-    __weak ESLive *weak = self;
-    [input
-        installTapOnBus:0
-             bufferSize:4096
-                 format:format
-                  block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-                    @autoreleasepool {
-                        ESLive *live = weak;
-                        NSUInteger generation = live.audioGeneration;
-                        if (!live.active || live.muted)
-                            return;
-                        AVAudioFrameCount count =
-                            (AVAudioFrameCount)ceil(buffer.frameLength * 24000.0 / format.sampleRate) + 32;
-                        AVAudioPCMBuffer *converted =
-                            [[AVAudioPCMBuffer alloc] initWithPCMFormat:out frameCapacity:count];
-                        __block BOOL used = NO;
-                        NSError *error = nil;
-                        [converter convertToBuffer:converted
-                                             error:&error
-                                withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount n,
-                                                                    AVAudioConverterInputStatus *status) {
-                                  if (used) {
-                                      *status = AVAudioConverterInputStatus_NoDataNow;
-                                      return nil;
-                                  }
-                                  used = YES;
-                                  *status = AVAudioConverterInputStatus_HaveData;
-                                  return buffer;
-                                }];
-                        if (error) {
-                            [live fail];
-                            return;
-                        }
-                        if (converted.frameLength) {
-                            NSData *pcm = [NSData dataWithBytes:converted.int16ChannelData[0]
-                                                         length:converted.frameLength * sizeof(int16_t)];
-                            [live sendAudio:pcm generation:generation];
-                        }
-                    }
-                  }];
-    self.tapped = YES;
-    return self.active && [self.engine startAndReturnError:NULL];
+    self.mic = [ESCommandMic new];
+    return [self.mic start:self rate:24000];
 #endif
 }
 - (void)mute:(id)sender {
@@ -290,10 +236,8 @@ extern double earshot_live_remaining(uint64_t owner);
     self.ended = YES;
     [self.socket cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
     [self.client invalidateAndCancel];
-    if (self.tapped)
-        [self.engine.inputNode removeTapOnBus:0];
-    [self.engine stop];
-    self.engine = nil;
+    [self.mic stop];
+    self.mic = nil;
     earshot_hide_preview(self.owner);
     dispatch_sync(dispatch_get_main_queue(), ^{
       if (self.keyObserver)

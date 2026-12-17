@@ -57,14 +57,18 @@ fn parse(raw: &str) -> Result<(String, Source), String> {
     ))
 }
 
-struct Preview(u64);
+pub(super) struct Preview(u64);
 impl Drop for Preview {
     fn drop(&mut self) {
         unsafe { earshot_hide_preview(self.0) }
     }
 }
 
-fn local_frame(s: &Session, target: &Target, rect: [u32; 4]) -> Result<(Preview, CString), String> {
+pub(super) fn local_frame(
+    s: &Session,
+    target: &Target,
+    rect: [u32; 4],
+) -> Result<(Preview, CString), String> {
     let [x, y, w, h] = rect;
     let preview = Preview(s.id);
     let ptr = unsafe { earshot_frame(target.0, s.id, x, y, w, h) };

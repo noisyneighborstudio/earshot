@@ -1275,8 +1275,8 @@ impl EarshotStore {
             return ActionReplyData::err("Already recording.");
         }
         #[cfg(target_os = "macos")]
-        if crate::command::mac::live_reserved() {
-            return ActionReplyData::err("Stop Live before recording.");
+        if crate::command::mac::mic_reserved() {
+            return ActionReplyData::err("Stop the command microphone before recording.");
         }
         if self.overlay.is_command {
             return ActionReplyData::err("Stop the command microphone first.");
@@ -1583,7 +1583,7 @@ impl EarshotStore {
         match (event, self.overlay.phase) {
             ("press" | "ask_mic", OverlayPhase::Idle) => {
                 #[cfg(target_os = "macos")]
-                if self.control.running || crate::command::mac::live_reserved() {
+                if self.control.running || crate::command::mac::mic_reserved() {
                     return ActionReplyData::err("A command is running.");
                 }
                 #[cfg(target_os = "macos")]

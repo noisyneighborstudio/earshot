@@ -145,7 +145,7 @@ long earshot_drift(void) {
 static NSArray *groups(void) {
     return @[
         @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing",
-        @"AskMeetingDrafts", @"AskVision", @"AskOffline", @"AskLive"
+        @"AskMeetingDrafts", @"AskVision", @"AskOffline", @"AskLive", @"AskOfflineModels"
     ];
 }
 bool earshot_group(int group) {
@@ -246,8 +246,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [_options addItemsWithTitles:@[
         ui(@"Settings"), @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
         @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
-        @"Offline commands", @"Live conversation", @"Assistant setup…", ui(@"Languages…"),
-        @"Launch at login"
+        @"Offline commands", @"Live conversation", @"Local model pilot", @"Assistant setup…",
+        ui(@"Languages…"), @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);
@@ -443,16 +443,23 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           bar.ticket = ticket;
           bar.reviewHint.hidden = !ticket;
           bar.run.hidden = bar.mic.hidden = bar.query.hidden = ticket != 0;
-          bar.status.stringValue = (mode == 1 && earshot_bar_key() == -1)
+          BOOL transcript = mode == 7;
+          if (transcript)
+              bar.query.stringValue = text;
+          else if (mode != 1)
+              bar.query.stringValue = @"";
+          bar.status.stringValue = transcript
+                                       ? @"Whisper preview · Check the text, then press Run or Escape."
+                                   : (mode == 1 && earshot_bar_key() == -1)
                                        ? @"Shortcut conflict. Choose another shortcut below."
                                        : text;
           bar.details.string = @"";
-          bar.scroll.hidden = !ticket && text.length < 145;
+          bar.scroll.hidden = transcript || (!ticket && text.length < 145);
           if (!bar.scroll.hidden) {
               bar.details.string = text;
               [bar.details scrollPoint:NSZeroPoint];
           }
-          bar.query.enabled = bar.run.enabled = mode == 1 || mode == 5;
+          bar.query.enabled = bar.run.enabled = mode == 1 || mode == 5 || transcript;
           bar.replying = mode == 5;
           bar.run.title = ui(mode == 5 ? @"Reply" : @"Run");
           bar.query.placeholderString =
@@ -462,7 +469,7 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           bar.mic.toolTip = @"On-device command recognition";
           bar.options.enabled = bar.policy.enabled = bar.drift.enabled = bar.shortcut.enabled = mode != 3;
           bar.status.selectable = mode != 3;
-          if (mode == 1 || mode == 5) {
+          if (mode == 1 || mode == 5 || transcript) {
               [bar setFrame:[bar constrainFrameRect:bar.frame toScreen:bar.screen ?: NSScreen.mainScreen]
                     display:NO];
               [bar makeKeyAndOrderFront:nil];

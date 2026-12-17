@@ -793,7 +793,7 @@ impl EarshotData {
                     );
                     if let Some(call) = found {
                         #[cfg(target_os = "macos")]
-                        if command::mac::live_reserved() {
+                        if command::mac::mic_reserved() {
                             // Revoke the mic immediately on first evidence of a call.
                             // Normal detection resumes after the stream has closed.
                             if let Ok(mut guard) = store_det.lock() {
