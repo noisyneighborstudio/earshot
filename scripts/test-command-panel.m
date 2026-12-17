@@ -5,7 +5,7 @@
 #include <assert.h>
 
 char *earshot_provider_url(const char *name) { return NULL; }
-bool earshot_model_active(const void *session) { return false; }
+bool earshot_model_active(const void *session) { return true; }
 static NSString *submitted;
 static int submittedAction;
 void earshot_countdown(uint64_t session, int seconds) {}
@@ -24,6 +24,15 @@ static void drain(void) {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        assert(earshot_group(8));
+        char *reply = NULL;
+        assert(earshot_model_request("http://127.0.0.1:1/v1", NULL, NULL, &reply) == 0 && !reply);
+        assert(earshot_model_request("https://example.invalid/v1", NULL, NULL, &reply) == 0 && !reply);
+        assert([localized(@"Stop", 2) isEqual:@"중지"]);
+        assert([localized(@"Mic", 3) isEqual:@"麦克风"]);
+        assert([localized(@"Mic", 4) isEqual:@"麥克風"]);
+        assert([localized(@"Unknown", 2) isEqual:@"Unknown"]);
+        assert([localized(@"Stop", 42) isEqual:@"Stop"]);
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         NSWindow *a = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 200)
                                                   styleMask:NSWindowStyleMaskTitled
@@ -67,6 +76,30 @@ int main(void) {
         earshot_hide_preview(95);
         drain();
         assert(!imagePreview);
+        NSImage *word = [[NSImage alloc] initWithSize:NSMakeSize(800, 200)];
+        [word lockFocus];
+        [NSColor.whiteColor setFill];
+        NSRectFill(NSMakeRect(0, 0, 800, 200));
+        [@"HELLO WORLD" drawAtPoint:NSMakePoint(40, 40)
+                     withAttributes:@{
+                         NSFontAttributeName : [NSFont boldSystemFontOfSize:80],
+                         NSForegroundColorAttributeName : NSColor.blackColor
+                     }];
+        [word unlockFocus];
+        NSBitmapImageRep *sample = [[NSBitmapImageRep alloc] initWithData:word.TIFFRepresentation];
+        NSData *rendered = [sample representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        NSString *encoded = [rendered base64EncodedStringWithOptions:0];
+        assert(!earshot_read_text(encoded.UTF8String, 94));
+        __block char *recognized = NULL;
+        dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+          recognized = earshot_read_text(encoded.UTF8String, 95);
+          dispatch_semaphore_signal(finished);
+        });
+        while (dispatch_semaphore_wait(finished, DISPATCH_TIME_NOW))
+            drain();
+        assert(recognized && [@(recognized) localizedCaseInsensitiveContainsString:@"HELLO"]);
+        free(recognized);
         bar.query.stringValue = @"type 한글, 世界!";
         [bar submit:nil];
         assert(submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);

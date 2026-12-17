@@ -19,7 +19,9 @@ fn main() {
         println!("cargo:rerun-if-changed=src/AskEarshot.m");
         println!("cargo:rerun-if-changed=src/CommandControls.inc");
         println!("cargo:rerun-if-changed=src/CommandProvider.inc");
+        println!("cargo:rerun-if-changed=src/CommandLanguages.inc");
         println!("cargo:rustc-link-lib=framework=Security");
+        println!("cargo:rustc-link-lib=framework=Vision");
         println!("cargo:rerun-if-changed=src/CommandCapture.inc");
         println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
         let object = out.join("AskEarshot.o");

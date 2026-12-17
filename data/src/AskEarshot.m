@@ -145,7 +145,7 @@ long earshot_drift(void) {
 static NSArray *groups(void) {
     return @[
         @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing",
-        @"AskMeetingDrafts", @"AskVision"
+        @"AskMeetingDrafts", @"AskVision", @"AskOffline"
     ];
 }
 bool earshot_group(int group) {
@@ -201,13 +201,14 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
 }
 
 #include "CommandProvider.inc"
+#include "CommandLanguages.inc"
 
 @implementation ESAskPanel
 - (BOOL)canBecomeKeyWindow {
     return YES;
 }
 - (NSButton *)button:(NSString *)title x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w action:(SEL)action {
-    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
+    NSButton *button = [NSButton buttonWithTitle:ui(title) target:self action:action];
     button.frame = NSMakeRect(x, y, w, 30);
     [self.contentView addSubview:button];
     return button;
@@ -237,9 +238,9 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [self.contentView addSubview:_drift];
     _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
     [_options addItemsWithTitles:@[
-        @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
+        ui(@"Settings"), @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
         @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
-        @"Assistant setup…", @"Launch at login"
+        @"Offline commands", @"Assistant setup…", ui(@"Languages…"), @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);
@@ -250,7 +251,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [self button:@"Test access" x:332 y:190 width:116 action:@selector(testAccess:)];
     [self button:@"Retry" x:456 y:190 width:90 action:@selector(retry:)];
     _query = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 150, 388, 32)];
-    _query.placeholderString = @"Type a command or search the guide";
+    _query.placeholderString = ui(@"Type a command or search the guide");
     _query.font = [NSFont systemFontOfSize:17];
     _query.target = self;
     _query.action = @selector(submit:);
@@ -267,7 +268,9 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     _status.frame = NSMakeRect(18, 62, 524, 78);
     _status.selectable = YES;
     [self.contentView addSubview:_status];
-    _policy = [NSButton checkboxWithTitle:@"Ask for every input" target:self action:@selector(configure:)];
+    _policy = [NSButton checkboxWithTitle:ui(@"Ask for every input")
+                                   target:self
+                                   action:@selector(configure:)];
     _policy.frame = NSMakeRect(16, 22, 164, 24);
     _policy.state = earshot_review_all();
     [self.contentView addSubview:_policy];
@@ -324,6 +327,11 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
         return;
     }
     if (group == groups().count + 1) {
+        earshot_bar_action(4, "");
+        setupLanguages();
+        return;
+    }
+    if (group == groups().count + 2) {
         SMAppService *service = SMAppService.mainAppService;
         NSError *error = nil;
         BOOL success = service.status == SMAppServiceStatusEnabled
@@ -342,7 +350,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [_options itemAtIndex:group + 2].state = enabled;
     if (group == 1 && enabled && !CGPreflightScreenCaptureAccess())
         CGRequestScreenCaptureAccess();
-    if (group == 2 && !enabled)
+    if ((group == 2 && !enabled) || group == 8)
         earshot_bar_action(4, "");
 }
 - (void)retry:(id)sender {
@@ -378,7 +386,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
         if (!query.length || [line localizedCaseInsensitiveContainsString:query])
             [lines addObject:line];
     _scroll.hidden = NO;
-    _details.string = lines.count ? [lines componentsJoinedByString:@"\n"] : @"No matching commands.";
+    _details.string = lines.count ? [lines componentsJoinedByString:@"\n"] : ui(@"No matching commands.");
 }
 @end
 
@@ -396,7 +404,7 @@ static void showReviewPage(BOOL next) {
         bar.details.textContainerInset.height;
     BOOL more = NSMaxY(view) + 0.5 < bottom;
     bar.reviewHint.stringValue =
-        more ? @"⌥ ↓ to read more · Esc to stop" : @"⌥ Return to allow once · Esc to stop";
+        more ? ui(@"⌥ ↓ to read more · Esc to stop") : ui(@"⌥ Return to allow once · Esc to stop");
     [bar displayIfNeeded];
     if (!more)
         earshot_prompt_visible(bar.ticket);
@@ -439,11 +447,11 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           }
           bar.query.enabled = bar.run.enabled = mode == 1 || mode == 5;
           bar.replying = mode == 5;
-          bar.run.title = mode == 5 ? @"Reply" : @"Run";
+          bar.run.title = ui(mode == 5 ? @"Reply" : @"Run");
           bar.query.placeholderString =
-              mode == 5 ? @"Text follow-up or /choose N" : @"Type a command or search the guide";
+              mode == 5 ? ui(@"Text follow-up or /choose N") : ui(@"Type a command or search the guide");
           bar.mic.enabled = mode == 1 || mode == 2;
-          bar.mic.title = mode == 2 ? @"Finish" : @"Mic";
+          bar.mic.title = ui(mode == 2 ? @"Finish" : @"Mic");
           bar.mic.toolTip = @"On-device command recognition";
           bar.options.enabled = bar.policy.enabled = bar.drift.enabled = bar.shortcut.enabled = mode != 3;
           bar.status.selectable = mode != 3;

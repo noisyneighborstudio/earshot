@@ -61,12 +61,34 @@ extern "C" {
     ) -> bool;
     fn earshot_panel(mode: i32, message: *const c_char, guide: *const c_char, ticket: u64);
     fn earshot_group(group: i32) -> bool;
+    fn earshot_language(setting: i32) -> i32;
     fn earshot_review_all() -> bool;
     fn earshot_drift() -> i64;
     fn earshot_bar_key() -> i32;
     fn earshot_setup_panel();
     fn earshot_next_review(ticket: u64);
     fn earshot_layout_key(ch: u32, lookup: extern "C" fn(u32) -> i32) -> i32;
+}
+
+fn language(setting: i32) -> i32 {
+    if cfg!(test) {
+        0
+    } else {
+        unsafe { earshot_language(setting) }
+    }
+}
+pub(crate) fn speech_locale(default: &str) -> String {
+    match language(1) {
+        1 => "en-US",
+        2 => "ko-KR",
+        3 => "zh-CN",
+        4 => "zh-TW",
+        _ => default,
+    }
+    .into()
+}
+fn offline() -> bool {
+    !cfg!(test) && unsafe { earshot_group(8) }
 }
 
 pub(crate) fn install() {
@@ -252,8 +274,10 @@ fn panel(st: &mut EarshotStore, mode: i32, text: &str) {
     display(st, mode, text, 0);
 }
 fn display(_st: &mut EarshotStore, mode: i32, text: &str, ticket: u64) {
-    static GUIDE: OnceLock<CString> = OnceLock::new();
-    let guide = GUIDE.get_or_init(|| CString::new(guide().join("\n")).unwrap());
+    static GUIDES: [OnceLock<CString>; 5] = [const { OnceLock::new() }; 5];
+    let selected = language(2);
+    let guide = GUIDES[selected as usize]
+        .get_or_init(|| CString::new(guide_for(selected).join("\n")).unwrap());
     VISIBLE.store(mode != 0, SeqCst);
     let msg = CString::new(text.replace('\0', "�")).unwrap();
     unsafe { earshot_panel(mode, msg.as_ptr(), guide.as_ptr(), ticket) }
@@ -636,6 +660,9 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
         let id = session.id;
         let work = || -> Result<(), String> {
             if let Some(mut chat) = conversation.take() {
+                if offline() {
+                    return Err("Offline commands are on. No model requests are allowed.".into());
+                }
                 if !unsafe { earshot_group(2) } {
                     return Err("Enable Text assistant in the bar’s Settings menu first.".into());
                 }
@@ -719,6 +746,13 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             if !session.active() || !target.valid() {
                 return Err("Target changed or session expired.".into());
             }
+            if raw == "/read window" {
+                let text = vision::read_local(&session, target)?;
+                owned(id, |st| {
+                    finish(st, if session.active() { &text } else { "Stopped." })
+                });
+                return Ok(());
+            }
             if let Some(draft) = draft {
                 let step = draft?;
                 if !unsafe { earshot_group(5) } {
@@ -767,7 +801,8 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                 });
                 return Ok(());
             }
-            let normalized = phrase_alias(&raw)
+            let selected = language(2);
+            let normalized = phrase_alias(&raw, selected)
                 .map(str::to_owned)
                 .unwrap_or_else(|| Phrase::normalize(&raw));
             let plan = if normalized == "a little more" {
@@ -779,7 +814,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     navigation: true,
                 }
             } else {
-                plan(&matcher, &raw)?
+                plan_for(&matcher, &raw, selected)?
             };
             for (idx, group) in ["navigation", "browser", "editing"].iter().enumerate() {
                 if catalog()[group][&normalized].is_string()
@@ -790,6 +825,9 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             }
             for step in &plan.steps {
                 use ActionStep::*;
+                if offline() && matches!(step, OpenUrl(_) | Shortcut(_)) {
+                    return Err("Offline commands block URL launches and Shortcuts.".into());
+                }
                 let group = match step {
                     Mark(_) | Choose(_) | Pointer(_) | ClickControl(_) | ExpectControl(_)
                     | WaitForControl(_) => Some(0),

@@ -272,3 +272,52 @@ char *earshot_frame(void *target, uint64_t session, unsigned x, unsigned y, unsi
     captureScreen(target, session, false, 0, x, y, w, h, 0, &png);
     return png;
 }
+
+// Local text recognition uses only the approved single frame. No assistant
+// endpoint, fallback, text-to-command conversion or clipboard write.
+#import <Vision/Vision.h>
+char *earshot_read_text(const char *png, uint64_t session) {
+    @autoreleasepool {
+        if (!earshot_active(session))
+            return NULL;
+        NSData *bytes = [[NSData alloc] initWithBase64EncodedString:@(png) options:0];
+        if (!bytes.length)
+            return NULL;
+        VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
+        request.recognitionLevel = VNRequestTextRecognitionLevelFast;
+        request.automaticallyDetectsLanguage = NO;
+        request.usesLanguageCorrection = NO;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        __block BOOL ok = NO;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+          @autoreleasepool {
+              VNImageRequestHandler *reader =
+                  [[VNImageRequestHandler alloc] initWithData:bytes options:@{}];
+              ok = earshot_active(session) && [reader performRequests:@[ request ] error:NULL];
+              dispatch_semaphore_signal(done);
+          }
+        });
+        if (!waitCapture(done, session, 10)) {
+            [request cancel];
+            return NULL;
+        }
+        if (!ok)
+            return NULL;
+        NSMutableArray *lines = [NSMutableArray array];
+        NSUInteger length = 0;
+        for (VNRecognizedTextObservation *match in request.results) {
+            NSString *line = [match topCandidates:1].firstObject.string;
+            if (!line.length)
+                continue;
+            length += line.length;
+            if (length > 8192 || lines.count >= 128) {
+                [lines addObject:@"…"];
+                break;
+            }
+            [lines addObject:line];
+        }
+        if (!lines.count || !earshot_active(session))
+            return NULL;
+        return strdup([lines componentsJoinedByString:@"\n"].UTF8String);
+    }
+}

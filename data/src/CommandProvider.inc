@@ -152,7 +152,7 @@ int earshot_model_request(const char *endpoint, const char *body, const void *se
         NSString *base = @(endpoint);
         NSURL *url =
             [NSURL URLWithString:[base stringByAppendingString:body ? @"/chat/completions" : @"/models"]];
-        if (!url || !earshot_model_active(session))
+        if (earshot_group(8) || !url || !earshot_model_active(session))
             return 0;
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
         if ([url.scheme isEqual:@"https"]) {

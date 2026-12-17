@@ -90,7 +90,7 @@ fn catalog_is_executable_and_browser_chords_are_scoped() {
             let p = plan(&matcher, name).unwrap();
             assert_eq!(p.steps.len(), 1);
             validate(&p.steps[0]).unwrap();
-            assert!(guide().contains(name));
+            assert!(guide_for(0).contains(name));
         }
     }
     assert_eq!(plan(&matcher, "Find on page!").unwrap().steps, [key()]);
@@ -334,6 +334,62 @@ fn stop_interrupts_real_wait_without_polling_the_store() {
     s.stop();
     assert_eq!(handle.join().unwrap(), [Outcome::Cancelled]);
     assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn selecting_a_phrase_pack_does_not_disable_stop_or_english() {
+    assert!(plan_for(&safari(), "새 탭", 2).is_ok());
+    assert!(plan_for(&safari(), "새 탭", 3).is_err());
+    assert!(plan_for(&safari(), "点击一", 4).is_err());
+    assert!(plan_for(&safari(), "點擊一", 4).is_ok());
+    assert!(plan_for(&safari(), "点击一", 1).is_err());
+    assert!(guide_for(3).contains(&"新建标签页".to_owned()));
+    assert!(!guide_for(3).contains(&"새 탭".to_owned()));
+    assert!(is_stop("중지"));
+    assert!(is_stop("停止"));
+    assert!(plan_for(&safari(), "find on page", 4).is_ok());
+}
+
+#[test]
+fn pilot_number_forms_only_select_reviewed_badges() {
+    for phrase in [
+        "click forty-eight",
+        "사십팔 번 클릭",
+        "48번 클릭",
+        "点击四十八",
+        "點擊四十八",
+        "點擊 48",
+    ] {
+        let p = plan(&safari(), phrase).unwrap();
+        assert_eq!(p.steps, [ActionStep::Choose(48)], "{phrase}");
+        assert!(!p.navigation);
+    }
+    for phrase in [
+        "click zero",
+        "click forty-nine",
+        "四十九",
+        "点击四十九",
+        "사십구 번 클릭",
+    ] {
+        assert!(plan(&safari(), phrase).is_err(), "{phrase}");
+    }
+    for n in 1..=48 {
+        for phrase in [
+            format!("点击{n}"),
+            format!("{n}번 클릭"),
+            format!("點擊{n}"),
+            format!("click {n}"),
+        ] {
+            assert_eq!(
+                plan(&safari(), &phrase).unwrap().steps,
+                [ActionStep::Choose(n)]
+            );
+        }
+    }
+    assert_eq!(
+        plan(&safari(), "type 點擊四十八").unwrap().steps,
+        [ActionStep::Type("點擊四十八".into())]
+    );
 }
 
 #[test]

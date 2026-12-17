@@ -6,6 +6,7 @@ use super::{
 };
 
 extern "C" {
+    fn earshot_read_text(png: *const c_char, session: u64) -> *mut c_char;
     fn earshot_frame(
         target: *mut c_void,
         session: u64,
@@ -62,6 +63,48 @@ impl Drop for Preview {
     }
 }
 
+fn local_frame(s: &Session, target: &Target, rect: [u32; 4]) -> Result<(Preview, CString), String> {
+    let [x, y, w, h] = rect;
+    let preview = Preview(s.id);
+    let ptr = unsafe { earshot_frame(target.0, s.id, x, y, w, h) };
+    if ptr.is_null() {
+        return Err("Could not preview that window or crop. Nothing shared.".into());
+    }
+    let png = unsafe { CStr::from_ptr(ptr) }.to_owned();
+    unsafe { libc::free(ptr.cast()) };
+    Ok((preview, png))
+}
+
+pub(super) fn read_local(s: &Session, target: Arc<Target>) -> Result<String, String> {
+    if !unsafe { earshot_group(1) && earshot_screen_access() } {
+        return Err("Enable Local capture and grant screen access first.".into());
+    }
+    let app = Mac::bound(target, "Read locally")?;
+    approve_once(
+        s,
+        &format!(
+            "Read text from the {} window on this Mac? No provider, file or clipboard.",
+            app.app
+        ),
+        || app.check(),
+    )?;
+    owned(s.id, |st| panel(st, 3, "Reading text on this Mac…"));
+    let (_preview, png) = local_frame(s, &app.target, [0; 4])?;
+    let ptr = unsafe { earshot_read_text(png.as_ptr(), s.id) };
+    if ptr.is_null() {
+        return Err("No text detected or recognition stopped.".into());
+    }
+    let text = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { libc::free(ptr.cast()) };
+    app.check()?;
+    if !s.active() {
+        return Err("Stopped.".into());
+    }
+    Ok(format!("Recognized text · Local only\n{text}"))
+}
+
 pub(super) fn observe(
     chat: &mut assistant::Conversation,
     raw: &str,
@@ -98,26 +141,25 @@ pub(super) fn observe(
             } else {
                 format!("crop {x},{y},{w},{h}")
             };
-            approve_once(s,&format!("Create a local preview of the {app} {region}? Sharing requires another approval."),check)?;
+            let message = format!(
+                "Create a local preview of the {app} {region}? Sharing requires another approval."
+            );
+            approve_once(s, &message, check)?;
             owned(id, |st| panel(st, 3, "Preparing a local preview…"));
-            let _preview = Preview(id);
-            let ptr = unsafe { earshot_frame(target.0, id, x, y, w, h) };
-            if ptr.is_null() {
-                return Err("Could not preview that window or crop. Nothing shared.".into());
-            }
-            let png = unsafe { CStr::from_ptr(ptr) }
-                .to_string_lossy()
-                .into_owned();
-            unsafe { libc::free(ptr.cast()) };
+            let (preview, png) = local_frame(s, target, [x, y, w, h])?;
             approve_once(
                 s,
                 &format!("Send this preview of the {app} {region} with your question?\n{review}"),
                 check,
             )?;
             check()?;
-            drop(_preview);
+            drop(preview);
             owned(id, |st| panel(st, 3, "Waiting for an explanation…"));
-            chat.ask(s, question, Attachment::Frame(&png))?
+            chat.ask(
+                s,
+                question,
+                Attachment::Frame(png.to_str().map_err(|_| "Invalid image.")?),
+            )?
         }
         Source::Labels => {
             if !unsafe { earshot_group(0) } {
@@ -148,7 +190,8 @@ pub(super) fn observe(
                 .map(|(i, l)| format!("{}. {l:?}", i + 1))
                 .collect::<Vec<_>>()
                 .join("\n");
-            approve_once(s,&format!("Share these {app} control labels for pointing only? No screenshot.\n{review}\n{list}"),||controls.check())?;
+            let message=format!("Share these {app} control labels for pointing only? No screenshot.\n{review}\n{list}");
+            approve_once(s, &message, || controls.check())?;
             controls.check()?;
             found = Some(controls);
             owned(id, |st| panel(st, 3, "Looking for a matching label…"));

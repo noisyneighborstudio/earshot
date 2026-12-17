@@ -81,7 +81,7 @@ unsafe fn take_string(value: *mut c_char) -> String {
 impl Provider {
     pub(super) fn named(name: &str) -> Result<Self, String> {
         let base = endpoint(name).ok_or("Unknown provider. See Assistant setup in Settings.")?;
-        let instructions = if cfg!(test) {
+        let mut instructions = if cfg!(test) {
             String::new()
         } else {
             unsafe {
@@ -92,6 +92,16 @@ impl Provider {
         };
         if !instructions.is_empty() && !line(&instructions, 512) {
             return Err("Use a single line of instructions up to 512 bytes.".into());
+        }
+        let reply = match super::super::language(3) {
+            1 => "English",
+            2 => "Korean",
+            3 => "Simplified Chinese",
+            4 => "Traditional Chinese",
+            _ => "",
+        };
+        if !reply.is_empty() {
+            instructions.push_str(&format!(" Reply in {reply}."));
         }
         Ok(Self { base, instructions })
     }

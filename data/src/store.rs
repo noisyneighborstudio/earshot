@@ -1598,9 +1598,16 @@ impl EarshotStore {
                     if event == "press" {
                         self.overlay.captured_focus = Some(macos_ffi::capture_focus_context());
                     }
+                    let locale = self.settings.locale_identifier.clone();
+                    #[cfg(target_os = "macos")]
+                    let locale = if event == "ask_mic" {
+                        crate::command::mac::speech_locale(&locale)
+                    } else {
+                        locale
+                    };
                     self.pending_speech_cmd = Some(SpeechCommand::StartDictation {
                         local_command: event == "ask_mic",
-                        locale: self.settings.locale_identifier.clone(),
+                        locale,
                         vocab: self.vocabulary().terms,
                     });
                 }

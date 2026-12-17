@@ -42,6 +42,14 @@ Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the inten
 
 Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Stop discards the pending clip.
 
+### Offline commands and languages
+
+Select **Offline commands** in the bar’s Settings menu to block all Ask Earshot model requests, including loopback, discovery and tests. This also blocks the URL and Shortcut steps. The bar mic always requires on-device recognition. Type if it is unavailable. Use the bar for offline speech because the original command chord starts in ordinary dictation. This setting leaves dictation, meetings, summaries, MCP and networking in other apps unchanged. It does not isolate applications that respond to desktop input.
+
+With **Local capture** enabled, use `/read window` to recognize text from the focused window on this Mac. Review the capture request before proceeding. The preview stays in memory and the result is display-only. Fast recognition has been tested on synthetic English text. Expect errors on small type and other scripts.
+
+**Settings → Languages** has independent choices for bar controls, the bar mic, command phrases and assistant replies. Available pilots include English, Korean, Simplified Chinese and Traditional Chinese. English commands and all Stop phrases remain available. Numbered choices accept 1–48. Localized controls and phrases are partial and await native review. Review messages remain in English.
+
 ### Local meeting drafts
 
 Enable **Meeting drafts** on the bar and enter `/meetings` or `/meetings SEARCH` to list matching meetings with notes. Focus the intended editor, reopen the bar and enter `/draft ID` using the displayed eight-character ID. Review the app and exact text before insertion. Earshot uses only unchecked items assigned to “Me” in that meeting. The command inserts a single line as literal text, without pressing Return, invoking a provider or sending a message. The destination app can still sync or publish edits, so choose a private editor.

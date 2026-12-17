@@ -202,19 +202,103 @@ fn packs() -> &'static serde_json::Value {
     static PACKS: OnceLock<serde_json::Value> = OnceLock::new();
     PACKS.get_or_init(|| serde_json::from_str(include_str!("command_phrases.json")).unwrap())
 }
-fn phrase_alias(raw: &str) -> Option<&'static str> {
+// Match complete phrases only. Never rewrite a payload, saved name or target.
+// A generated table keeps the speech forms aligned with the 48 badge limit.
+fn badge_numbers() -> &'static std::collections::HashMap<String, u32> {
+    static TABLE: OnceLock<std::collections::HashMap<String, u32>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = std::collections::HashMap::new();
+        let small = [
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+        ];
+        let tens = [
+            "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        ];
+        let east_asian = |n: usize, digits: [&str; 10], ten: &str| {
+            if n < 10 {
+                return digits[n].to_string();
+            }
+            let first = if n < 20 { "" } else { digits[n / 10] };
+            format!("{first}{ten}{}", digits[n % 10])
+        };
+        for n in 1usize..=99 {
+            let english = if n < 20 {
+                small[n].into()
+            } else if n % 10 == 0 {
+                tens[n / 10].into()
+            } else {
+                format!("{} {}", tens[n / 10], small[n % 10])
+            };
+            let korean = east_asian(
+                n,
+                ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"],
+                "십",
+            );
+            let chinese = east_asian(
+                n,
+                ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"],
+                "十",
+            );
+            table.insert(format!("click {english}"), n as u32);
+            for word in [korean, n.to_string()] {
+                for gap in ["", " "] {
+                    table.insert(format!("{word}{gap}번 클릭"), n as u32);
+                }
+            }
+            for word in [chinese, n.to_string()] {
+                for verb in ["点击", "點擊"] {
+                    for gap in ["", " "] {
+                        table.insert(format!("{verb}{gap}{word}"), n as u32);
+                    }
+                }
+            }
+        }
+        table
+    })
+}
+
+fn pack_enabled(selected: i32, pack: &str) -> bool {
+    match selected {
+        1 => false,
+        2 => pack == "ko",
+        3 => pack == "zh-Hans",
+        4 => pack == "zh-Hant",
+        _ => true,
+    }
+}
+fn phrase_alias(raw: &str, selected: i32) -> Option<&'static str> {
     let normalized = Phrase::normalize(raw);
     packs()
         .as_object()?
-        .values()
-        .find_map(|pack| pack.get(&normalized)?.as_str())
+        .iter()
+        .filter(|(name, _)| pack_enabled(selected, name))
+        .find_map(|(_, pack)| pack.get(&normalized)?.as_str())
 }
 fn is_stop(raw: &str) -> bool {
     matches!(Phrase::normalize(raw).as_str(), "stop" | "cancel")
-        || phrase_alias(raw) == Some("stop")
+        || phrase_alias(raw, 0) == Some("stop")
 }
 
-pub(crate) fn guide() -> Vec<String> {
+fn guide_for(selected: i32) -> Vec<String> {
     let mut list = vec![];
     for group in ["navigation", "browser", "editing"] {
         list.extend(catalog()[group].as_object().unwrap().keys().cloned());
@@ -226,7 +310,10 @@ pub(crate) fn guide() -> Vec<String> {
             .iter()
             .map(|s| s.as_str().unwrap().to_owned()),
     );
-    for pack in packs().as_object().unwrap().values() {
+    for (name, pack) in packs().as_object().unwrap() {
+        if !pack_enabled(selected, name) {
+            continue;
+        }
         list.extend(pack.as_object().unwrap().keys().cloned());
     }
     list
@@ -251,6 +338,9 @@ struct Plan {
 }
 
 fn plan(matcher: &CommandMatcher, raw: &str) -> Result<Plan, String> {
+    plan_for(matcher, raw, 0)
+}
+fn plan_for(matcher: &CommandMatcher, raw: &str, selected: i32) -> Result<Plan, String> {
     use ActionStep::*;
     let text = Phrase::normalize(raw);
     let one = |step, navigation| {
@@ -303,7 +393,9 @@ fn plan(matcher: &CommandMatcher, raw: &str) -> Result<Plan, String> {
     }
     // Localized aliases only enter the built-in library. They cannot
     // reinterpret a translated phrase as a saved command or menu item.
-    let text = phrase_alias(raw).map(str::to_owned).unwrap_or(text);
+    let text = phrase_alias(raw, selected)
+        .map(str::to_owned)
+        .unwrap_or(text);
     let capture = |display, seconds, region| {
         one(
             Capture {
@@ -349,15 +441,29 @@ fn plan(matcher: &CommandMatcher, raw: &str) -> Result<Plan, String> {
     if let Some(name) = text.strip_prefix("point to ") {
         return one(Mark(name.into()), true);
     }
+    if let Some(&n) = badge_numbers().get(&text) {
+        let allowed = if text.starts_with("click ") {
+            true
+        } else if text.starts_with("点击") {
+            pack_enabled(selected, "zh-Hans")
+        } else if text.starts_with("點擊") {
+            pack_enabled(selected, "zh-Hant")
+        } else {
+            pack_enabled(selected, "ko")
+        };
+        if !allowed {
+            return Err("This phrase pack is disabled.".into());
+        }
+        if n > 48 {
+            return Err("Choose a visible number.".into());
+        }
+        return one(Choose(n), false);
+    }
     if let Some(name) = text.strip_prefix("click ") {
-        let words = [
-            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        ];
-        if let Some(n) = name
-            .parse::<u32>()
-            .ok()
-            .or_else(|| words.iter().position(|w| *w == name).map(|n| n as u32))
-        {
+        if name == "zero" {
+            return Err("Choose a visible number.".into());
+        }
+        if let Ok(n) = name.parse::<u32>() {
             return if (1..=48).contains(&n) {
                 one(Choose(n), false)
             } else {
