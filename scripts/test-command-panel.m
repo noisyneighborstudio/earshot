@@ -9,7 +9,7 @@ char *earshot_provider_url(const char *name) { return NULL; }
 bool earshot_model_active(const void *session) { return true; }
 static NSString *submitted;
 static int submittedAction, submissions;
-static atomic_bool capturing;
+static atomic_bool capturing, activeLive;
 static atomic_uint countdowns;
 void earshot_countdown(uint64_t session, int seconds) {
     assert(seconds >= 1 && seconds <= 15);
@@ -19,11 +19,12 @@ void earshot_countdown(uint64_t session, int seconds) {
 }
 static uint64_t visible;
 void earshot_bar_action(int action, const char *text) {
+    if (action == 4)
+        atomic_store(&activeLive, false);
     submissions++;
     submittedAction = action;
     submitted = @(text);
 }
-static atomic_bool activeLive;
 double earshot_live_remaining(uint64_t owner) { return earshot_active(owner) ? 35 : 0; }
 void earshot_live_ended(uint64_t owner) {
     if (owner == 91)
@@ -41,8 +42,15 @@ static void drain(void) {
 
 // Only the transport and native controls run. No microphone permission,
 // Keychain lookup, desktop capture or external connection is used.
-static void liveFixture(int port, BOOL disconnect, BOOL switchApp) {
+static void liveFixture(int port, NSString *reason) {
     assert(earshot_group(9) && !earshot_group(8));
+    BOOL disconnect = [reason isEqual:@"disconnect"];
+    BOOL switchApp = [reason isEqual:@"switch"];
+    BOOL settings = [reason isEqual:@"settings"];
+    BOOL sleep = [reason isEqual:@"sleep"];
+    BOOL resign = [reason isEqual:@"resign"];
+    if (sleep || resign)
+        earshot_setup_panel();
     atomic_store(&activeLive, true);
     testEndpoint = [NSURL URLWithString:[NSString stringWithFormat:@"ws://127.0.0.1:%d", port]];
     CGRect frame = CGRectMake(20, 20, 320, 200);
@@ -63,6 +71,20 @@ static void liveFixture(int port, BOOL disconnect, BOOL switchApp) {
       dispatch_semaphore_signal(done);
     });
     double deadline = NSProcessInfo.processInfo.systemUptime + 8;
+    if ([reason isEqual:@"startup"]) {
+        // The server has received session.update but has not authorized the mic.
+        // Read on a worker so the main queue can still perform focus checks.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+          assert(getchar() == '!');
+          atomic_store(&activeLive, false);
+        });
+        while (dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)) {
+            assert(NSProcessInfo.processInfo.systemUptime < deadline);
+            drain();
+        }
+        assert(!atomic_load(&activeLive) && result < 0 && !testLive && !submissions);
+        return;
+    }
     while (!testLive && NSProcessInfo.processInfo.systemUptime < deadline)
         drain();
     assert(testLive && testLive.ready && testLive.muteButton.superview);
@@ -74,7 +96,7 @@ static void liveFixture(int port, BOOL disconnect, BOOL switchApp) {
     NSUInteger old = testLive.audioGeneration;
     [testLive mute:nil];
     [testLive sendAudio:samples generation:old];
-    if (!switchApp) {
+    if (disconnect || [reason isEqual:@"stop"]) {
         [testLive stopSharing:nil];
         [testLive sendImage:@"late"];
         assert(!testLive.sharing && !testLive.shareButton.enabled);
@@ -83,16 +105,28 @@ static void liveFixture(int port, BOOL disconnect, BOOL switchApp) {
     while (!testLive.reply.length && !testLive.ended && NSProcessInfo.processInfo.systemUptime < deadline)
         drain();
     assert([testLive.reply isEqual:@"click Send"]);
+    assert(!submissions);
     if (switchApp)
         atomic_fetch_add(&activation, 1);
+    else if (settings) {
+        [testLive settings:nil];
+        assert(!atomic_load(&activeLive) && submissions == 2 && submittedAction == 5);
+    } else if (sleep || resign) {
+        // Only notify observers in this process. Never sleep or lock the Mac.
+        NSString *name = sleep ? NSWorkspaceWillSleepNotification : NSWorkspaceSessionDidResignActiveNotification;
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:name object:nil];
+        assert(!atomic_load(&activeLive) && submissions == 1 && submittedAction == 4);
+    } else if ([reason isEqual:@"deadline"])
+        testLive.started = NSProcessInfo.processInfo.systemUptime - 46;
     else if (!disconnect)
         atomic_store(&activeLive, false);
+    int expectedSubmissions = submissions;
     while (dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)) {
         assert(NSProcessInfo.processInfo.systemUptime < deadline);
         drain();
     }
     assert(testLive.ended && !testLive.mic && !testLive.muteButton.superview);
-    assert((result < 0) == (disconnect || switchApp) && !submittedAction);
+    assert((result < 0) == (disconnect || switchApp) && submissions == expectedSubmissions);
     [testLive sendAudio:samples generation:testLive.audioGeneration];
     [testLive sendImage:@"late"];
     drain();
@@ -305,8 +339,7 @@ int main(void) {
         }
         if (getenv("EARSHOT_LIVE_FIXTURE")) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-            liveFixture(atoi(getenv("EARSHOT_LIVE_FIXTURE")), getenv("EARSHOT_DISCONNECT") != NULL,
-                        getenv("EARSHOT_SWITCH") != NULL);
+            liveFixture(atoi(getenv("EARSHOT_LIVE_FIXTURE")), @(getenv("EARSHOT_LIVE_END")));
             return 0;
         }
         testBarLanguages();
