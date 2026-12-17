@@ -292,6 +292,72 @@ mod tests {
         net::Ipv4Addr,
         time::Duration,
     };
+    // This integration sends only synthetic prompts to an explicitly chosen
+    // local model. It has no Desktop and never ingests a meeting or a window.
+    #[test]
+    #[ignore = "requires Ollama with a local EARSHOT_TEST_OLLAMA_MODEL on port 11434"]
+    fn local_ollama_assistant() {
+        let model = std::env::var("EARSHOT_TEST_OLLAMA_MODEL").unwrap();
+        let session = Session::new();
+        let models = Probe::parse("/models ollama")
+            .unwrap()
+            .run(&session)
+            .unwrap();
+        assert!(models.lines().skip(1).any(|id| id == model));
+        let mut json_verified = false;
+        let mut image_verified = None;
+        for kind in ["text", "stream", "tool", "image"] {
+            let probe = Probe::parse(&format!("/test ollama {model} {kind}")).unwrap();
+            let outcome = probe.run(&Session::new());
+            if kind == "image" && outcome.is_ok() {
+                image_verified = probe.image_model();
+            }
+            if kind == "text" {
+                json_verified = outcome.is_ok();
+            }
+            eprintln!("Synthetic {kind} probe verified = {}", outcome.is_ok());
+        }
+        assert!(json_verified, "Structured replies unavailable");
+        let mut chat = Conversation::default();
+        for prompt in [
+            format!("/ask ollama {model} Remember the project code LANTERN. Answer with only the project code."),
+            "/follow What was the project code? Answer with only the code.".into(),
+        ] {
+            let question = chat.start(&prompt).unwrap();
+            let Response::Text(answer) = chat.ask(&Session::new(), question, Attachment::None).unwrap() else {
+                panic!("Expected only a text answer")
+            };
+            assert_eq!(answer.trim(), "LANTERN");
+        }
+        assert_eq!(chat.turns.len(), 2);
+        if chat.verified_image(image_verified.as_ref()) {
+            let q = chat
+                .start(&format!(
+                    "/ask ollama {model} Which color is the image? Answer with one word."
+                ))
+                .unwrap();
+            let Response::Text(answer) = chat
+                .ask(&Session::new(), q, Attachment::Frame(provider::BLUE_PNG))
+                .unwrap()
+            else {
+                panic!("Expected an image explanation")
+            };
+            assert!(answer.trim().eq_ignore_ascii_case("blue"));
+            let q = chat
+                .start("/follow What color was that image? Answer with one word.")
+                .unwrap();
+            assert!(!chat
+                .payload(&q, Attachment::None)
+                .to_string()
+                .contains("image_url"));
+            let Response::Text(recalled) = chat.ask(&Session::new(), q, Attachment::None).unwrap()
+            else {
+                panic!("Expected a text-only follow-up")
+            };
+            assert!(recalled.trim().eq_ignore_ascii_case("blue"));
+        }
+    }
+
     #[test]
     fn image_checks_are_bound_to_provider_and_model() {
         let verified = Probe::parse("/test ollama demo image")

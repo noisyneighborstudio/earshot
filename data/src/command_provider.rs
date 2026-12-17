@@ -27,10 +27,12 @@ unsafe extern "C" fn earshot_model_active(session: *const c_void) -> bool {
     (*session.cast::<Session>()).active()
 }
 
+const OLLAMA: &str = "http://127.0.0.1:11434/v1";
+
 fn endpoint(name: &str) -> Option<String> {
     Some(
         match name {
-            "ollama" => "http://127.0.0.1:11434/v1",
+            "ollama" => OLLAMA,
             "lmstudio" => "http://127.0.0.1:1234/v1",
             "vllm" => "http://127.0.0.1:8000/v1",
             "monstarx" => "http://127.0.0.1:8080/v1",
@@ -115,12 +117,20 @@ impl Provider {
                 .all(|c| c.is_ascii_alphanumeric() || b"/.-_:@".contains(&c))
     }
 
+    fn encode(&self, mut payload: Value) -> CString {
+        // Ask Ollama to skip optional thinking within the short session deadline.
+        if self.base == OLLAMA {
+            payload["reasoning_effort"] = json!("none");
+        }
+        CString::new(payload.to_string()).unwrap()
+    }
+
     pub(super) fn request(&self, s: &Session, payload: Option<Value>) -> Result<String, String> {
         if !s.active() {
             return Err("Stopped.".into());
         }
         let base = CString::new(self.base.as_str()).unwrap();
-        let body = payload.map(|v| CString::new(v.to_string()).unwrap());
+        let body = payload.map(|v| self.encode(v));
         let mut response = std::ptr::null_mut();
         let status = unsafe {
             earshot_model_request(
@@ -158,6 +168,8 @@ enum Kind {
     Image,
     Stream,
 }
+
+pub(super) const BLUE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAABWklEQVR4nO3OQQ0AMBAEofVv+iqDxzRBANvuo/wgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwg7QGY6MOyYa3yZwAAAABJRU5ErkJggg==";
 
 impl Probe {
     pub(in super::super) fn image_model(&self) -> Option<(String, String)> {
@@ -220,14 +232,26 @@ impl Probe {
             }
             Kind::Stream => body["stream"] = json!(true),
             Kind::Tool => {
-                body["messages"][0]["content"] = json!("Call the ping tool once.");
-                body["tools"] = json!([{"type":"function","function":{"name":"ping","parameters":{"type":"object","properties":{},"additionalProperties":false}}}]);
+                // Require a concrete argument, so an empty call or invented
+                // arguments cannot masquerade as a successful tool probe.
+                body["messages"][0]["content"] =
+                    json!(r#"Call the ping tool once with {"value":"OK"}."#);
+                body["tools"] = json!([{"type":"function","function":{
+                    "name":"ping",
+                    "description":"Echo the supplied test value.",
+                    "parameters":{
+                        "type":"object",
+                        "properties":{"value":{"type":"string","description":"The test value OK"}},
+                        "required":["value"],
+                        "additionalProperties":false
+                    }
+                }}]);
                 body["tool_choice"] = json!({"type":"function","function":{"name":"ping"}});
             }
             Kind::Image => {
                 body["messages"][0]["content"] = json!([
                     {"type":"text","text":"What color is the square? Reply with one color word."},
-                    {"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAABWklEQVR4nO3OQQ0AMBAEofVv+iqDxzRBANvuo/wgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwgzg/i/CDOD+L8IM4P4vwg7QGY6MOyYa3yZwAAAABJRU5ErkJggg=="}}
+                    {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{BLUE_PNG}")}}
                 ]);
             }
         }
@@ -297,7 +321,7 @@ impl Probe {
                             calls[0]["function"]["arguments"].as_str().unwrap_or(""),
                         )
                         .ok()
-                            == Some(json!({}))
+                            == Some(json!({"value":"OK"}))
                 }) =>
             {
                 "Tool call"
@@ -336,6 +360,13 @@ mod tests {
             "azure-another",
         ] {
             let base = endpoint(name).unwrap();
+            let provider = Provider::named(name).unwrap();
+            let encoded = provider.encode(json!({"model":"demo"}));
+            let body: Value = serde_json::from_slice(encoded.as_bytes()).unwrap();
+            assert_eq!(
+                body.get("reasoning_effort"),
+                (name == "ollama").then_some(&json!("none"))
+            );
             assert!(base.starts_with("https://") || base.starts_with("http://127.0.0.1:"));
             assert!(bases.insert(base.clone()));
             assert!(Probe::parse(&format!("/models {name}"))
@@ -365,7 +396,7 @@ mod tests {
         for (kind, response) in [
             (
                 "tool",
-                json!({"tool_calls":[{"type":"function","function":{"name":"ping","arguments":"{}"}}]}),
+                json!({"tool_calls":[{"type":"function","function":{"name":"ping","arguments":r#"{"value":"OK"}"#}}]}),
             ),
             ("image", json!({"content":"Blue"})),
             ("text", json!({"content":r#"{"answer":"OK"}"#})),
@@ -381,6 +412,17 @@ mod tests {
                 .result(r#"{"choices":[{"message":{"content":"OK"}}]}"#)
                 .is_err());
             assert!(probe.result("no").is_err());
+        }
+        let tool = Probe::parse("/test ollama demo tool").unwrap();
+        for args in [
+            r#"{}"#,
+            r#"{"object":"OK"}"#,
+            r#"{"value":"wrong"}"#,
+            r#"{"value":"OK","extra":1}"#,
+        ] {
+            let message = json!({"tool_calls":[{"type":"function","function":{"name":"ping","arguments":args}}]});
+            let raw = json!({"choices":[{"message":message}]}).to_string();
+            assert!(tool.result(&raw).is_err());
         }
         let stream = Probe::parse("/test ollama demo stream").unwrap();
         let chunk = "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n";
