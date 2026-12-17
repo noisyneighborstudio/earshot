@@ -191,13 +191,13 @@ component AppSidebar:
   derive multiMode = selectedMeetingIds.length > 1
   view:
     column width="16.875rem"
-      min-width="15rem"
+      min-width=270
       height="100%"
       background-color="surface.sidebar"
       border-right="1px solid -exact-separator"
       testId="sidebar"
       row padding="10px 12px 8px 12px":
-        input type="search"
+        input type="search" height=24
           value=searchQuery
           input=onSearchInput
           placeholder="Search notes and transcripts"
@@ -275,6 +275,8 @@ component AppSidebar:
                 row gap=8 align-items="center":
                   text "Include computer audio" font-size=11 color="-exact-secondary-label" flex=1
                   input type="checkbox" switch
+                    width=54
+                    height=24
                     checked=snap.noteIncludesComputerAudio
                     change=onToggleComputerAudio
                     aria-label="Include computer audio"

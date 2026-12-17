@@ -28,6 +28,17 @@ test "first-run home shows the setup checklist and transitions to populated data
   clock +900
   expect tree missing "home-last-dictation-copied"
 
+test "sidebar fits native macOS controls at the smallest window size"
+  size 820x540
+  at "/?scenario=populated"
+  clock +10
+  clock data
+  expect layout "sidebar" width >= 270
+  expect layout "sidebar-search" height >= 24
+  expect layout "sidebar-computer-audio" width >= 54
+  expect layout "sidebar-computer-audio" height >= 24
+  expect layout "sidebar-computer-audio" right <= layout "call-status-card" right - 12
+
 test "declining the fn conflict fix leaves the emoji shortcut enabled"
   size 820x540
   at "/?scenario=populated"

@@ -893,6 +893,17 @@ component App:
       width="100%"
       height="100%"
       testId="app"
+      // Accessory apps have no standard Quit menu. Exact needs one nonzero
+      // dimension to register a shortcut, even for a button with no hit area.
+      button press=quitApp
+        aria-label="Quit Earshot"
+        aria-keyshortcuts="Meta+Q"
+        appearance="none"
+        tabindex=-1
+        position="absolute"
+        width=1
+        height=0
+        padding=0
       if snap.updaterEnabled:
         // Menu placement also creates a view. A zero-size command keeps the
         // menu item without a native button or a Tab stop behind each page.
