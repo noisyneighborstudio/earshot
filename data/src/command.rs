@@ -4,7 +4,7 @@ mod tests;
 
 use crate::voice_actions::{ActionStep, CommandMatch, CommandMatcher, Keystroke, Phrase};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::OnceLock;
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
@@ -13,12 +13,25 @@ pub(crate) mod mac;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+#[derive(PartialEq, Eq)]
+enum Phase {
+    Reading,
+    Armed,
+    Accepted,
+}
+
+struct Review {
+    ticket: u64,
+    deadline: Instant,
+    phase: Phase,
+}
+
 pub(crate) struct Session {
     id: u64,
     deadline: Instant,
     cancelled: AtomicBool,
-    pending: AtomicU64,
-    accepted: AtomicU64,
+    review: Mutex<Option<Review>>,
+    changed: Condvar,
 }
 
 impl Session {
@@ -27,8 +40,8 @@ impl Session {
             id: NEXT_ID.fetch_add(1, SeqCst),
             deadline: Instant::now() + Duration::from_secs(60),
             cancelled: false.into(),
-            pending: 0.into(),
-            accepted: 0.into(),
+            review: Mutex::new(None),
+            changed: Condvar::new(),
         }
     }
     fn active(&self) -> bool {
@@ -36,20 +49,109 @@ impl Session {
     }
     pub(crate) fn stop(&self) {
         self.cancelled.store(true, SeqCst);
-        self.pending.store(0, SeqCst);
+        if let Ok(mut slot) = self.review.lock() {
+            *slot = None;
+        }
+        self.changed.notify_all();
     }
-    fn approve(&self, ticket: u64) -> bool {
-        if ticket == 0
+
+    fn pending_ticket(&self, require_armed: bool) -> Option<u64> {
+        let slot = self.review.lock().ok()?;
+        let review = slot.as_ref()?;
+        (self.active()
+            && Instant::now() < review.deadline
+            && review.phase != Phase::Accepted
+            && (!require_armed || review.phase == Phase::Armed))
+            .then_some(review.ticket)
+    }
+
+    fn advance(&self, ticket: u64, from: Phase, to: Phase) -> bool {
+        let Ok(mut slot) = self.review.lock() else {
+            return false;
+        };
+        let Some(review) = slot.as_mut() else {
+            return false;
+        };
+        if review.ticket != ticket
+            || review.phase != from
             || !self.active()
-            || self
-                .pending
-                .compare_exchange(ticket, 0, SeqCst, SeqCst)
-                .is_err()
+            || Instant::now() >= review.deadline
         {
             return false;
         }
-        self.accepted.store(ticket, SeqCst);
+        review.phase = to;
+        self.changed.notify_one();
         true
+    }
+
+    fn arm(&self, ticket: u64) -> bool {
+        self.advance(ticket, Phase::Reading, Phase::Armed)
+    }
+
+    fn approve(&self, ticket: u64) -> bool {
+        self.advance(ticket, Phase::Armed, Phase::Accepted)
+    }
+
+    // Only the worker consumes an approval. UI and input callbacks can advance
+    // its phase, but never hold this lock across a store, AppKit or AX call.
+    fn request_approval(
+        &self,
+        show: impl FnOnce(u64),
+        check: impl Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let ticket = NEXT_ID.fetch_add(1, SeqCst);
+        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(20));
+        let lock = || self.review.lock().map_err(|_| "Approval unavailable.");
+        {
+            let mut slot = lock()?;
+            if slot.is_some() || !self.active() {
+                return Err("Cannot start review.".into());
+            }
+            *slot = Some(Review {
+                ticket,
+                deadline,
+                phase: Phase::Reading,
+            });
+        }
+        show(ticket);
+        let mut slot = lock()?;
+        let result = loop {
+            let Some(review) = slot.as_ref() else {
+                break Err("Stopped.".into());
+            };
+            if !self.active() || Instant::now() >= review.deadline {
+                break Err("Approval expired.".into());
+            }
+            // If acceptance races a slow check, run one fresh check after it.
+            let accepted = review.phase == Phase::Accepted;
+            drop(slot);
+            let checked = check();
+            slot = lock()?;
+            let Some(review) = slot.as_ref() else {
+                break Err("Stopped.".into());
+            };
+            if !self.active() {
+                break Err("Stopped.".into());
+            }
+            if Instant::now() >= review.deadline {
+                break Err("Approval expired.".into());
+            }
+            if checked.is_err() || accepted {
+                break checked;
+            }
+            let wait = review
+                .deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(60));
+            (slot, _) = self
+                .changed
+                .wait_timeout_while(slot, wait, |r| {
+                    r.as_ref().is_some_and(|v| v.phase != Phase::Accepted)
+                })
+                .map_err(|_| "Approval unavailable.")?;
+        };
+        *slot = None;
+        result
     }
 }
 

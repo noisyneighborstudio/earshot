@@ -103,17 +103,132 @@ fn catalog_is_executable_and_browser_chords_are_scoped() {
 #[test]
 fn review_is_one_shot_and_stop_revokes_pending_tickets() {
     let s = Session::new();
-    s.pending.store(33, SeqCst);
-    assert!(!s.approve(32));
-    assert!(s.approve(33));
-    assert!(!s.approve(33));
-    s.pending.store(34, SeqCst);
-    s.stop();
-    assert!(!s.approve(34));
-    let mut late = Session::new();
-    late.deadline = Instant::now();
-    late.pending.store(35, SeqCst);
-    assert!(!late.approve(35));
+    let mut previous = 0;
+    s.request_approval(
+        |ticket| {
+            previous = ticket;
+            assert_eq!(s.pending_ticket(false), Some(ticket));
+            assert_eq!(s.pending_ticket(true), None);
+            assert!(!s.approve(ticket)); // review has not reached its last page
+            assert!(s.arm(ticket));
+            assert!(s.approve(ticket));
+            assert!(!s.approve(ticket));
+            assert!(!s.arm(ticket));
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(s.pending_ticket(true).is_none());
+    assert!(s
+        .request_approval(
+            |ticket| {
+                assert!(!s.arm(previous));
+                assert!(s.arm(ticket));
+                assert!(!s.approve(previous));
+                s.stop();
+                assert!(!s.approve(ticket));
+            },
+            || Ok(())
+        )
+        .is_err());
+    assert!(s.review.lock().unwrap().is_none());
+}
+
+#[test]
+fn stop_during_final_target_check_revokes_an_already_accepted_review() {
+    let s = Session::new();
+    let result = s.request_approval(
+        |ticket| {
+            assert!(s.arm(ticket));
+            assert!(s.approve(ticket));
+        },
+        || {
+            s.stop();
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert!(s.review.lock().unwrap().is_none());
+}
+
+#[test]
+fn rejected_target_check_retires_the_ticket_before_returning() {
+    let s = Session::new();
+    let mut old = 0;
+    let result = s.request_approval(
+        |ticket| {
+            old = ticket;
+            assert!(s.arm(ticket));
+        },
+        || Err("Changed".into()),
+    );
+    assert_eq!(result, Err("Changed".into()));
+    assert!(!s.approve(old));
+    assert!(s.review.lock().unwrap().is_none());
+}
+
+#[test]
+fn approval_received_during_a_check_needs_a_fresh_check() {
+    let s = Session::new();
+    let result = s.request_approval(
+        |ticket| assert!(s.arm(ticket)),
+        || {
+            if let Some(ticket) = s.pending_ticket(true) {
+                assert!(s.approve(ticket));
+                Ok(())
+            } else {
+                Err("Changed after approval".into())
+            }
+        },
+    );
+    assert_eq!(result, Err("Changed after approval".into()));
+}
+
+#[test]
+fn expired_session_cannot_start_or_finish_review() {
+    let mut s = Session::new();
+    s.deadline = Instant::now();
+    assert!(s
+        .request_approval(|_| panic!("Late prompt"), || Ok(()))
+        .is_err());
+    let s = Session::new();
+    let result = s.request_approval(
+        |ticket| {
+            assert!(s.arm(ticket));
+            s.review.lock().unwrap().as_mut().unwrap().deadline = Instant::now();
+            assert!(!s.approve(ticket));
+        },
+        || panic!("Expired prompt"),
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn stop_can_revoke_approval_while_a_worker_is_checking_focus() {
+    use std::sync::mpsc::sync_channel;
+    let s = Session::new();
+    let (started, checking) = sync_channel(0);
+    let (release, blocked) = sync_channel(0);
+    std::thread::scope(|workers| {
+        let session = &s;
+        let worker = workers.spawn(move || {
+            session.request_approval(
+                |ticket| assert!(session.arm(ticket)),
+                || {
+                    started.send(()).unwrap();
+                    blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+                    Ok(())
+                },
+            )
+        });
+        checking.recv_timeout(Duration::from_secs(2)).unwrap();
+        let ticket = s.pending_ticket(true).unwrap();
+        assert!(s.approve(ticket));
+        s.stop();
+        release.send(()).unwrap();
+        assert!(worker.join().unwrap().is_err());
+        assert!(s.review.lock().unwrap().is_none());
+    });
 }
 
 #[test]

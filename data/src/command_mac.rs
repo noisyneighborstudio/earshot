@@ -18,7 +18,7 @@ use crate::{
 use std::{
     ffi::{c_char, c_void, CStr, CString},
     path::PathBuf,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Weak},
     thread,
 };
 
@@ -287,7 +287,6 @@ impl Drop for MicReservation {
 }
 static VISIBLE: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
-static REVIEW: AtomicU64 = AtomicU64::new(0);
 fn current() -> Option<Arc<Session>> {
     CURRENT.lock().ok()?.upgrade()
 }
@@ -317,8 +316,8 @@ fn owned(id: u64, f: impl FnOnce(&mut EarshotStore)) {
 }
 #[no_mangle]
 extern "C" fn earshot_prompt_visible(ticket: u64) {
-    if current().is_some_and(|s| s.active() && s.pending.load(SeqCst) == ticket) {
-        REVIEW.store(ticket, SeqCst);
+    if let Some(s) = current() {
+        s.arm(ticket);
     }
 }
 #[no_mangle]
@@ -361,7 +360,6 @@ fn finish_mode(st: &mut EarshotStore, text: &str, mode: i32) {
     st.control.running = false;
     st.control.practice_mic = false;
     st.control.target = None;
-    REVIEW.store(0, SeqCst);
     RUNNING.store(false, SeqCst);
     panel(st, mode, text);
 }
@@ -577,9 +575,9 @@ pub(crate) fn intercept(
     }
     if running() {
         if down && key == 125 && mods == 0x80000 && source == 0 {
-            if let Some(s) = current().filter(|s| s.active() && s.pending.load(SeqCst) != 0) {
+            if let Some(ticket) = current().and_then(|s| s.pending_ticket(false)) {
                 if !repeat {
-                    unsafe { earshot_next_review(s.pending.load(SeqCst)) }
+                    unsafe { earshot_next_review(ticket) }
                 }
                 return true;
             }
@@ -587,7 +585,9 @@ pub(crate) fn intercept(
         if down && key == 36 && mods == 0x80000 {
             if source == 0 && !repeat {
                 if let Some(s) = current() {
-                    s.approve(REVIEW.load(SeqCst));
+                    if let Some(ticket) = s.pending_ticket(true) {
+                        s.approve(ticket);
+                    }
                 }
             }
             return true;
@@ -1151,22 +1151,10 @@ fn approve_once(
     message: &str,
     check: impl Fn() -> Result<(), String>,
 ) -> Result<(), String> {
-    if !s.active() {
-        return Err("Stopped.".into());
-    }
-    let ticket = NEXT_ID.fetch_add(1, SeqCst);
-    s.pending.store(ticket, SeqCst);
-    owned(s.id, |st| display(st, 3, message, ticket));
-    let start = Instant::now();
-    while s.active() && start.elapsed() < Duration::from_secs(20) {
-        check()?;
-        if s.accepted.swap(0, SeqCst) == ticket {
-            REVIEW.store(0, SeqCst);
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(60));
-    }
-    Err("Approval expired.".into())
+    s.request_approval(
+        |ticket| owned(s.id, |st| display(st, 3, message, ticket)),
+        check,
+    )
 }
 impl Desktop for Mac {
     fn check(&self) -> Result<(), String> {
