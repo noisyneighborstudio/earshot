@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const manifest = JSON.parse(await readFile('app.json', 'utf8'))
-const { SUFeedURL, SUPublicEDKey } = manifest.host.macos.infoPlist
+const { SUFeedURL, SUPublicEDKey } = JSON.parse(await readFile('scripts/sparkle.json', 'utf8'))
 
 async function get(url) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(60000) })

@@ -1,24 +1,24 @@
 use ActionItemView, AppSnapshot, MeetingRowView, SuggestionView, speakerBg, speakerFg from "./shapes.contract"
 use Keycap, StatusDot from "./tray.contract"
 
-component Chip
-  props
+component Chip:
+  props:
     label: string
     fg: string
     bg: string
     bold: bool
-  view
-    row padding="2px 8px" border-radius=999 background-color=bg align-items="center"
+  view:
+    row padding="2px 8px" border-radius=999 background-color=bg align-items="center":
       text label font-size=11 font-weight=(bold ? 600 : 500) color=fg
 
-component MetricCell
-  props
+component MetricCell:
+  props:
     label: string
     value: string
     detail: string
     valueTestId: string
-  view
-    column flex=1 min-width=160 gap=2
+  view:
+    column flex=1 min-width=160 gap=2:
       text label font-size=11 color="-exact-secondary-label"
       text value font-size=18
         font-weight=700
@@ -27,21 +27,21 @@ component MetricCell
         testId=valueTestId
       text detail font-size=11 color="-exact-secondary-label"
 
-component SetupRow
-  props
+component SetupRow:
+  props:
     done: bool
     title: string
     grantKind: string
     onGrant: action
-  view
-    row gap=10 padding="10px 14px" align-items="center"
+  view:
+    row gap=10 padding="10px 14px" align-items="center":
       image (done ? "symbol:select-fill" : "symbol:circle")
         width=15
         height=15
-        color=(done ? "status.detected" : "text.tertiary")
+        color=(done ? "-exact-system-green" : "text.tertiary")
         aria-hidden=true
       text title font-size=13 color="-exact-label" flex=1
-      if not done and grantKind != ""
+      if !done && grantKind != "":
         button press=onGrant(grantKind)
           appearance="none"
           padding="4px 10px"
@@ -51,17 +51,15 @@ component SetupRow
           border-style="solid"
           border-color="border.subtle"
           testId=`home-grant-${grantKind}`
-          :hover
-            background-color="surface.hover"
           text "Grant" font-size=11 font-weight=500 color="-exact-label"
 
-component HomeActionRow
-  props
+component HomeActionRow:
+  props:
     item: ActionItemView
     onToggleTask: action
     onOpenMeeting: action
-  view
-    row gap=10 padding="10px 14px" align-items="flex-start"
+  view:
+    row gap=10 padding="10px 14px" align-items="flex-start":
       input type="checkbox"
         checked=item.done
         change=onToggleTask(item.meetingId, `${item.line}`)
@@ -74,11 +72,11 @@ component HomeActionRow
         text-align="left"
         border-radius=6
         testId=`home-task-open-${item.id}`
-        column gap=2 align-items="flex-start"
+        column gap=2 align-items="flex-start":
           text item.text font-size=13 line-height=1.32 color="-exact-label"
           text `${item.meetingTitle} · ${item.meetingDateRelative}` font-size=11
             color="-exact-secondary-label"
-      if item.owner != ""
+      if item.owner != "":
         Chip(
           label=item.owner,
           fg=speakerFg(item.ownerColorSlot),
@@ -86,20 +84,18 @@ component HomeActionRow
           bold=true
         )
 
-component HomeRecentMeetingRow
-  props
+component HomeRecentMeetingRow:
+  props:
     meeting: MeetingRowView
     onOpenMeeting: action
-  view
+  view:
     button press=onOpenMeeting(meeting.id)
       appearance="none"
       padding="11px 14px"
       text-align="left"
       testId=`home-meeting-${meeting.id}`
-      :hover
-        background-color="surface.hover"
-      column gap=4 align-items="flex-start" align-self="stretch"
-        row gap=8 align-items="baseline" align-self="stretch"
+      column gap=4 align-items="flex-start" align-self="stretch":
+        row gap=8 align-items="baseline" align-self="stretch":
           text meeting.title font-size=13
             font-weight=600
             color="-exact-label"
@@ -111,18 +107,18 @@ component HomeRecentMeetingRow
             color="-exact-secondary-label"
             font-variant-numeric="tabular-nums"
             white-space="nowrap"
-        if meeting.summaryLine != ""
+        if meeting.summaryLine != "":
           text meeting.summaryLine font-size=12
             line-height=1.38
             color="-exact-secondary-label"
             line-clamp=2
 
-component HomeSuggestionBox
-  props
+component HomeSuggestionBox:
+  props:
     suggestion: SuggestionView
     onAccept: action
     onDismiss: action
-  view
+  view:
     row flex=1
       min-width=280
       gap=12
@@ -138,7 +134,7 @@ component HomeSuggestionBox
         height=15
         color="-exact-secondary-label"
         aria-hidden=true
-      text flex=1 font-size=12 line-height=1.35 color="-exact-label"
+      text flex=1 font-size=12 line-height=1.35 color="-exact-label":
         text "You've corrected "
         text `“${suggestion.word}”` font-weight=600
         text ` ${suggestion.count} ${suggestion.count == 1 ? "time" : "times"}. Add to dictionary?`
@@ -148,9 +144,6 @@ component HomeSuggestionBox
         border-radius=6
         color="-exact-secondary-label"
         testId="home-suggestion-dismiss"
-        :hover
-          background-color="surface.hover"
-          color="-exact-label"
         text "Dismiss" font-size=11 font-weight=500
       button press=onAccept(suggestion.id)
         appearance="none"
@@ -161,8 +154,8 @@ component HomeSuggestionBox
         testId="home-suggestion-add"
         text "Add" font-size=11 font-weight=600 color="pill.fg"
 
-component HomeView
-  props
+component HomeView:
+  props:
     snap: AppSnapshot
     copiedTarget: string
     fnConflictDismissed: bool
@@ -180,38 +173,44 @@ component HomeView
   derive keyLabel = snap.hotkeyShort == "" ? "fn" : snap.hotkeyShort
   derive greetingText = snap.greeting == "" ? "Good morning" : snap.greeting
   derive speechLabel = snap.speechStatusText == "" ? "Speech model ready" : snap.speechStatusText
-  view
+  view:
     scroll flex=1
       min-height=0
       height="100%"
       background-color="-exact-background"
       testId="home-screen"
-      column padding="26px 32px 32px 32px" gap=20
+      column padding="26px 32px 32px 32px" gap=20:
         // Top greeting + live status + shortcut reference
-        row gap=16 align-items="flex-end" justify-content="space-between" flex-wrap="wrap"
-          column gap=5
+        row gap=16 align-items="flex-end" justify-content="space-between" flex-wrap="wrap":
+          column gap=5:
             text greetingText font-size=24
               font-weight=700
               color="-exact-label"
               testId="home-greeting"
-            row gap=10 align-items="center" flex-wrap="wrap"
-              if snap.todayLabel != ""
+            row gap=10 align-items="center" flex-wrap="wrap":
+              if snap.todayLabel != "":
                 text snap.todayLabel font-size=11 color="-exact-secondary-label" testId="home-date"
               StatusDot(ok=snap.speechReady, label=speechLabel)
               StatusDot(ok=snap.summaryCliFound, label=snap.summaryStatusText)
-          row gap=6 align-items="center"
+          row gap=6 align-items="center":
             text "Hold" font-size=11 color="-exact-secondary-label"
             Keycap(label=keyLabel)
             text "anywhere to dictate" font-size=11 color="-exact-secondary-label"
 
-        if snap.hotkey == "fn" and snap.fnEmojiPicker == "on" and not fnConflictDismissed
-          row gap=12 align-items="center" padding="12px 8px" flex-wrap="wrap"
+        if snap.hotkey == "fn" && snap.fnEmojiPicker == "on" && !fnConflictDismissed:
+          row gap=12
+            align-items="center"
+            padding="12px 8px"
+            flex-wrap="wrap"
             border-radius=11
             background-color="surface.tray.strip"
             testId="home-fn-conflict"
-            column flex-grow=1 flex-basis=260 min-width=0 gap=3
-              text "fn also opens the emoji picker" font-size=13 font-weight=600 color="-exact-label"
-              text "Turn off the fn shortcut for emoji in all Mac apps. You can still use fn + E." font-size=12 color="-exact-secondary-label"
+            column flex-grow=1 flex-basis=260 min-width=0 gap=3:
+              text "fn also opens the emoji picker" font-size=13
+                font-weight=600
+                color="-exact-label"
+              text "Turn off the fn shortcut for emoji in all Mac apps. You can still use fn + E." font-size=12
+                color="-exact-secondary-label"
             button press=onDismissFnConflict
               appearance="none"
               padding="5px 4px"
@@ -228,8 +227,8 @@ component HomeView
               testId="home-fn-disable"
               text "Turn off" font-size=12 font-weight=600 color="-exact-background"
 
-        if snap.isFirstRun
-          column gap=8
+        if snap.isFirstRun:
+          column gap=8:
             text "Get set up" font-size=13
               font-weight=600
               color="-exact-label"
@@ -270,11 +269,11 @@ component HomeView
                 onGrant=onGrant
               )
               box height=1 background-color="border.hairline"
-              row gap=6 padding="10px 14px" align-items="center"
+              row gap=6 padding="10px 14px" align-items="center":
                 text "Then hold" font-size=12 color="-exact-secondary-label"
                 Keycap(label=keyLabel)
                 text "and speak, anywhere." font-size=12 color="-exact-secondary-label"
-        else
+        else:
           // Unified compact metric ledger (replaces 3 oversized KPI cards)
           row padding="12px 16px"
             gap=16
@@ -308,7 +307,7 @@ component HomeView
             )
 
           // Unfinished meeting notes prompt (elevated above the 2-column workspace)
-          if snap.needsNotesId != ""
+          if snap.needsNotesId != "":
             row gap=10
               padding="10px 14px"
               border-radius=10
@@ -317,14 +316,16 @@ component HomeView
               testId="home-needs-notes-banner"
               image "symbol:icon.exclamationmark-triangle-fill" width=13
                 height=13
-                color="status.warning"
+                color="-exact-system-orange"
                 aria-hidden=true
-              column flex=1 min-width=0 gap=2
-                text font-size=12 color="-exact-label"
+              column flex=1 min-width=0 gap=2:
+                text font-size=12 color="-exact-label":
                   text snap.needsNotesTitle font-weight=600
                   text (snap.recorderState == "summarizing" ? " — Writing notes…" : " was saved without notes.")
-                if snap.needsNotesError != "" and snap.recorderState != "summarizing"
-                  text snap.needsNotesError font-size=11 color="-exact-secondary-label" testId="home-needs-notes-error"
+                if snap.needsNotesError != "" && snap.recorderState != "summarizing":
+                  text snap.needsNotesError font-size=11
+                    color="-exact-secondary-label"
+                    testId="home-needs-notes-error"
               button press=onResummarize(snap.needsNotesId)
                 disabled=(snap.recorderState != "idle")
                 appearance="none"
@@ -335,21 +336,19 @@ component HomeView
                 border-style="solid"
                 border-color="border.subtle"
                 testId="home-write-notes"
-                :hover
-                  background-color="surface.hover"
-                text (snap.recorderState == "summarizing" ? "Writing Notes…" : "Write Notes") font-size=11 font-weight=600 color="-exact-label"
+                text (snap.recorderState == "summarizing" ? "Writing Notes…" : "Write Notes") font-size=11
+                  font-weight=600
+                  color="-exact-label"
 
           // Primary two-column workspace: aligned headers + unified grouped list chrome
-          row gap=18 align-items="flex-start" flex-wrap="wrap"
-            column flex=1.12 min-width=340 gap=8
-              row padding="0px 2px" align-items="center"
+          row gap=18 align-items="flex-start" flex-wrap="wrap":
+            column flex=1.12 min-width=340 gap=8:
+              row padding="0px 2px" align-items="center":
                 text "Action items" font-size=13 font-weight=600 color="-exact-label" flex=1
                 button press=onViewAllActions
                   appearance="none"
                   color="-exact-secondary-label"
                   testId="home-view-all-actions"
-                  :hover
-                    color="-exact-label"
                   text "View all" font-size=11 font-weight=500
               column border-radius=11
                 background-color="surface.tray.card"
@@ -357,25 +356,23 @@ component HomeView
                 border-style="solid"
                 border-color="border.hairline"
                 testId="home-actions-card"
-                if snap.homeActionItems.length == 0
+                if snap.homeActionItems.length == 0:
                   text "Nothing open. Action items from meeting notes show up here."
                     font-size=12
                     color="-exact-secondary-label"
                     padding="14px"
-                for item, idx in snap.homeActionItems key=item.id
-                  if idx > 0
+                for item, idx in snap.homeActionItems key=item.id:
+                  if idx > 0:
                     box height=1 background-color="border.hairline"
                   HomeActionRow(item=item, onToggleTask=onToggleTask, onOpenMeeting=onOpenMeeting)
 
-            column flex=1 min-width=300 gap=8 testId="home-recent-meetings"
-              row padding="0px 2px" align-items="center"
+            column flex=1 min-width=300 gap=8 testId="home-recent-meetings":
+              row padding="0px 2px" align-items="center":
                 text "Recent meetings" font-size=13 font-weight=600 color="-exact-label" flex=1
                 button press=onViewAllMeetings
                   appearance="none"
                   color="-exact-secondary-label"
                   testId="home-all-meetings"
-                  :hover
-                    color="-exact-label"
                   text "All meetings" font-size=11 font-weight=500
               column border-radius=11
                 background-color="surface.tray.card"
@@ -383,20 +380,20 @@ component HomeView
                 border-style="solid"
                 border-color="border.hairline"
                 overflow="hidden"
-                if snap.homeRecentMeetings.length == 0
+                if snap.homeRecentMeetings.length == 0:
                   text "Earshot offers to take notes when it detects a call."
                     font-size=12
                     color="-exact-secondary-label"
                     padding="14px"
-                for meeting, idx in snap.homeRecentMeetings key=meeting.id
-                  if idx > 0
+                for meeting, idx in snap.homeRecentMeetings key=meeting.id:
+                  if idx > 0:
                     box height=1 background-color="border.hairline"
                   HomeRecentMeetingRow(meeting=meeting, onOpenMeeting=onOpenMeeting)
 
           // Utility row: Last dictation (click-to-copy) + Dictionary suggestion
-          row gap=18 align-items="stretch" flex-wrap="wrap"
-            match snap.lastDictation
-              case some(entry)
+          row gap=18 align-items="stretch" flex-wrap="wrap":
+            match snap.lastDictation:
+              some(entry):
                 button press=onCopyLastDictation(`home:${entry.id}`, entry.display)
                   appearance="none"
                   flex=1.12
@@ -410,23 +407,21 @@ component HomeView
                   text-align="left"
                   title="Click to copy"
                   testId="home-last-dictation"
-                  :hover
-                    background-color="surface.hover"
-                  column gap=5 align-items="flex-start" align-self="stretch"
-                    row gap=8 align-items="center" align-self="stretch"
+                  column gap=5 align-items="flex-start" align-self="stretch":
+                    row gap=8 align-items="center" align-self="stretch":
                       text "Last dictation" font-size=12 font-weight=600 color="-exact-label" flex=1
-                      if copiedTarget == `home:${entry.id}`
-                        row gap=3 align-items="center"
+                      if copiedTarget == `home:${entry.id}`:
+                        row gap=3 align-items="center":
                           image "symbol:checkmark" width=11
                             height=11
-                            color="status.detected"
+                            color="-exact-system-green"
                             aria-hidden=true
                           text "Copied" font-size=11
                             font-weight=500
-                            color="status.detected"
+                            color="-exact-system-green"
                             testId="home-last-dictation-copied"
-                      else
-                        row gap=6 align-items="center"
+                      else:
+                        row gap=6 align-items="center":
                           text (entry.app != "" ? `${entry.relativeTime} · ${entry.app}` : entry.relativeTime)
                             font-size=11
                             color="-exact-secondary-label"
@@ -435,17 +430,17 @@ component HomeView
                             color="text.tertiary"
                             aria-hidden=true
                     text entry.display font-size=13 line-height=1.35 color="-exact-label"
-              case none
-                if false
+              none:
+                if false:
                   box
-            if snap.suggestions.length > 0
-              match first(snap.suggestions)
-                case some(sug)
+            if snap.suggestions.length > 0:
+              match first(snap.suggestions):
+                some(sug):
                   HomeSuggestionBox(
                     suggestion=sug,
                     onAccept=onAcceptSuggestion,
                     onDismiss=onDismissSuggestion
                   )
-                case none
-                  if false
+                none:
+                  if false:
                     box

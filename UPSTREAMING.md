@@ -1,5 +1,7 @@
 # Upstreaming Plan: Desktop Utility Primitives for Exact (`expo/exact`)
 
+> These notes describe the earlier Exact 2 port. See [Development](README.md#development) for the current Exact 3 build.
+
 Porting **NN Earshot** (a macOS menu-bar dictation, call-recording, voice-command, and MCP notes utility) pixel-for-pixel onto **Exact** without a single line of app-level Swift proved that Exact's Contract + Forma + Rust `DataSource` model already handles **~85% of a complex desktop utility cleanly**:
 
 - `-exact-menu="status"` + `popover="auto"` delivered an `NSStatusItem`-anchored `.transient` `NSPopover` with 18pt template SVG tinting matching SwiftUI's `MenuBarExtra(.window)`.

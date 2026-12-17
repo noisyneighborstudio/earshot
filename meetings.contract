@@ -3,7 +3,7 @@ use AppSnapshot, MeetingRowView from "./shapes.contract"
 use Chip from "./home.contract"
 use MeetingRow from "./meeting_views.contract"
 
-fn filterHeading(filter: string): string = (
+fn filterHeading(filter: string) -> string = (
   filter == "starred"
   ? "Starred"
   : filter == "needsNotes"
@@ -13,7 +13,7 @@ fn filterHeading(filter: string): string = (
   : "All Meetings"
 )
 
-fn meetingPassesFilter(m: MeetingRowView, filter: string): bool = (
+fn meetingPassesFilter(m: MeetingRowView, filter: string) -> bool = (
   filter == "starred"
   ? m.isStarred
   : filter == "needsNotes"
@@ -23,26 +23,26 @@ fn meetingPassesFilter(m: MeetingRowView, filter: string): bool = (
   : true
 )
 
-fn meetingMatchesQuery(m: MeetingRowView, q: string): bool = (
+fn meetingMatchesQuery(m: MeetingRowView, q: string) -> bool = (
   q == ""
   ? true
   : m.searchBlob.toLowerCase().includes(q)
-  or m.title.toLowerCase().includes(q)
-  or m.platform.toLowerCase().includes(q)
-  or m.folder.toLowerCase().includes(q)
-  or m.summaryLine.toLowerCase().includes(q)
+  || m.title.toLowerCase().includes(q)
+  || m.platform.toLowerCase().includes(q)
+  || m.folder.toLowerCase().includes(q)
+  || m.summaryLine.toLowerCase().includes(q)
 )
 
-component MeetingListItem
-  props
+component MeetingListItem:
+  props:
     meeting: MeetingRowView
     showDivider: bool
     onOpenMeeting: action
     onToggleStar: action
     onAimMeeting: action
-  view
-    column
-      if showDivider
+  view:
+    column:
+      if showDivider:
         hr border-color="-exact-separator" margin="0px 12px"
       row padding="8px 12px"
         gap=10
@@ -50,8 +50,6 @@ component MeetingListItem
         border-radius=8
         contextmenu=onAimMeeting(meeting.id)
         contextPopover="meeting-context-menu"
-        :hover
-          background-color="surface.hover"
         button press=onToggleStar(meeting.id)
           appearance="none"
           padding-top=4
@@ -59,7 +57,7 @@ component MeetingListItem
           testId=`list-star-${meeting.id}`
           image (meeting.isStarred ? "symbol:star-fill" : "symbol:star") width=12
             height=12
-            color=(meeting.isStarred ? "status.star" : "status.star.muted")
+            color=(meeting.isStarred ? "-exact-system-yellow" : "status.star.muted")
         button press=onOpenMeeting(meeting.id)
           appearance="none"
           flex=1
@@ -67,8 +65,8 @@ component MeetingListItem
           text-align="left"
           testId=`meeting-row-${meeting.id}`
           MeetingRow(meeting=meeting)
-        if meeting.folder != ""
-          Chip(label=meeting.folder, fg="speaker.unknown", bg="speaker.unknown.bg", bold=false)
+        if meeting.folder != "":
+          Chip(label=meeting.folder, fg="-exact-secondary-label", bg="speaker.unknown.bg", bold=false)
         button press=onAimMeeting(meeting.id)
           popovertarget="meeting-context-menu"
           appearance="none"
@@ -78,8 +76,8 @@ component MeetingListItem
           testId=`meeting-row-more-${meeting.id}`
           image "symbol:ellipsis" width=13 height=13
 
-component MeetingSelectionView
-  props
+component MeetingSelectionView:
+  props:
     snap: AppSnapshot
     selectedMeetingIds: string[]
     onToggleSelectMeeting: action
@@ -89,7 +87,7 @@ component MeetingSelectionView
     snap.meetings.filter(m => selectedMeetingIds.includes(m.id)),
     m => m.startedMs
   )
-  view
+  view:
     column flex=1
       min-width=0
       height="100%"
@@ -101,9 +99,9 @@ component MeetingSelectionView
         font-weight=700
         color="-exact-label"
         testId="selection-heading"
-      column gap=8
-        for m in selectedMeetings key=m.id
-          row gap=10 align-items="center"
+      column gap=8:
+        for m in selectedMeetings key=m.id:
+          row gap=10 align-items="center":
             MeetingRow(meeting=m)
             box flex=1
             button press=onToggleSelectMeeting(m.id)
@@ -113,20 +111,20 @@ component MeetingSelectionView
               aria-label=`Deselect ${m.title}`
               testId=`selection-remove-${m.id}`
               image "symbol:close" width=12 height=12
-      row gap=10 align-items="center"
+      row gap=10 align-items="center":
         button press=onCombineSelected
           buttonStyle="filled"
-          disabled=(snap.recorderState != "idle" or selectedMeetings.length < 2)
+          disabled=(snap.recorderState != "idle" || selectedMeetings.length < 2)
           testId="combine-selected-btn"
           text `Combine ${selectedMeetings.length} Meetings`
-        button press=onClearSelection buttonStyle="bordered" testId="clear-selection-btn"
+        button press=onClearSelection buttonStyle="bordered" testId="clear-selection-btn":
           text "Clear Selection"
       text "Transcripts are joined in time order into the earliest meeting, the others are removed, and the notes are rewritten."
         font-size=13
         color="-exact-secondary-label"
 
-component MeetingsListScreen
-  props
+component MeetingsListScreen:
+  props:
     snap: AppSnapshot
     activeFilter: string
     searchQuery: string
@@ -139,9 +137,9 @@ component MeetingsListScreen
     onCombineSelected: action
     onClearSelection: action
   derive normQuery = searchQuery.trim().toLowerCase()
-  derive filtered = snap.meetings.filter(m => meetingPassesFilter(m, activeFilter) and meetingMatchesQuery(m, normQuery))
-  view
-    if selectedMeetingIds.length > 1
+  derive filtered = snap.meetings.filter(m => meetingPassesFilter(m, activeFilter) && meetingMatchesQuery(m, normQuery))
+  view:
+    if selectedMeetingIds.length > 1:
       MeetingSelectionView(
         snap=snap,
         selectedMeetingIds=selectedMeetingIds,
@@ -149,14 +147,14 @@ component MeetingsListScreen
         onCombineSelected=onCombineSelected,
         onClearSelection=onClearSelection
       )
-    else
+    else:
       column flex=1
         min-width=0
         min-height=0
         height="100%"
         background-color="-exact-background"
         testId="meetings-list-screen"
-        row padding="26px 28px 12px 28px" gap=10 align-items="baseline"
+        row padding="26px 28px 12px 28px" gap=10 align-items="baseline":
           text filterHeading(activeFilter) font-size=24
             font-weight=700
             color="-exact-label"
@@ -165,39 +163,39 @@ component MeetingsListScreen
             color="-exact-secondary-label"
             flex=1
             testId="meetings-count"
-          if activeFilter != "all" or normQuery != ""
-            button press=onShowAll buttonStyle="bordered" testId="meetings-show-all"
+          if activeFilter != "all" || normQuery != "":
+            button press=onShowAll buttonStyle="bordered" testId="meetings-show-all":
               text "Show All"
 
-        if filtered.length == 0
+        if filtered.length == 0:
           column flex=1
             min-height=0
             align-items="center"
             justify-content="center"
             padding=32
             testId="meetings-empty"
-            if normQuery != ""
+            if normQuery != "":
               EmptyState(
                 symbol="symbol:search",
                 title=`No Results for “${searchQuery.trim()}”`,
                 message="Check the spelling or try a new search."
               )
-            else if snap.meetings.length == 0
+            elif snap.meetings.length == 0:
               EmptyState(
                 symbol="symbol:icon.person-2-wave-2",
                 title="No meetings yet",
                 message="Earshot offers to take notes when it detects a call."
               )
-            else
+            else:
               EmptyState(
                 symbol="symbol:icon.tray",
                 title="Nothing here",
                 message="No meetings match this filter."
               )
-        else
-          scroll flex=1 min-height=0 padding="0px 16px 20px 16px"
-            column
-              for m, idx in filtered key=m.id
+        else:
+          scroll flex=1 min-height=0 padding="0px 16px 20px 16px":
+            column:
+              for m, idx in filtered key=m.id:
                 MeetingListItem(
                   meeting=m,
                   showDivider=(idx > 0),

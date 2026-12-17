@@ -44,76 +44,84 @@ pub mod shapes {
     include!(concat!(env!("OUT_DIR"), "/shapes.rs"));
 }
 
-use exact_runner::{
-    Answer, Changed, DataError, DataSource, HostWork, Outcome, Response, Store, Value,
-};
+use exact_data_seam::{DataError, DataSource, Value};
 use shapes::ContractValue;
-use std::collections::HashSet;
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use store::EarshotStore;
 
-const TOPIC_EARSHOT: &str = "earshot";
-
 #[cfg(not(target_arch = "wasm32"))]
 static LIVE_STORE: OnceLock<Arc<Mutex<Option<EarshotStore>>>> = OnceLock::new();
 #[cfg(not(target_arch = "wasm32"))]
-static LIVE_CHANGED: OnceLock<Arc<Mutex<Vec<Changed>>>> = OnceLock::new();
+static LIVE_CHANGED: OnceLock<Arc<AtomicU64>> = OnceLock::new();
 #[cfg(not(target_arch = "wasm32"))]
 static LIVE_BG_STARTED: AtomicBool = AtomicBool::new(false);
 #[cfg(not(target_arch = "wasm32"))]
 static AGENTS_PROBING: AtomicBool = AtomicBool::new(false);
 
 pub struct EarshotData {
-    configured_data_dir: Option<PathBuf>,
     store: Arc<Mutex<Option<EarshotStore>>>,
-    changed: Arc<Mutex<Vec<Changed>>>,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    next_token: u64,
-    inflight: HashSet<u64>,
+    changed: Arc<AtomicU64>,
 }
 
-impl Default for EarshotData {
-    fn default() -> Self {
+impl EarshotData {
+    // Exact 3 calls open on its store worker, away from the AppKit thread.
+    pub fn open(library: PathBuf) -> Result<Self, String> {
         #[cfg(target_arch = "wasm32")]
         let (store, changed) = (
             Arc::new(Mutex::new(Some(EarshotStore::new_in_memory()))),
-            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(AtomicU64::new(0)),
         );
         #[cfg(not(target_arch = "wasm32"))]
         let (store, changed) = if std::env::var_os("EXACT_AGENT").is_none() && !cfg!(test) {
             (
                 Arc::clone(LIVE_STORE.get_or_init(|| Arc::new(Mutex::new(None)))),
-                Arc::clone(LIVE_CHANGED.get_or_init(|| Arc::new(Mutex::new(Vec::new())))),
+                Arc::clone(LIVE_CHANGED.get_or_init(|| Arc::new(AtomicU64::new(0)))),
             )
         } else {
-            (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())))
+            (Arc::new(Mutex::new(None)), Arc::new(AtomicU64::new(0)))
         };
 
-        Self {
-            configured_data_dir: None,
-            store,
-            changed,
-            next_token: 0,
-            inflight: HashSet::new(),
+        let mut guard = store.lock().map_err(|_| "store lock poisoned")?;
+        if guard.is_none() {
+            let loaded = match Self::resolve_storage_dir(Some(library)) {
+                Some(dir) => EarshotStore::load_from_disk(dir),
+                None => EarshotStore::new_in_memory(),
+            };
+            loaded.sync_native_panels();
+            *guard = Some(loaded);
+        }
+        drop(guard);
+        #[cfg(not(target_arch = "wasm32"))]
+        Self::start_live_background_services(store.clone(), changed.clone());
+        Ok(Self { store, changed })
+    }
+
+    // The host links this crate separately. Only Exact's wire bytes cross the boundary.
+    pub fn call(&self, name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+        let Ok(Value::List(args)) = Value::from_bytes(bytes) else {
+            return Err("Expected an Exact argument list".into());
+        };
+        let value = self.query(name, &args).map_err(|e| format!("{e:?}"))?;
+        Ok(value.to_bytes())
+    }
+
+    fn query(&self, name: &str, args: &[Value]) -> Result<Value, DataError> {
+        match name {
+            "loadRevision" => Ok(Value::Number(self.changed.load(Ordering::Acquire) as f64)),
+            _ => self.evaluate_now(name, args),
         }
     }
-}
 
-impl HostWork for EarshotData {}
-
-impl EarshotData {
-    fn notify_changed(changed_arc: &Arc<Mutex<Vec<Changed>>>) {
-        if let Ok(g) = changed_arc.lock() {
-            for ch in g.iter() {
-                ch.topic(TOPIC_EARSHOT);
-            }
-        }
+    fn notify_changed(revision: &AtomicU64) {
+        revision.fetch_add(1, Ordering::Release);
     }
+
     fn resolve_storage_dir(configured: Option<PathBuf>) -> Option<PathBuf> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -145,7 +153,7 @@ impl EarshotData {
     fn schedule_notice_dismissal(
         st: &EarshotStore,
         store: &Arc<Mutex<Option<EarshotStore>>>,
-        changed: &Arc<Mutex<Vec<Changed>>>,
+        changed: &Arc<AtomicU64>,
     ) {
         let Some(notice) = &st.overlay.notice else {
             return;
@@ -183,10 +191,7 @@ impl EarshotData {
     // A single stop action can queue both speech cancellation and note generation.
     // Drain both after releasing the store lock, regardless of the action source.
     #[cfg(not(target_arch = "wasm32"))]
-    fn drain_recorder_work(
-        store: &Arc<Mutex<Option<EarshotStore>>>,
-        changed: &Arc<Mutex<Vec<Changed>>>,
-    ) {
+    fn drain_recorder_work(store: &Arc<Mutex<Option<EarshotStore>>>, changed: &Arc<AtomicU64>) {
         Self::drain_speech_cmd(store, changed);
         Self::drain_summarize_job(store, changed);
     }
@@ -194,7 +199,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn drain_speech_cmd(
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: &Arc<Mutex<Vec<Changed>>>,
+        changed_arc: &Arc<AtomicU64>,
     ) {
         let cmd = store_arc.lock().ok().and_then(|mut g| {
             let st = g.as_mut()?;
@@ -374,7 +379,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn drain_summarize_job(
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: &Arc<Mutex<Vec<Changed>>>,
+        changed_arc: &Arc<AtomicU64>,
     ) {
         let job = store_arc
             .lock()
@@ -438,7 +443,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn spawn_refresh_agents(
         store_arc: Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: Arc<Mutex<Vec<Changed>>>,
+        changed_arc: Arc<AtomicU64>,
     ) {
         if std::env::var_os("EXACT_AGENT").is_some()
             || cfg!(test)
@@ -470,7 +475,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn spawn_claim_remote_mcp(
         store_arc: Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: Arc<Mutex<Vec<Changed>>>,
+        changed_arc: Arc<AtomicU64>,
         desired_raw: String,
     ) {
         let _ = std::thread::Builder::new()
@@ -551,7 +556,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn hud_action_handler(
         store_arc: &Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: &Arc<Mutex<Vec<Changed>>>,
+        changed_arc: &Arc<AtomicU64>,
     ) -> macos_hud::HudActionFn {
         let store_hud = Arc::clone(store_arc);
         let changed_hud = Arc::clone(changed_arc);
@@ -579,7 +584,7 @@ impl EarshotData {
     #[cfg(not(target_arch = "wasm32"))]
     fn start_live_background_services(
         store_arc: Arc<Mutex<Option<EarshotStore>>>,
-        changed_arc: Arc<Mutex<Vec<Changed>>>,
+        changed_arc: Arc<AtomicU64>,
     ) {
         if std::env::var_os("EXACT_AGENT").is_some() || LIVE_BG_STARTED.swap(true, Ordering::SeqCst)
         {
@@ -1014,133 +1019,16 @@ impl EarshotData {
     }
 }
 
-impl DataSource for EarshotData {
+// Exact starts a fresh carrier process for each authored test. Keep its records
+// in memory and never open the user's Library or start native background work.
+pub struct EarshotCarrier;
+
+impl DataSource for EarshotCarrier {
     fn query(&mut self, source: &str, args: &[Value]) -> Result<Value, DataError> {
-        match source {
-            "loadSnapshot" | "loadMeetingDetail" | "dispatchAction" => {
-                #[cfg(target_arch = "wasm32")]
-                {
-                    self.evaluate_now(source, args)
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let is_ready = self.store.lock().map(|g| g.is_some()).unwrap_or(false);
-                    if is_ready {
-                        self.evaluate_now(source, args)
-                    } else {
-                        Err(DataError::Unavailable(source.into()))
-                    }
-                }
-            }
-            _ => Err(DataError::UnknownSource(source.into())),
-        }
-    }
-
-    fn answer(
-        &mut self,
-        runner_store: &mut Store,
-        source: &str,
-        args: &[Value],
-    ) -> Result<Answer, DataError> {
-        if !matches!(
-            source,
-            "loadSnapshot" | "loadMeetingDetail" | "dispatchAction"
-        ) {
-            return Err(DataError::UnknownSource(source.into()));
-        }
-        if matches!(source, "loadSnapshot" | "loadMeetingDetail") {
-            runner_store.observe_topic(TOPIC_EARSHOT);
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let is_initialized = self.store.lock().map(|g| g.is_some()).unwrap_or(false);
-            if !is_initialized {
-                self.next_token += 1;
-                let token = self.next_token;
-                self.inflight.insert(token);
-                return Ok(Answer::Later(exact_runner::Request::continuation::<Self>(
-                    token,
-                )));
-            }
-        }
-
-        self.evaluate_now(source, args).map(Answer::Now)
-    }
-
-    fn continuation(&mut self, token: u64) -> Option<Box<dyn FnOnce() -> Outcome + Send>> {
-        if !self.inflight.remove(&token) {
-            return None;
-        }
-        let configured = self.configured_data_dir.clone();
-        let store_arc = Arc::clone(&self.store);
-        let changed_arc = Arc::clone(&self.changed);
-        Some(Box::new(move || {
-            let mut started_fresh = false;
-            if let Ok(mut guard) = store_arc.lock() {
-                if guard.is_none() {
-                    let loaded = match Self::resolve_storage_dir(configured) {
-                        Some(dir) => EarshotStore::load_from_disk(dir),
-                        None => EarshotStore::new_in_memory(),
-                    };
-                    loaded.sync_native_panels();
-                    *guard = Some(loaded);
-                    started_fresh = true;
-                }
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if started_fresh {
-                Self::start_live_background_services(store_arc, changed_arc);
-            }
-            #[cfg(target_arch = "wasm32")]
-            let _ = (started_fresh, changed_arc);
-
-            Outcome::Response(Response {
-                status: 200,
-                headers: Vec::new(),
-                body: Vec::new(),
-            })
-        }))
-    }
-
-    fn parse(
-        &mut self,
-        runner_store: &mut Store,
-        source: &str,
-        args: &[Value],
-        _outcome: Outcome,
-    ) -> Result<Answer, DataError> {
-        if matches!(source, "loadSnapshot" | "loadMeetingDetail") {
-            runner_store.observe_topic(TOPIC_EARSHOT);
-        }
-        self.evaluate_now(source, args).map(Answer::Now)
-    }
-
-    fn discard(&mut self, token: u64) {
-        self.inflight.remove(&token);
-    }
-
-    fn configure_storage(
-        &mut self,
-        data: PathBuf,
-        _cache: PathBuf,
-        _temporary: PathBuf,
-    ) -> Result<(), DataError> {
-        self.configured_data_dir = Some(data);
-        Ok(())
-    }
-
-    fn changes(&mut self, changed: Changed) {
-        if let Ok(mut g) = self.changed.lock() {
-            g.push(changed);
-        }
-    }
-
-    fn grants(&self) -> &str {
-        "device.microphone purpose.microphone\ndevice.system-audio-recording purpose.systemAudio\ndevice.speech-recognition purpose.speechRecognition\ndevice.notifications purpose.notifications\ndevice.global-shortcuts\ndevice.accessibility\ndevice.window-management\nclipboard.read\nclipboard.probe"
-    }
-
-    fn app_id(&self) -> &str {
-        "studio.noisyneighbor.earshot"
+        static DATA: std::sync::LazyLock<EarshotData> = std::sync::LazyLock::new(|| EarshotData {
+            store: Arc::new(Mutex::new(Some(EarshotStore::new_in_memory()))),
+            changed: Arc::new(AtomicU64::new(0)),
+        });
+        DATA.query(source, args)
     }
 }

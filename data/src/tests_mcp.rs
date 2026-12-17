@@ -934,6 +934,15 @@ fn remote_mcp_oauth21_streamable_http_and_tunnel_dispatch() {
         (status, head.to_string(), body_part.to_string())
     }
 
+    // The worker must wait for the rest of a request across listener polls.
+    let mut delayed = TcpStream::connect(&addr).unwrap();
+    delayed.write_all(b"GET /health HTTP/1.1\r\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    delayed.write_all(b"Host: seth.earshot.tv\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    delayed.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"));
+
     // Health check
     let (st, _, body) = http_req(&addr, "GET", "/health", &[], "");
     assert_eq!(st, 200);

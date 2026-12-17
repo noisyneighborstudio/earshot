@@ -9,7 +9,7 @@ Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (C
 The Mac download requires Apple silicon and macOS 14 or later. For a source build, see [Development](#development).
 
 1. [Download Earshot](https://earshot.tv/). In Finder, expand the ZIP if your browser hasn’t already. Drag **NN Earshot.app** into **Applications** and open it from there. If Earshot reports a temporary location, quit it and repeat the move in Finder.
-2. Allow Speech Recognition. Click the microphone in the menu bar to open Earshot. In **System Settings → Privacy & Security**, grant Accessibility for paste and app control, and Input Monitoring for global shortcuts. Reopen Earshot if macOS asks.
+2. Allow Speech Recognition. Click the microphone in the menu bar and choose **Open Earshot**. In **System Settings → Privacy & Security**, grant Accessibility for paste and app control, and Input Monitoring for global shortcuts. Reopen Earshot if macOS asks.
 3. Choose **Record Note** and allow Microphone access. If Earshot wasn’t listed in Microphone settings, this is what triggers the request. Speak a short sentence and check that words appear. Stop and start a fresh note if you had to change permissions.
 4. If the transcript stays blank even with “Speech model ready,” turn on **System Settings → Keyboard → Dictation**, then start a new recording. Check that the selected microphone is receiving sound.
 
@@ -172,37 +172,22 @@ A meeting with status `recording` is still being recorded, or Earshot quit durin
 
 ## Development
 
-Use a Mac with Xcode, Bun (CI uses 1.4.2) and rustup. Start in the repository root. Set `EXACT` to a separate checkout of [Exact](https://github.com/expo/exact) at the commit recorded in `exact.mjs`. See the [CI workflow](.github/workflows/release.yml) for the checkout and toolchain bootstrap.
+Earshot uses Exact 3 from [expo/exact](https://github.com/expo/exact), pinned in `exact.rev`. On a Mac with Xcode, rustup and Bun (CI uses 1.4.2), run these commands from the repository root.
 
 ```sh
-export EXACT=/path/to/exact
-export PATH="$HOME/.cargo/bin:$PATH"
-bun install --frozen-lockfile --cwd "$EXACT"
-bun exact.mjs --help
 bun install --frozen-lockfile
-bun "$EXACT/scripts/exact.mjs" setup --check --platform macos
+bun run setup
+bun run verify
+bun run build
+python3 scripts/test-mac.py
+open "dist/NN Earshot Dev.app"
 ```
 
-Resolve any missing prerequisites reported by the check. The first Mac build creates the generated Rust workspace. Build the helper and extension before launching the app with agent support.
+Setup extracts the pinned source into `.exact/upstream` and builds its CLI with the upstream Rust toolchain. To use a local Git repository containing that revision, run `EXACT=/path/to/exact bun run setup`. The repository can be on another branch. To change pins, move the old SDK directory aside and run setup again.
 
-```sh
-mkdir -p bundle-macos bundle-resources
-bun exact.mjs mac --variant dev
-cargo build --manifest-path .exact/shells/Cargo.toml -p earshot-data --bin earshot-mcp
-install -m 755 target/debug/earshot-mcp bundle-macos/earshot-mcp
-scripts/build-mcpb.sh "bundle-resources/NN Earshot.mcpb" 0.0.0-dev
-bun exact.mjs mac --variant dev --run
-```
+`scripts/exact3.sh` runs the pinned CLI. For example, `scripts/exact3.sh check macos` checks the UI and `scripts/exact3.sh test` runs the Contract scenarios with an isolated, in-memory Rust carrier. Verification also builds the MCP helper and runs the Rust tests. The native smoke test verifies the packaged app’s signature, then launches a temporary copy with a separate library and bundle ID. This keeps macOS from saving the test’s hidden menu-bar setting for Earshot Dev. The old generated Exact 2 launcher and its commands do not apply to this build.
 
-The extension build also stages the plugin catalogs. To refresh just the catalogs, run `bun run build:plugins` and rebuild the Mac app. The Claude Code and Codex plugins launch the release helper at `/Applications/NN Earshot.app/Contents/Helpers/mcp/earshot-mcp`.
-
-NN Earshot Dev has its own macOS privacy grants. By default, it **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For isolation, set `EARSHOT_DATA_DIR` to a separate directory in the launched process. Unset it before running automated tests.
-
-```sh
-bun exact.mjs dev --mac --variant dev   # live reload
-bun exact.mjs test macos                # native UI tests
-bun exact.mjs verify                    # web, Contract and Rust checks
-```
+The development app has its own bundle ID and privacy grants. It **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For an isolated launch, use `open -n --env EARSHOT_DATA_DIR="$PWD/.exact/dev-data" "dist/NN Earshot Dev.app"`. The build adds microphone, audio capture and speech usage descriptions, the MCP helper, the Claude extension and plugin catalogs to the upstream host. Launch the packaged app in `dist` so these resources are present. Only release builds embed Sparkle.
 
 ### Local test call
 
@@ -215,7 +200,7 @@ Run `bun run test:call` on macOS and open [the test call](http://127.0.0.1:47321
 
 The server generates speech with macOS `say`. The page uses microphone levels for turn-taking without sending or saving your voice. Earshot handles transcription and summaries according to its settings. Stop the server with Control-C.
 
-To test both recognizers without opening the microphone, build and stage the helper as above. The following macOS test plays one quiet clip through `afplay` and feeds a different synthetic voice into the mic recognition path. It checks for “count” on the call, “Baltimore” on the mic, and no mic restarts. Set `EARSHOT_TEST_HELPER` to test a specific packaged helper.
+To test both recognizers without opening the microphone, build the development app as above. The following macOS test plays one quiet clip through `afplay` and feeds a different synthetic voice into the mic recognition path. It checks for “count” on the call, “Baltimore” on the mic, and no mic restarts. Set `EARSHOT_TEST_HELPER` to test a specific packaged helper.
 
 ```sh
 mkdir -p .exact
@@ -224,7 +209,7 @@ say -v Samantha --file-format=WAVE --data-format=LEI16@22050 -o .exact/sam-test.
 say -v Daniel --file-format=WAVE --data-format=LEI16@22050 -o .exact/local-test.wav \
   "My answer is Baltimore. I want to see the harbor in Baltimore."
 EARSHOT_TEST_AUDIO="$PWD/.exact/sam-test.wav" EARSHOT_TEST_MIC="$PWD/.exact/local-test.wav" \
-  cargo test --manifest-path data/Cargo.toml --lib transcribes_two_voices -- --ignored
+  EARSHOT_TEST_HELPER="$PWD/dist/NN Earshot Dev.app/Contents/Helpers/mcp/earshot-mcp" scripts/exact3.sh cargo test --lib transcribes_two_voices -- --ignored
 ```
 
 For a 50-second conversation spanning the recognition rollover, run the following test. It checks 18 saved turns for speaker order, expected words and increasing timestamps. For a shorter six-turn run, set both cycle counts to 1.
@@ -232,14 +217,14 @@ For a 50-second conversation spanning the recognition rollover, run the followin
 ```sh
 python3 scripts/test-call/fixtures.py --cycles 3
 EARSHOT_TEST_AUDIO="$PWD/.exact/turn-call.wav" EARSHOT_TEST_MIC="$PWD/.exact/turn-mic.wav" EARSHOT_TEST_TURNS=3 \
-  cargo test --manifest-path data/Cargo.toml --lib transcribes_two_voices -- --ignored
+  EARSHOT_TEST_HELPER="$PWD/dist/NN Earshot Dev.app/Contents/Helpers/mcp/earshot-mcp" scripts/exact3.sh cargo test --lib transcribes_two_voices -- --ignored
 ```
 
 ## How it works
 
 | Stage | File |
 |---|---|
-| Views, navigation, menu-bar popover, floating pills & settings | `app.contract`, `tray.contract`, `sidebar.contract`, `home.contract`, `meetings.contract`, `meeting_views.contract`, `screens.contract`, `settings.contract`, `pills.contract`, `app.forma` |
+| Views, navigation, status menu, floating pills & settings | `app.contract`, `tray.contract`, `sidebar.contract`, `home.contract`, `meetings.contract`, `meeting_views.contract`, `screens.contract`, `settings.contract`, `pills.contract`, `app.forma` |
 | macOS transcription (Apple SFSpeechRecognizer) | `data/src/macos_speech.rs` |
 | Global hotkey (`CGEventTap` on its own run-loop thread) | `data/src/macos_ffi.rs` |
 | Focused app, menu bar & call captions (Accessibility) + paste with clipboard restore | `data/src/macos_ffi.rs`, `data/src/model_dictation.rs`, `data/src/model_audio.rs` |
@@ -261,9 +246,9 @@ The site uses the latest signed download available in the public Sparkle feed at
 
 ## Releases
 
-Every push to `main` runs `.github/workflows/release.yml`: Rust + AppKit Contract tests, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `BREAKING CHANGE:` footer major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
+Every push to `main` runs `.github/workflows/release.yml`: Rust tests, Contract scenarios and a native smoke test, then semantic-release. Conventional commits pick the version (`feat:` minor, `fix:` patch, `BREAKING CHANGE:` footer major); a push with no releasable commits publishes nothing. `CFBundleVersion` is the workflow run number, which only increases.
 
-- `scripts/release-prepare.sh` builds the release `earshot-mcp` helper, signs `NN Earshot.mcpb`, stages both plugin catalogs and their shared skills, builds `NN Earshot.app` via `bun exact.mjs mac`, Developer ID-signs, notarizes and staples it when the notary secrets exist, and zips it.
+- `scripts/release-prepare.sh` builds the release `earshot-mcp` helper, signs `NN Earshot.mcpb`, stages both plugin catalogs and their shared skills, builds `NN Earshot.app` via `scripts/build-mac.sh`, Developer ID-signs, notarizes and staples it when the notary secrets exist, and zips it.
 - `scripts/publish-appcast.sh` signs the zip with the Sparkle EdDSA key, verifies it against `SUPublicEDKey`, uploads it and `appcast.xml` to the Cloudflare R2 bucket `earshot-releases` (`https://earshot-updates.noisyneighbor.studio/appcast.xml`), and links the download from the GitHub release.
 
 | Secret | What |
