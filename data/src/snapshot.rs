@@ -562,7 +562,9 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         pill,
         #[cfg(target_os = "macos")]
         command_active: store.control.session.is_some(),
-        practice_status: store.practice_status.clone(),
+        practice_status: store.practice.status.clone(),
+        practice_preview: store.practice.preview.clone(),
+        practice_sample: store.practice.sample.clone(),
         #[cfg(not(target_os = "macos"))]
         command_active: false,
 

@@ -397,6 +397,8 @@ type AppSnapshot = {
   pill: PillStateView,
   commandActive: bool,
   practiceStatus: string,
+  practicePreview: string,
+  practiceSample: string,
   trayDismissNonce: number,
   pillOpenNonce: number,
   pillOpenId: string,

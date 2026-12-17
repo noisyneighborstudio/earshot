@@ -314,7 +314,7 @@ pub struct EarshotStore {
     #[cfg(target_os = "macos")]
     pub(crate) control: crate::command::mac::Control,
     pub(crate) speech_generation: u64,
-    pub(crate) practice_status: String,
+    pub(crate) practice: crate::command::Practice,
     pub root_dir: Option<PathBuf>,
     pub settings: AppSettingsState,
     pub audio_inputs: Vec<crate::model::AudioInputDevice>,
@@ -409,7 +409,7 @@ impl EarshotStore {
             #[cfg(target_os = "macos")]
             control: Default::default(),
             speech_generation: 0,
-            practice_status: String::new(),
+            practice: Default::default(),
             pending_speech_cmd: None,
             pending_summarize: None,
             summary_providers: crate::summary_models::initial_providers(),
@@ -712,6 +712,14 @@ impl EarshotStore {
 
         match op {
             "practice_command" => {
+                if a == "allow" {
+                    self.practice.approve(b);
+                    return ActionReplyData::ok();
+                }
+                self.practice.cancel();
+                if a == "reset" {
+                    self.practice.sample.clear();
+                }
                 #[cfg(target_os = "macos")]
                 if !cfg!(test) && std::env::var_os("EXACT_AGENT").is_none() {
                     if a == "mic" {
@@ -720,7 +728,14 @@ impl EarshotStore {
                     }
                     crate::command::mac::stop_practice(self);
                 }
-                self.practice_status = if a == "access" {
+                if a == "shortcut" {
+                    #[cfg(target_os = "macos")]
+                    self.practice.rehearse(crate::command::mac::shortcut_label());
+                    #[cfg(not(target_os = "macos"))]
+                    self.practice.rehearse("");
+                    return ActionReplyData::ok();
+                }
+                self.practice.status = if a == "access" {
                     let p = self.permissions();
                     if p.accessibility && p.input_monitoring {
                         "Desktop access is ready."
@@ -729,7 +744,7 @@ impl EarshotStore {
                     }
                     .into()
                 } else {
-                    crate::command::practice(b)
+                    self.practice.simulate(b)
                 };
                 ActionReplyData::ok()
             }

@@ -32,7 +32,7 @@ When fn is your hotkey and also opens the emoji picker, Home offers **Turn off**
 
 Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the intended window is frontmost. Type a command and press Return, or choose **Mic** and then **Finish**. The bar's mic requires on-device Apple speech recognition. The existing dictation shortcut still uses the speech settings described above. Type while a meeting is recording.
 
-- Start in **Settings → Voice Commands → Practice** to try a command without desktop input. Test access, try “point to Search”, and cancel a simulated edit with Stop.
+- Start in **Settings → Voice Commands → Practice** to try a command without desktop input. Choose **Test shortcut** and press the displayed shortcut within 15 seconds. Try “point to Search”, then “type Hello”. **Allow once** updates only the practice field. **Stop** cancels the pending edit and **Done** clears the sample.
 - In Safari try “find on page”, then open the bar again and enter “type Hello, 世界!”. Try “scroll down” and “a little more” within 15 seconds. Use **Guide** with an empty field to browse, or type a word and select **Guide** to filter.
 - Use **Option-Down** to page through a long review. On the last page, press **Option-Return** to allow that step once. A review expires after 20 seconds. Choose **Ask for every input** to review even navigation. Escape stops a session and a second Escape hides the bar. The tray's **Stop command** is separate from stopping a meeting. Stop cannot undo a dispatched input or retract a request already sent.
 - Use **Settings** on the bar to enable optional groups independently. The shortcut menu also offers **Option-Shift-K**. Use the left Option key if right Option is your dictation shortcut.

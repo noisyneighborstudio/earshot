@@ -458,3 +458,33 @@ fn catalog_switches_apply_to_the_resolved_command_and_preserve_saved_precedence(
         assert!(!p.navigation && p.key_group.is_none());
     }
 }
+
+#[test]
+fn shortcut_rehearsal_and_practice_approval_expire_and_are_consumed_once() {
+    let mut p = Practice::default();
+    p.rehearse("");
+    assert!(!p.shortcut_pressed());
+    p.rehearse("⌥⇧ K");
+    assert!(p.shortcut_pressed());
+    assert!(!p.shortcut_pressed());
+    p.rehearse("⌥⇧ Space");
+    p.shortcut_until = Some(Instant::now());
+    assert!(!p.shortcut_pressed());
+    p.simulate("type delete everything");
+    p.approve("different");
+    assert!(p.sample.is_empty());
+    p.simulate("type delete everything");
+    p.review_until = Some(Instant::now());
+    p.approve("delete everything");
+    assert!(p.sample.is_empty());
+    p.simulate("type delete everything");
+    p.approve("delete everything");
+    assert_eq!(p.sample, "delete everything");
+    p.sample.clear();
+    p.approve("delete everything");
+    assert!(p.sample.is_empty());
+    p.simulate("type command");
+    p.simulate("stop");
+    p.approve("command");
+    assert!(p.sample.is_empty());
+}

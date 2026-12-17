@@ -566,30 +566,86 @@ fn plan_with_scroll(
 
 // This entry point deliberately has no Desktop. It is safe to use in setup
 // without permissions, and cannot send practice text to the frontmost app.
-pub(crate) fn practice(text: &str) -> String {
-    if text.is_empty() {
-        return "Try “find on page”, “point to Search”, then “type Hello” and Stop.".into();
+#[derive(Default)]
+pub(crate) struct Practice {
+    pub status: String,
+    pub sample: String,
+    pub preview: String,
+    review_until: Option<Instant>,
+    shortcut_until: Option<Instant>,
+}
+impl Practice {
+    pub fn cancel(&mut self) {
+        self.preview.clear();
+        self.review_until = None;
+        self.shortcut_until = None;
     }
-    if is_stop(text) {
-        return "Stopped. The practice field is unchanged.".into();
+    pub fn rehearse(&mut self, shortcut: &str) {
+        self.cancel();
+        if shortcut.is_empty() {
+            self.status = "Shortcut conflict. Choose a different shortcut in Ask Earshot.".into();
+            return;
+        }
+        self.shortcut_until = Some(Instant::now() + Duration::from_secs(15));
+        self.status = format!("Press {shortcut} within 15 seconds to test it here.");
     }
-    let matcher = CommandMatcher {
-        actions: vec![],
-        menu: vec![],
-        apps: Default::default(),
-        bundle_id: "com.apple.Safari".into(),
-        url: None,
-    };
-    match plan(&matcher, text) {
-        Ok(p) => match p.steps.as_slice() {
-            [ActionStep::Mark(name)] if name == "search" => "Search highlighted".into(),
-            [ActionStep::Type(_)] => "Review the simulated edit. Press Stop to cancel.".into(),
-            [step] => match validate(step) {
-                Ok(()) => format!("Practice · {}", step.describe()),
-                Err(e) => e,
+    pub fn shortcut_pressed(&mut self) -> bool {
+        if self
+            .shortcut_until
+            .take()
+            .is_some_and(|until| Instant::now() < until)
+        {
+            self.status = "Shortcut detected. No command started.".into();
+            return true;
+        }
+        false
+    }
+    pub fn approve(&mut self, expected: &str) {
+        let fresh = self
+            .review_until
+            .take()
+            .is_some_and(|until| Instant::now() < until);
+        if fresh && !expected.is_empty() && self.preview == expected {
+            self.sample = std::mem::take(&mut self.preview);
+            self.status = "Updated the practice field only.".into();
+        } else {
+            self.cancel();
+            self.status = "Review expired. Try the practice command again.".into();
+        }
+    }
+    pub fn simulate(&mut self, text: &str) -> String {
+        self.cancel();
+        if text.is_empty() {
+            return "Try “find on page”, “point to Search”, then “type Hello” and Stop.".into();
+        }
+        if is_stop(text) {
+            return "Stopped. The practice field is unchanged.".into();
+        }
+        let matcher = CommandMatcher {
+            actions: vec![],
+            menu: vec![],
+            apps: Default::default(),
+            bundle_id: "com.apple.Safari".into(),
+            url: None,
+        };
+        match plan(&matcher, text) {
+            Ok(p) => match p.steps.as_slice() {
+                [ActionStep::Mark(name)] if name == "search" => "Search highlighted".into(),
+                [step @ ActionStep::Type(literal)] => {
+                    if let Err(error) = validate(step) {
+                        return error;
+                    }
+                    self.preview = literal.clone();
+                    self.review_until = Some(Instant::now() + Duration::from_secs(20));
+                    "Review the simulated edit. Press Stop to cancel.".into()
+                }
+                [step] => match validate(step) {
+                    Ok(()) => format!("Practice · {}", step.describe()),
+                    Err(e) => e,
+                },
+                _ => "Choose a single command.".into(),
             },
-            _ => "Choose a single command.".into(),
-        },
-        Err(e) => e,
+            Err(e) => e,
+        }
     }
 }

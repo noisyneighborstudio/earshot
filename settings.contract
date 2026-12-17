@@ -968,9 +968,11 @@ component SettingsWindow:
                   text (showPractice ? "Done" : "Practice…")
               if showPractice:
                 column gap=8 padding=12 border-radius=10 background-color="surface.stat":
-                  text "Practice here without controlling other apps. Outside Earshot, press ⌥⇧ Space to open the bar." font-size=12
+                  text "Practice here without controlling other apps." font-size=12
                   row align-items="center" gap=6:
                     text (snap.micGranted ? "Microphone ready" : "Microphone off") font-size=11 flex=1
+                    button press=onPractice("shortcut", "") testId="practice-shortcut":
+                      text "Test shortcut"
                     button press=onPractice("mic", practiceText) testId="practice-mic":
                       text "Test mic"
                     button press=onPractice("access", "") testId="practice-access":
@@ -985,6 +987,12 @@ component SettingsWindow:
                     text snap.practiceStatus flex=1 font-size=12 testId="practice-result"
                     box padding=6 border-radius=6 background-color=(snap.practiceStatus == "Search highlighted" ? "AccentColor" : "surface.keycap") testId="practice-search":
                       text "Search" font-size=12
+                  if snap.practicePreview != "":
+                    row align-items="center" gap=8:
+                      text `Replace the practice field with “${snap.practicePreview}”` flex=1 font-size=12 testId="practice-preview"
+                      button press=onPractice("allow", snap.practicePreview) testId="practice-allow":
+                        text "Allow once"
+                  text `Practice field · ${snap.practiceSample}` font-size=12 testId="practice-sample"
               if snap.proposals.length > 0:
                 column gap=6 testId="commands-proposals":
                   text `${snap.proposals.length} to review` font-size=12

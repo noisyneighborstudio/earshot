@@ -478,3 +478,44 @@ test "Ask Earshot practice checks permission and cancels a simulated edit"
   clock data
   expect text "practice-result" == "Invalid key chord."
   expect state snap.commandActive == false
+
+test "Ask Earshot practice uses the same simulated transcript for Try and mic and reviews one literal edit"
+  size 540x700
+  at "/settings?scenario=firstrun"
+  clock +10
+  clock data
+  tap "settings-tab-commands"
+  clock data
+  tap "practice-toggle"
+  clock data
+  tap "practice-shortcut"
+  clock data
+  expect text "practice-result" == "Press ⌥⇧ Space within 15 seconds to test it here."
+  type "practice-input" "find on page"
+  tap "practice-try"
+  clock data
+  expect text "practice-result" == "Practice · Press ⌘F"
+  tap "practice-mic"
+  clock data
+  expect text "practice-result" == "Practice · Press ⌘F"
+  type "practice-input" "type delete everything"
+  tap "practice-try"
+  clock data
+  expect state snap.practicePreview == "delete everything"
+  expect state snap.practiceSample == ""
+  tap "practice-allow"
+  clock data
+  expect tree missing "practice-allow"
+  expect state snap.practiceSample == "delete everything"
+  type "practice-input" "type new draft"
+  tap "practice-mic"
+  clock data
+  expect state snap.practicePreview == "new draft"
+  tap "practice-stop"
+  clock data
+  expect tree missing "practice-allow"
+  expect state snap.practiceSample == "delete everything"
+  expect state snap.commandActive == false
+  tap "practice-toggle"
+  clock data
+  expect state snap.practiceSample == ""

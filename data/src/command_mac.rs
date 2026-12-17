@@ -97,6 +97,17 @@ fn offline() -> bool {
     !cfg!(test) && unsafe { earshot_group(8) }
 }
 
+pub(crate) fn shortcut_label() -> &'static str {
+    if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
+        return "⌥⇧ Space";
+    }
+    match unsafe { earshot_bar_key() } {
+        49 => "⌥⇧ Space",
+        40 => "⌥⇧ K",
+        _ => "",
+    }
+}
+
 pub(crate) fn install() {
     unsafe { earshot_setup_panel() }
 }
@@ -324,7 +335,7 @@ pub(crate) fn finish(st: &mut EarshotStore, text: &str) {
 }
 fn finish_mode(st: &mut EarshotStore, text: &str, mode: i32) {
     if st.control.practice_mic {
-        st.practice_status = text.into();
+        st.practice.status = text.into();
     }
     if let Some(session) = st.control.session.take() {
         session.stop()
@@ -452,12 +463,12 @@ pub(crate) fn practice_mic(st: &mut EarshotStore, now_ms: f64, now: crate::cfa_d
         || st.overlay.phase != OverlayPhase::Idle
         || st.recorder.state == RecorderState::Recording
     {
-        st.practice_status = "Microphone busy. You can still practice by typing.".into();
+        st.practice.status = "Microphone busy. You can still practice by typing.".into();
         return;
     }
     start(st, true, true);
     st.control.practice_mic = true;
-    st.practice_status = "Listening for practice only. Press Finish in the bar.".into();
+    st.practice.status = "Listening for practice only. Press Finish in the bar.".into();
     st.op_hotkey_event("ask_mic", "", now_ms, now);
     st.overlay.is_command = true;
     st.overlay.phase = OverlayPhase::HandsFree;
@@ -478,7 +489,8 @@ pub(crate) fn partial(st: &mut EarshotStore, text: &str) {
 unsafe extern "C" fn earshot_bar_action(action: i32, text: *const c_char) {
     let raw = CStr::from_ptr(text).to_string_lossy().into_owned();
     update(|st| match action {
-        0 => begin(st, false),
+        7 if st.practice.shortcut_pressed() => (),
+        0 | 7 => begin(st, false),
         6 if is_stop(&raw) => stop(st, false),
         6 if st.control.session.is_none() && st.overlay.phase == OverlayPhase::Idle => {
             // Replies are always text. Never fall through to desktop matching.
@@ -567,7 +579,7 @@ pub(crate) fn intercept(
         }
     } else if !held && down && mods == 0xa0000 && key == unsafe { earshot_bar_key() } as i64 {
         if !repeat {
-            unsafe { earshot_bar_action(0, c"".as_ptr()) }
+            unsafe { earshot_bar_action(7, c"".as_ptr()) }
         }
         return true;
     }
@@ -647,7 +659,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
         return;
     };
     if st.control.practice_mic {
-        let result = crate::command::practice(raw);
+        let result = st.practice.simulate(raw);
         finish(st, &result);
         return;
     }
