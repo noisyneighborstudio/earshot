@@ -11,6 +11,10 @@ extern bool earshot_active(uint64_t session);
 extern void earshot_prompt_visible(uint64_t ticket);
 
 static id attribute(id item, CFStringRef key) {
+#ifdef EARSHOT_TEST
+    if ([item isKindOfClass:NSDictionary.class])
+        return item[(__bridge NSString *)key];
+#endif
     CFTypeRef value = NULL;
     if (!item || AXUIElementCopyAttributeValue((__bridge AXUIElementRef)item, key, &value))
         return nil;

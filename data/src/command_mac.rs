@@ -4,6 +4,8 @@ mod assistant;
 mod local;
 #[path = "command_meeting.rs"]
 mod meeting;
+#[path = "command_scroll.rs"]
+mod scroll;
 #[path = "command_vision.rs"]
 mod vision;
 use super::*;
@@ -806,6 +808,9 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     match chat.ask(&session, question, assistant::Attachment::None)? {
                         assistant::Response::Point(_) => return Err("Unexpected point.".into()),
                         assistant::Response::Text(text) => format!("Model reply · {text}"),
+                        assistant::Response::Sequence(commands) => {
+                            scroll::execute(&session, target.ok_or("Missing target.")?, &commands)?
+                        }
                         assistant::Response::Proposal(p) => {
                             let target = target.ok_or("Missing target.")?;
                             if !unsafe { earshot_group(p.group()) } {
@@ -983,11 +988,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             };
             let review = unsafe { earshot_review_all() } || !plan.navigation;
             let report = run(&session, &mut desktop, &plan.steps, review, |r| {
-                owned(id, |st| {
-                    let summary = summarize(r);
-                    st.control.completed = summary.clone();
-                    panel(st, 3, &summary)
-                });
+                show_progress(id, r)
             });
             owned(id, |st| {
                 if session.active() && report == [Outcome::Dispatched] {
@@ -1003,6 +1004,14 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
         if let Err(e) = work() {
             owned(id, |st| finish(st, &e))
         }
+    });
+}
+
+fn show_progress(id: u64, report: &[Outcome]) {
+    owned(id, |st| {
+        let summary = summarize(report);
+        st.control.completed = summary.clone();
+        panel(st, 3, &summary)
     });
 }
 

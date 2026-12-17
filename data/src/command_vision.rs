@@ -287,7 +287,9 @@ pub(super) fn observe(
             });
             Ok("Outlined the suggested control. No input sent.".into())
         }
-        Response::Proposal(_) => Err("Screen requests are read-only.".into()),
+        Response::Proposal(_) | Response::Sequence(_) => {
+            Err("Screen requests are read-only.".into())
+        }
     }
 }
 

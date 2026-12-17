@@ -270,3 +270,54 @@ bool earshot_pointer_click(void *target, void *selection, uint64_t session, int 
         return true;
     }
 }
+
+// Read numeric attributes only on a verified vertical scrollbar. A different
+// container, window, control or value range invalidates the sequence.
+static NSArray *scrollContext(NSArray *target) {
+    id node = target[3];
+    for (int depth = 0; node && depth < 16; depth++) {
+        NSString *role = attribute(node, kAXRoleAttribute);
+        if (![role isKindOfClass:NSString.class] || [role isEqual:@"AXTextField"] ||
+            [role isEqual:@"AXSecureTextField"] || [role isEqual:@"AXComboBox"] ||
+            [attribute(node, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] ||
+            ![attribute(node, kAXWindowAttribute) isEqual:target[2]])
+            return nil;
+        id bar = attribute(node, kAXVerticalScrollBarAttribute);
+        if (bar) {
+            if (![attribute(bar, kAXRoleAttribute) isEqual:@"AXScrollBar"] ||
+                ![attribute(bar, kAXWindowAttribute) isEqual:target[2]] ||
+                ![attribute(bar, kAXEnabledAttribute) boolValue])
+                return nil;
+            id low = attribute(bar, kAXMinValueAttribute), high = attribute(bar, kAXMaxValueAttribute);
+            if (![low isKindOfClass:NSNumber.class] || ![high isKindOfClass:NSNumber.class])
+                return nil;
+            return @[ node, bar, low, high ];
+        }
+        if ([role isEqual:@"AXScrollArea"])
+            return nil;
+        node = attribute(node, kAXParentAttribute);
+    }
+    return nil;
+}
+
+void *earshot_scrollbar(void *target) {
+    @autoreleasepool {
+        NSArray *context = scrollContext((__bridge NSArray *)target);
+        return context && earshot_matches(target, NULL) ? (void *)CFBridgingRetain(context) : NULL;
+    }
+}
+
+double earshot_scroll_position(void *target, void *context) {
+    @autoreleasepool {
+        NSArray *expected = (__bridge NSArray *)context;
+        if (![expected isEqual:scrollContext((__bridge NSArray *)target)])
+            return NAN;
+        id value = attribute(expected[1], kAXValueAttribute);
+        if (![value isKindOfClass:NSNumber.class])
+            return NAN;
+        double low = [expected[2] doubleValue], high = [expected[3] doubleValue], pos = [value doubleValue];
+        if (!isfinite(high - low) || high <= low || pos < low || pos > high)
+            return NAN;
+        return (pos - low) / (high - low);
+    }
+}

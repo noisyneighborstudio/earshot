@@ -79,6 +79,40 @@ static void liveFixture(int port, BOOL disconnect) {
     earshot_release(target);
 }
 
+static void testScrollContext(NSWindow *window) {
+    NSMutableDictionary *scroll = [@{
+        @"AXRole" : @"AXScrollBar", @"AXWindow" : window, @"AXEnabled" : @YES,
+        @"AXMinValue" : @10, @"AXMaxValue" : @50, @"AXValue" : @20
+    } mutableCopy];
+    NSMutableDictionary *area = [@{
+        @"AXRole" : @"AXScrollArea", @"AXWindow" : window, @"AXVerticalScrollBar" : scroll
+    } mutableCopy];
+    NSMutableDictionary *child = [@{
+        @"AXRole" : @"AXTextArea", @"AXWindow" : window, @"AXParent" : area
+    } mutableCopy];
+    fixtureFocus = @[ @123, @"fixture", window, child, @"", NSNull.null ];
+    void *target = earshot_capture();
+    void *context = earshot_scrollbar(target);
+    assert(context && earshot_scroll_position(target, context) == 0.25);
+    scroll[@"AXValue"] = @50;
+    assert(earshot_scroll_position(target, context) == 1.0);
+    for (id bad in @[ @60, @9, @"20", NSNull.null ]) {
+        scroll[@"AXValue"] = bad;
+        assert(isnan(earshot_scroll_position(target, context)));
+    }
+    scroll[@"AXValue"] = @20;
+    scroll[@"AXMaxValue"] = @60;
+    assert(isnan(earshot_scroll_position(target, context)));
+    scroll[@"AXMaxValue"] = @50;
+    child[@"AXSubrole"] = @"AXSecureTextField";
+    assert(!earshot_scrollbar(target));
+    [child removeObjectForKey:@"AXSubrole"];
+    area[@"AXVerticalScrollBar"] = @{ @"AXRole" : @"AXTextField" };
+    assert(isnan(earshot_scroll_position(target, context)));
+    earshot_release(context);
+    earshot_release(target);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -105,6 +139,7 @@ int main(void) {
                                                   styleMask:NSWindowStyleMaskTitled
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
+        testScrollContext(a);
         NSTextField *field = [NSTextField new];
         [a.contentView addSubview:field];
         fixtureFocus = @[ @123, @"fixture", a, field, @"", NSNull.null ];

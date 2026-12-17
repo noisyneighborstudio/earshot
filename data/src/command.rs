@@ -57,6 +57,7 @@ impl Session {
 enum Outcome {
     Completed,
     Dispatched,
+    Unverified(String),
     Cancelled,
     Blocked(String),
     Failed(String),
@@ -69,6 +70,7 @@ fn summarize(report: &[Outcome]) -> String {
             let status = match r {
                 Outcome::Completed => "Completed".into(),
                 Outcome::Dispatched => "Sent · unverified".into(),
+                Outcome::Unverified(reason) => format!("Sent · unverified — {reason}"),
                 Outcome::Cancelled => "Stopped".into(),
                 Outcome::Blocked(reason) => format!("Blocked — {reason}"),
                 Outcome::Failed(reason) => format!("Failed — {reason}"),
@@ -86,6 +88,9 @@ trait Desktop {
     }
     fn review(&mut self, step: &ActionStep, session: &Session, index: usize) -> Result<(), String>;
     fn dispatch(&mut self, step: &ActionStep, session: &Session) -> Result<(), String>;
+    fn after_dispatch(&mut self, _: &Session) -> Outcome {
+        Outcome::Dispatched
+    }
     fn wait(&mut self, session: &Session, ms: u64) {
         let until = Instant::now() + Duration::from_millis(ms);
         while session.active() && Instant::now() < until {
@@ -179,7 +184,7 @@ fn run(
                 return Outcome::Cancelled;
             }
             match desktop.dispatch(step, session) {
-                Ok(()) => Outcome::Dispatched,
+                Ok(()) => desktop.after_dispatch(session),
                 Err(e) => Outcome::Failed(e),
             }
         })();
