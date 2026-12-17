@@ -288,6 +288,49 @@ static void testControlScan(void) {
     testAXChildren = nil;
 }
 
+static void testSavedSearchField(void) {
+    testAXWindow = testNode(@"AXWindow", @"Fixture", CGRectMake(0, 0, 900, 600));
+    NSMutableDictionary *search = testNode(@"AXTextField", @"Search", CGRectMake(60, 80, 160, 32));
+    NSMutableDictionary *other = testNode(@"AXTextField", @"Message", CGRectMake(60, 160, 160, 32));
+    testAXChildren = @[ search, other ];
+    NSArray *focused = @[ @(getpid()), @"fixture", testAXWindow, search, @"doc", NSNull.null, @"Fixture" ];
+    const char *literal = "delete everything · 검색";
+    for (int reason = 0; reason <= 8; reason++) {
+        NSDictionary *original = search.copy;
+        fixtureFocus = focused;
+        void *target = earshot_capture();
+        void *field = earshot_scan(target, 95, "Search");
+        assert(field && earshot_selected_field(target, field, false));
+        if (reason == 0)
+            search[@"AXTitle"] = @"Message";
+        if (reason == 1)
+            search[@"AXSubrole"] = @"AXSecureTextField";
+        if (reason == 2)
+            search[@"AXEnabled"] = @NO;
+        if (reason == 3)
+            occluded = search;
+        if (reason == 4)
+            search[@"AXPosition"] = other[@"AXPosition"];
+        if (reason == 5)
+            fixtureFocus = @[ @(getpid()), @"fixture", testAXWindow, other, @"doc", NSNull.null, @"Fixture" ];
+        if (reason == 6)
+            fixtureFocus = @[ @(getpid()), @"fixture", testAXWindow, search, @"new", NSNull.null, @"Fixture" ];
+        bool ok = earshot_input(target, reason == 7 ? 94 : 95, 0, 0, literal, field, 0, 0);
+        assert(ok == (reason == 8));
+        fixtureFocus = focused;
+        occluded = nil;
+        [search setDictionary:original];
+        assert(!earshot_input(target, 95, 0, 0, literal, field, 0, 0));
+        assert(edits == (reason == 8 ? 1 : 0));
+        earshot_release(field);
+        earshot_release(target);
+    }
+    assert(editedField == search && [editedText isEqual:@(literal)]);
+    editedField = editedText = nil;
+    fixtureFocus = testAXChildren = nil;
+    testAXWindow = nil;
+}
+
 static void testScrollContext(NSWindow *window) {
     NSMutableDictionary *scroll = [@{
         @"AXRole" : @"AXScrollBar",
@@ -362,6 +405,7 @@ int main(void) {
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
         testControlScan();
+        testSavedSearchField();
         testScrollContext(a);
         NSTextField *field = [NSTextField new];
         [a.contentView addSubview:field];

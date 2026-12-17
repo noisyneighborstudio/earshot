@@ -23,6 +23,7 @@ use std::{
 };
 
 extern "C" {
+    fn earshot_selected_field(target: *mut c_void, selection: *mut c_void, consume: bool) -> bool;
     fn earshot_expected_field(old: *mut c_void, new: *mut c_void, name: *const c_char) -> bool;
     fn earshot_screen_access() -> bool;
     fn earshot_capture_source(target: *mut c_void, session: u64, display: bool) -> *mut c_void;
@@ -64,6 +65,7 @@ extern "C" {
         code: i32,
         flags: u64,
         literal: *const c_char,
+        field: *mut c_void,
         x: i32,
         y: i32,
     ) -> bool;
@@ -1082,7 +1084,7 @@ struct Mac {
     bundle: String,
     apps: std::collections::HashMap<String, PathBuf>,
     prior: String,
-    expected_field: Option<String>,
+    expected_field: Option<Choices>,
     clipboard: Option<i64>,
     choices: Option<Choices>,
 }
@@ -1168,15 +1170,22 @@ impl Desktop for Mac {
         }
     }
     fn prepare(&mut self, step: &ActionStep, s: &Session) -> Result<(), String> {
-        if let Some(expected) = self.expected_field.take() {
-            if matches!(step, ActionStep::Type(_)) {
-                let name = CString::new(expected).map_err(|_| "Invalid name.")?;
-                if !unsafe { earshot_expected_field(self.target.0, self.target.0, name.as_ptr()) } {
-                    return Err("Expected field is not focused.".into());
+        // A delay has no desktop effect. Carry the retained control across it,
+        // and bind any following literal edit to that exact AX identity.
+        if matches!(step, ActionStep::Wait(_)) {
+            return self.check();
+        }
+        let expected = self.expected_field.take();
+        match step {
+            ActionStep::Type(_) => {
+                self.choices = expected;
+                if let Some(field) = &self.choices {
+                    field.check()?;
+                    if !unsafe { earshot_selected_field(self.target.0, field.items, false) } {
+                        return Err("Expected field changed or is not focused.".into());
+                    }
                 }
             }
-        }
-        match step {
             ActionStep::Capture { .. } if !unsafe { earshot_screen_access() } => return Err(
                 "Screen Recording is off. Enable it for Earshot in System Settings to use capture."
                     .into(),
@@ -1240,7 +1249,7 @@ impl Desktop for Mac {
                             if matches!(step, ActionStep::ClickControl(_)) {
                                 self.choices = Some(found)
                             } else {
-                                self.expected_field = Some(name.clone())
+                                self.expected_field = Some(found)
                             }
                             return Ok(());
                         }
@@ -1265,7 +1274,15 @@ impl Desktop for Mac {
             return Err("Clipboard changed.".into());
         }
         let send = |code, flags, text: *const c_char, x, y| {
-            if unsafe { earshot_input(self.target.0, s.id, code, flags, text, x, y) } {
+            let field = if text.is_null() {
+                std::ptr::null_mut()
+            } else if let Some(choice) = &self.choices {
+                choice.check()?;
+                choice.items
+            } else {
+                std::ptr::null_mut()
+            };
+            if unsafe { earshot_input(self.target.0, s.id, code, flags, text, field, x, y) } {
                 Ok(())
             } else {
                 Err("Input could not be sent.".to_string())

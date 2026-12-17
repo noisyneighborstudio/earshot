@@ -59,3 +59,23 @@ static AXError pressControl(AXUIElementRef item, CFStringRef action) {
 #define AXUIElementCopyAttributeValues copyChildren
 #define AXUIElementCopyElementAtPosition hitControl
 #define AXUIElementPerformAction pressControl
+
+// Keep literal edits in memory. The fixture must never post a keystroke or
+// use the system pasteboard to test a saved search.
+static id editedField;
+static NSString *editedText;
+static unsigned edits;
+static AXError writableField(AXUIElementRef element, CFStringRef key, Boolean *writable) {
+    assert(CFEqual(key, kAXSelectedTextAttribute));
+    *writable = YES;
+    return kAXErrorSuccess;
+}
+static AXError editField(AXUIElementRef element, CFStringRef key, CFTypeRef value) {
+    assert(CFEqual(key, kAXSelectedTextAttribute));
+    editedField = (__bridge id)element;
+    editedText = (__bridge NSString *)value;
+    edits++;
+    return kAXErrorSuccess;
+}
+#define AXUIElementIsAttributeSettable writableField
+#define AXUIElementSetAttributeValue editField

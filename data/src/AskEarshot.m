@@ -113,8 +113,9 @@ long earshot_clipboard(void) {
         return NSPasteboard.generalPasteboard.changeCount;
     }
 }
-bool earshot_input(void *target, uint64_t session, int code, uint64_t flags, const char *literal, int x,
-                   int y) {
+bool earshot_selected_field(void *target, void *results, bool consume);
+bool earshot_input(void *target, uint64_t session, int code, uint64_t flags, const char *literal,
+                   void *selection, int x, int y) {
     @autoreleasepool {
         if (literal) {
             NSArray *t = (__bridge NSArray *)target;
@@ -126,6 +127,7 @@ bool earshot_input(void *target, uint64_t session, int code, uint64_t flags, con
             Boolean writable = false;
             AXUIElementRef field = (__bridge AXUIElementRef)t[3];
             if (AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute, &writable) || !writable ||
+                (selection && !earshot_selected_field(target, selection, true)) ||
                 !earshot_matches(target, NULL) || !earshot_active(session))
                 return false;
             return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute,

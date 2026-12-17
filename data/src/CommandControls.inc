@@ -248,6 +248,23 @@ bool earshot_outline(void *target, void *results, unsigned index, uint64_t sessi
     }
 }
 
+// A successful name lookup alone does not establish where typing will go.
+// Recheck the retained field and its hit test just before the literal write.
+bool earshot_selected_field(void *target, void *results, bool consume) {
+    @autoreleasepool {
+        NSArray *t = (__bridge NSArray *)target;
+        ESControlSelection *selection = (__bridge ESControlSelection *)results;
+        NSArray *item = choice(results, 0);
+        if (!item || selection.point || selection.records.count != 1 ||
+            !(consume ? [selection claim:t] : [selection.focus isEqual:t]) ||
+            ![item[0] isEqual:t[3]] || ![item isEqual:describeControl(t[3], t[2])] ||
+            ![@[ @"AXTextField", @"AXTextArea", @"AXComboBox" ] containsObject:item[1]])
+            return false;
+        CGRect r = [item[3] rectValue];
+        return hit(item, CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r))) && earshot_matches(target, NULL);
+    }
+}
+
 bool earshot_expected_field(void *old, void *fresh, const char *name) {
     @autoreleasepool {
         NSArray *a = (__bridge NSArray *)old;
