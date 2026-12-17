@@ -80,17 +80,50 @@ static void liveFixture(int port, BOOL disconnect) {
     earshot_release(target);
 }
 
+static NSArray *formatArguments(NSString *format) {
+    NSMutableArray *args = [NSMutableArray array];
+    for (NSUInteger i = 0; i < format.length; i++) {
+        if ([format characterAtIndex:i] != '%')
+            continue;
+        NSString *tail = [format substringFromIndex:i];
+        assert([tail hasPrefix:@"%@"] || [tail hasPrefix:@"%lu"]);
+        [args addObject:[tail hasPrefix:@"%@"] ? @"object" : @"count"];
+    }
+    return args;
+}
+
+static void testBarLanguages(void) {
+    for (int language = 2; language <= 4; language++) {
+        for (NSString *english in translations()) {
+            NSString *value = localized(english, language);
+            assert(value.length && ![value isEqual:english]);
+            assert([formatArguments(value) isEqual:formatArguments(english)]);
+        }
+        NSArray *titles = settingsTitles(language);
+        assert(titles.count == groups().count + 5);
+        assert([NSSet setWithArray:titles].count == titles.count);
+        assert([titles[2] isEqual:localized(@"Control targeting", language)]);
+        assert([titles[3] isEqual:localized(@"Local capture", language)]);
+        assert([titles[10] isEqual:localized(@"Offline commands", language)]);
+        assert([titles[11] isEqual:localized(@"Live conversation", language)]);
+        assert(![localized(@"Window on", language) isEqual:localized(@"Window off", language)]);
+        assert(![localized(@"Muted", language) isEqual:localized(@"Mic on", language)]);
+    }
+}
+
 static void testScrollContext(NSWindow *window) {
     NSMutableDictionary *scroll = [@{
-        @"AXRole" : @"AXScrollBar", @"AXWindow" : window, @"AXEnabled" : @YES,
-        @"AXMinValue" : @10, @"AXMaxValue" : @50, @"AXValue" : @20
+        @"AXRole" : @"AXScrollBar",
+        @"AXWindow" : window,
+        @"AXEnabled" : @YES,
+        @"AXMinValue" : @10,
+        @"AXMaxValue" : @50,
+        @"AXValue" : @20
     } mutableCopy];
-    NSMutableDictionary *area = [@{
-        @"AXRole" : @"AXScrollArea", @"AXWindow" : window, @"AXVerticalScrollBar" : scroll
-    } mutableCopy];
-    NSMutableDictionary *child = [@{
-        @"AXRole" : @"AXTextArea", @"AXWindow" : window, @"AXParent" : area
-    } mutableCopy];
+    NSMutableDictionary *area =
+        [@{@"AXRole" : @"AXScrollArea", @"AXWindow" : window, @"AXVerticalScrollBar" : scroll} mutableCopy];
+    NSMutableDictionary *child =
+        [@{@"AXRole" : @"AXTextArea", @"AXWindow" : window, @"AXParent" : area} mutableCopy];
     fixtureFocus = @[ @123, @"fixture", window, child, @"", NSNull.null ];
     void *target = earshot_capture();
     void *context = earshot_scrollbar(target);
@@ -108,7 +141,7 @@ static void testScrollContext(NSWindow *window) {
     child[@"AXSubrole"] = @"AXSecureTextField";
     assert(!earshot_scrollbar(target));
     [child removeObjectForKey:@"AXSubrole"];
-    area[@"AXVerticalScrollBar"] = @{ @"AXRole" : @"AXTextField" };
+    area[@"AXVerticalScrollBar"] = @{@"AXRole" : @"AXTextField"};
     assert(isnan(earshot_scroll_position(target, context)));
     earshot_release(context);
     earshot_release(target);
@@ -122,6 +155,7 @@ int main(void) {
             liveFixture(atoi(getenv("EARSHOT_LIVE_FIXTURE")), getenv("EARSHOT_DISCONNECT") != NULL);
             return 0;
         }
+        testBarLanguages();
         assert(earshot_group(8));
         char *reply = NULL;
         assert(earshot_model_request("http://127.0.0.1:1/v1", NULL, NULL, &reply) == 0 && !reply);
@@ -216,7 +250,9 @@ int main(void) {
         NSTextView *editor = (NSTextView *)bar.query.currentEditor;
         assert(editor && [editor isKindOfClass:NSTextView.class]);
         [editor insertText:@"type " replacementRange:NSMakeRange(NSNotFound, 0)];
-        [editor setMarkedText:@"한" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        [editor setMarkedText:@"한"
+                selectedRange:NSMakeRange(1, 0)
+             replacementRange:NSMakeRange(NSNotFound, 0)];
         assert(editor.hasMarkedText);
         [bar submit:nil];
         assert(submissions == 0 && editor.hasMarkedText && bar.visible);
@@ -229,7 +265,9 @@ int main(void) {
         earshot_panel(1, "Ready", "", 0);
         drain();
         editor = (NSTextView *)bar.query.currentEditor;
-        [editor setMarkedText:@"取消" selectedRange:NSMakeRange(2, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        [editor setMarkedText:@"取消"
+                selectedRange:NSMakeRange(2, 0)
+             replacementRange:NSMakeRange(NSNotFound, 0)];
         assert(editor.hasMarkedText);
         [bar cancelOperation:nil];
         assert(submissions == 2 && submittedAction == 3);

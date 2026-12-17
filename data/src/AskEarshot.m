@@ -264,6 +264,18 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
 #include "CommandProvider.inc"
 #include "CommandLanguages.inc"
 
+static NSArray *settingsTitles(int language) {
+    NSMutableArray *titles = [NSMutableArray array];
+    for (NSString *name in @[
+             @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
+             @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
+             @"Offline commands", @"Live conversation", @"Local model pilot", @"Assistant setup…",
+             @"Languages…", @"Launch at login"
+         ])
+        [titles addObject:localized(name, language)];
+    return titles;
+}
+
 @implementation ESAskPanel
 - (BOOL)canBecomeKeyWindow {
     return YES;
@@ -288,22 +300,17 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     self.collectionBehavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     self.delegate = self;
-    NSTextField *caption = [NSTextField labelWithString:@"Pointer drift"];
+    NSTextField *caption = [NSTextField labelWithString:ui(@"Pointer drift")];
     caption.frame = NSMakeRect(18, 196, 88, 20);
     [self.contentView addSubview:caption];
     _drift = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(108, 192, 104, 26)];
-    [_drift addItemsWithTitles:@[ @"8 points", @"24 points" ]];
+    [_drift addItemsWithTitles:@[ ui(@"8 points"), ui(@"24 points") ]];
     [_drift selectItemAtIndex:earshot_drift() == 24];
     _drift.target = self;
     _drift.action = @selector(configure:);
     [self.contentView addSubview:_drift];
     _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
-    [_options addItemsWithTitles:@[
-        ui(@"Settings"), @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
-        @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
-        @"Offline commands", @"Live conversation", @"Local model pilot", @"Assistant setup…",
-        ui(@"Languages…"), @"Launch at login"
-    ]];
+    [_options addItemsWithTitles:settingsTitles(earshot_language(0))];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);
     _options.lastItem.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
@@ -417,8 +424,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
         _options.lastItem.state = service.status == SMAppServiceStatusEnabled;
         _scroll.hidden = YES;
         _status.stringValue = success ? (service.status == SMAppServiceStatusRequiresApproval
-                                             ? @"Review Earshot in System Settings → Login Items."
-                                             : @"Login preference updated.")
+                                             ? ui(@"Review Earshot in System Settings → Login Items.")
+                                             : ui(@"Login preference updated."))
                                       : error.localizedDescription;
         return;
     }
@@ -438,9 +445,10 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     if (!_query.enabled)
         return;
     _scroll.hidden = YES;
-    _status.stringValue = [NSString stringWithFormat:@"Accessibility %@   ·   Input Monitoring %@",
-                                                     AXIsProcessTrusted() ? @"ready" : @"off",
-                                                     CGPreflightListenEventAccess() ? @"ready" : @"off"];
+    _status.stringValue =
+        [NSString stringWithFormat:ui(@"Accessibility %@   ·   Input Monitoring %@"),
+                                   AXIsProcessTrusted() ? ui(@"ready") : ui(@"off"),
+                                   CGPreflightListenEventAccess() ? ui(@"ready") : ui(@"off")];
 }
 - (void)configure:(id)sender {
     [prefs() setInteger:_drift.indexOfSelectedItem forKey:@"AskDrift"];
@@ -448,7 +456,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     if (reserved(_shortcut.indexOfSelectedItem ? 40 : 49)) {
         [_shortcut selectItemAtIndex:[prefs() integerForKey:@"AskKey"] ? 1 : 0];
         _scroll.hidden = YES;
-        _status.stringValue = @"This shortcut is reserved by macOS. Choose the other shortcut.";
+        _status.stringValue = ui(@"This shortcut is reserved by macOS. Choose the other shortcut.");
         return;
     }
     [prefs() setInteger:_shortcut.indexOfSelectedItem forKey:@"AskKey"];
@@ -518,9 +526,9 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           if (transcript)
               bar.query.stringValue = text;
           bar.status.stringValue = transcript
-                                       ? @"Whisper preview · Check the text, then press Run or Escape."
+                                       ? ui(@"Whisper preview · Check the text, then press Run or Escape.")
                                    : (mode == 1 && earshot_bar_key() == -1)
-                                       ? @"Shortcut conflict. Choose another shortcut below."
+                                       ? ui(@"Shortcut conflict. Choose another shortcut below.")
                                        : text;
           bar.details.string = @"";
           bar.scroll.hidden = transcript || (!ticket && text.length < 145);
@@ -535,7 +543,7 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
               mode == 5 ? ui(@"Text follow-up or /choose N") : ui(@"Type a command or search the guide");
           bar.mic.enabled = mode == 1 || mode == 2;
           bar.mic.title = ui(mode == 2 ? @"Finish" : @"Mic");
-          bar.mic.toolTip = @"On-device command recognition";
+          bar.mic.toolTip = ui(@"On-device command recognition");
           bar.options.enabled = bar.policy.enabled = bar.drift.enabled = bar.shortcut.enabled = mode != 3;
           bar.status.selectable = mode != 3;
           if (mode == 1 || mode == 5 || transcript) {

@@ -48,7 +48,7 @@ Select **Offline commands** in the bar’s Settings menu to block all Ask Earsho
 
 With **Local capture** enabled, use `/read window` to recognize text from the focused window on this Mac. Review the capture request before proceeding. The preview stays in memory and the result is display-only. Fast recognition has been tested on synthetic English text. Expect errors on small type and other scripts.
 
-**Settings → Languages** has independent choices for bar controls, the bar mic, command phrases and assistant replies. Available pilots include English, Korean, Simplified Chinese and Traditional Chinese. English commands and all Stop phrases remain available. Numbered choices accept 1–48. Localized controls and phrases are partial and await native review. Review messages remain in English.
+**Settings → Languages** has independent choices for bar controls, the bar mic, command phrases and assistant replies. Available pilots include English, Korean, Simplified Chinese and Traditional Chinese. English commands and all Stop phrases remain available. Numbered choices accept 1–48. The pilots cover bar controls, command group switches, language settings and Live mic and window indicators. Command phrases are partial. Action reviews and some status messages remain in English. Translations await native review.
 
 ### Downloadable model pilot on Apple silicon
 

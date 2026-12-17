@@ -199,14 +199,14 @@ extern double earshot_live_remaining(uint64_t owner);
 - (void)drawStatus {
     if (!self.active)
         return;
-    NSString *mic = self.muted ? @"Muted" : @"Mic on";
-    NSString *screen = self.sharing ? @"Window on" : @"Window off";
+    NSString *mic = self.muted ? ui(@"Muted") : ui(@"Mic on");
+    NSString *screen = self.sharing ? ui(@"Window on") : ui(@"Window off");
     bar.reviewHint.stringValue =
-        [NSString stringWithFormat:@"OpenAI · %@ · %@ · %lu s left · %lu frames", mic, screen,
+        [NSString stringWithFormat:ui(@"OpenAI · %@ · %@ · %lu s left · %lu frames"), mic, screen,
                                    (unsigned long)self.secondsLeft, (unsigned long)self.sentFrames];
-    self.muteButton.title = self.muted ? @"Unmute" : @"Mute";
+    self.muteButton.title = self.muted ? ui(@"Unmute") : ui(@"Mute");
     self.shareButton.enabled = self.sharing;
-    bar.details.string = self.reply.length ? self.reply : @"Listening for a question…";
+    bar.details.string = self.reply.length ? self.reply : ui(@"Listening for a question…");
     [bar.details scrollRangeToVisible:NSMakeRange(bar.details.string.length, 0)];
 }
 - (void)show {
