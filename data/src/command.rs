@@ -189,10 +189,7 @@ trait Desktop {
         self.check()
     }
     fn review(&mut self, step: &ActionStep, session: &Session, index: usize) -> Result<(), String>;
-    fn dispatch(&mut self, step: &ActionStep, session: &Session) -> Result<(), String>;
-    fn after_dispatch(&mut self, _: &Session) -> Outcome {
-        Outcome::Dispatched
-    }
+    fn dispatch(&mut self, step: &ActionStep, session: &Session) -> Result<Outcome, String>;
     fn wait(&mut self, session: &Session, ms: u64) {
         let until = Instant::now() + Duration::from_millis(ms);
         while session.active() && Instant::now() < until {
@@ -270,7 +267,7 @@ fn run(
                     Outcome::Cancelled
                 };
             }
-            if review_all {
+            if review_all || matches!(step, ActionStep::Shortcut(_)) {
                 if let Err(e) = desktop.review(step, session, i) {
                     return if session.active() {
                         Outcome::Blocked(e)
@@ -286,7 +283,7 @@ fn run(
                 return Outcome::Cancelled;
             }
             match desktop.dispatch(step, session) {
-                Ok(()) => desktop.after_dispatch(session),
+                Ok(outcome) => outcome,
                 Err(e) => Outcome::Failed(e),
             }
         })();

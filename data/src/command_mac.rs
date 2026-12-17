@@ -6,6 +6,8 @@ mod local;
 mod meeting;
 #[path = "command_scroll.rs"]
 mod scroll;
+#[path = "command_shortcuts.rs"]
+mod shortcuts;
 #[path = "command_vision.rs"]
 mod vision;
 use super::*;
@@ -1020,6 +1022,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                 prior: String::new(),
                 choices,
                 expected_field: None,
+                shortcut: None,
                 clipboard: None,
                 capture: None,
             };
@@ -1085,6 +1088,7 @@ struct Mac {
     apps: std::collections::HashMap<String, PathBuf>,
     prior: String,
     expected_field: Option<Choices>,
+    shortcut: Option<shortcuts::Shortcut>,
     clipboard: Option<i64>,
     choices: Option<Choices>,
 }
@@ -1103,6 +1107,7 @@ impl Mac {
             prior: prior.into(),
             choices: None,
             expected_field: None,
+            shortcut: None,
             clipboard: None,
             capture: None,
         })
@@ -1265,9 +1270,16 @@ impl Desktop for Mac {
         self.check()
     }
     fn review(&mut self, step: &ActionStep, s: &Session, index: usize) -> Result<(), String> {
-        self.confirm(step.describe(), s, index)
+        if let ActionStep::Shortcut(name) = step {
+            let shortcut = shortcuts::Shortcut::resolve(name, s)?;
+            self.confirm(shortcut.description(), s, index)?;
+            self.shortcut = Some(shortcut);
+            Ok(())
+        } else {
+            self.confirm(step.describe(), s, index)
+        }
     }
-    fn dispatch(&mut self, step: &ActionStep, s: &Session) -> Result<(), String> {
+    fn dispatch(&mut self, step: &ActionStep, s: &Session) -> Result<Outcome, String> {
         use ActionStep::*;
         let stamp = self.clipboard.take();
         if stamp.is_some_and(|stamp| stamp != unsafe { earshot_clipboard() }) {
@@ -1346,7 +1358,7 @@ impl Desktop for Mac {
                 let start = Instant::now();
                 loop {
                     if !s.active() || start.elapsed() > Duration::from_secs(4) {
-                        return Err("Launch sent. Target unverified.".into());
+                        return Ok(Outcome::Unverified("Launch target unverified.".into()));
                     }
                     if let Some(t) = Target::capture() {
                         if unsafe { earshot_matches(t.0, expected.as_ptr()) } {
@@ -1355,45 +1367,26 @@ impl Desktop for Mac {
                             break;
                         }
                         if !self.target.valid() {
-                            return Err("Launch sent. Unexpected focus change.".into());
+                            return Ok(Outcome::Unverified(
+                                "Unexpected focus change after launch.".into(),
+                            ));
                         }
                     }
                     thread::sleep(Duration::from_millis(50));
                 }
             }
             Shortcut(name) => {
-                if name.starts_with('-')
-                    || !crate::agents_cli::list_system_shortcuts().contains(name)
-                {
-                    return Err("Shortcut unavailable. Check the name and retry.".into());
-                }
-                self.check()?;
-                if !s.active() {
-                    return Err("Stopped.".into());
-                }
-                use std::process::{Command, Stdio};
-                let mut child = Command::new("/usr/bin/shortcuts")
-                    .args(["run", name])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .map_err(|_| "Cannot start Shortcut.")?;
-                loop {
-                    if !s.active() {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err("Shortcut sent. Completion unknown.".into());
+                let shortcut = self.shortcut.take().ok_or("Shortcut review required.")?;
+                let clipboard = stamp.ok_or("Shortcut review required.")?;
+                let outcome = shortcut.run(name, s, || {
+                    self.check()?;
+                    if offline() || unsafe { earshot_clipboard() } != clipboard {
+                        return Err("Settings or clipboard changed.".into());
                     }
-                    if let Some(status) =
-                        child.try_wait().map_err(|_| "Shortcut status unknown.")?
-                    {
-                        if !status.success() {
-                            return Err("Shortcut failed.".into());
-                        }
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(25));
+                    Ok(())
+                })?;
+                if outcome != Outcome::Dispatched {
+                    return Ok(outcome);
                 }
             }
             Capture {
@@ -1433,6 +1426,6 @@ impl Desktop for Mac {
             self.prior.push_str(" · ");
         }
         self.prior.push_str("Sent");
-        Ok(())
+        Ok(Outcome::Dispatched)
     }
 }

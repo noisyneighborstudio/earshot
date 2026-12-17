@@ -145,14 +145,15 @@ impl<D: Desktop, P: Fn() -> f64> Desktop for CheckedScroll<'_, D, P> {
     fn review(&mut self, step: &ActionStep, s: &Session, index: usize) -> Result<(), String> {
         self.inner.review(step, s, index)
     }
-    fn dispatch(&mut self, step: &ActionStep, s: &Session) -> Result<(), String> {
-        self.inner.dispatch(step, s)
-    }
-    fn after_dispatch(&mut self, s: &Session) -> Outcome {
-        match self.verify(s) {
+    fn dispatch(&mut self, step: &ActionStep, s: &Session) -> Result<Outcome, String> {
+        let result = self.inner.dispatch(step, s)?;
+        if !matches!(result, Outcome::Dispatched | Outcome::Completed) {
+            return Ok(result);
+        }
+        Ok(match self.verify(s) {
             Ok(()) => Outcome::Completed,
             Err(reason) => Outcome::Unverified(reason),
-        }
+        })
     }
 }
 
@@ -185,9 +186,9 @@ mod tests {
             }
             Ok(())
         }
-        fn dispatch(&mut self, _: &ActionStep, _: &Session) -> Result<(), String> {
+        fn dispatch(&mut self, _: &ActionStep, _: &Session) -> Result<Outcome, String> {
             self.sent += 1;
-            Ok(())
+            Ok(Outcome::Dispatched)
         }
         fn wait(&mut self, s: &Session, _: u64) {
             if self.cancel {

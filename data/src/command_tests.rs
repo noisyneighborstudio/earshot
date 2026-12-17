@@ -4,6 +4,7 @@ use super::*;
 struct FakeDesktop {
     sent: Vec<ActionStep>,
     fail: bool,
+    uncertain: bool,
     changed: bool,
     switch_at_review: bool,
     cancel_at_review: bool,
@@ -18,12 +19,14 @@ impl Desktop for FakeDesktop {
             Ok(())
         }
     }
-    fn dispatch(&mut self, step: &ActionStep, _: &Session) -> Result<(), String> {
+    fn dispatch(&mut self, step: &ActionStep, _: &Session) -> Result<Outcome, String> {
         self.sent.push(step.clone());
         if self.fail {
             Err("Denied".into())
+        } else if self.uncertain {
+            Ok(Outcome::Unverified("Check manually.".into()))
         } else {
-            Ok(())
+            Ok(Outcome::Dispatched)
         }
     }
     fn review(&mut self, _: &ActionStep, s: &Session, _: usize) -> Result<(), String> {
@@ -55,6 +58,25 @@ fn failing_first_step_prevents_second() {
     assert_eq!(desktop.sent, [key()]);
     assert_eq!(report, [Outcome::Failed("Denied".into())]);
 }
+#[test]
+fn shortcuts_require_review_and_an_uncertain_launch_stops_the_workflow() {
+    let shortcut = ActionStep::Shortcut("Synthetic".into());
+    let mut desktop = FakeDesktop {
+        uncertain: true,
+        ..Default::default()
+    };
+    let report = run(
+        &Session::new(),
+        &mut desktop,
+        &[shortcut.clone(), key()],
+        false,
+        |_| {},
+    );
+    assert_eq!(desktop.reviews, 1);
+    assert_eq!(desktop.sent, [shortcut]);
+    assert!(matches!(&report[..], [Outcome::Unverified(_)]));
+}
+
 #[test]
 fn escape_during_wait_prevents_later_input() {
     let mut desktop = FakeDesktop {
@@ -396,9 +418,9 @@ fn missing_control_stops_before_typing() {
         fn review(&mut self, _: &ActionStep, _: &Session, _: usize) -> Result<(), String> {
             Ok(())
         }
-        fn dispatch(&mut self, step: &ActionStep, _: &Session) -> Result<(), String> {
+        fn dispatch(&mut self, step: &ActionStep, _: &Session) -> Result<Outcome, String> {
             assert_eq!(*step, key());
-            Ok(())
+            Ok(Outcome::Dispatched)
         }
     }
     let report = run(
@@ -429,7 +451,7 @@ fn stop_interrupts_real_wait_without_polling_the_store() {
         fn review(&mut self, _: &ActionStep, _: &Session, _: usize) -> Result<(), String> {
             panic!("unexpected review")
         }
-        fn dispatch(&mut self, _: &ActionStep, _: &Session) -> Result<(), String> {
+        fn dispatch(&mut self, _: &ActionStep, _: &Session) -> Result<Outcome, String> {
             panic!("late input")
         }
     }
