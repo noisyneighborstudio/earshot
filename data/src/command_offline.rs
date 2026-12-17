@@ -232,10 +232,11 @@ pub(super) fn execute(
             if !unsafe { earshot_group(1) && earshot_screen_access() } {
                 return Err("Enable Local capture and allow screen access.".into());
             }
+            let source = CaptureSource::bind(target, s, false)?;
             let app = Mac::bound(target.clone(), "")?;
-            approve_once(s,&format!("Describe the {} window with SmolVLM on this Mac? No network, clipboard or saved screenshot.",app.app),||app.check())?;
+            approve_once(s,&format!("Describe the {} window with SmolVLM on this Mac? No network, clipboard or saved screenshot.",app.app),||source.check())?;
             owned(s.id, |st| panel(st, 3, "Describing window locally…"));
-            let (_preview, png) = vision::local_frame(s, target, [0; 4])?;
+            let (_preview, png) = vision::local_frame(s, &source, [0; 4])?;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(png.as_bytes())
                 .map_err(|_| "Invalid capture.")?;

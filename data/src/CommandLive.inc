@@ -257,7 +257,7 @@ static ESLive *testLive;
 
 // Called on the command worker. 45 seconds is an upper bound inside the
 // overall command deadline, including connection and microphone startup.
-int earshot_live(uint64_t owner, void *target, const char *approvedPNG) {
+int earshot_live(uint64_t owner, void *source, const char *approvedPNG) {
     @autoreleasepool {
         if (!earshot_active(owner) || !earshot_group(9) || earshot_group(8))
             return -1;
@@ -294,7 +294,7 @@ int earshot_live(uint64_t owner, void *target, const char *approvedPNG) {
         @try {
             while (live.active && !live.ready && NSProcessInfo.processInfo.systemUptime - live.started < 8)
                 [NSThread sleepForTimeInterval:0.025];
-            if (!live.active || !live.ready || (live.sharing && !earshot_matches(target, NULL)))
+            if (!live.active || !live.ready || (live.sharing && !earshot_source_valid(source)))
                 return -1;
             __block BOOL visible = NO;
             dispatch_sync(dispatch_get_main_queue(), ^{
@@ -311,7 +311,7 @@ int earshot_live(uint64_t owner, void *target, const char *approvedPNG) {
             if (![live startMic])
                 return -3;
             if (live.sharing) {
-                if (!earshot_matches(target, NULL))
+                if (!earshot_source_valid(source))
                     return -1;
                 [live sendImage:@(approvedPNG)];
             }
@@ -328,7 +328,7 @@ int earshot_live(uint64_t owner, void *target, const char *approvedPNG) {
                     live.secondsLeft = (NSUInteger)ceil(remaining);
                     if (now >= updateAt) {
                         updateAt = now + 0.2;
-                        if (live.sharing && !earshot_matches(target, NULL)) {
+                        if (live.sharing && !earshot_source_valid(source)) {
                             [live fail];
                             break;
                         }
@@ -341,12 +341,12 @@ int earshot_live(uint64_t owner, void *target, const char *approvedPNG) {
                     }
                     if (live.sharing && now >= next) {
                         next = now + 5;
-                        char *png = earshot_frame(target, owner, 0, 0, 0, 0);
+                        char *png = earshot_frame(source, owner, 0, 0, 0, 0);
                         if (!png) {
                             [live fail];
                             break;
                         }
-                        if (live.sharing && live.active && earshot_matches(target, NULL))
+                        if (live.sharing && live.active && earshot_source_valid(source))
                             [live sendImage:@(png)];
                         else
                             earshot_hide_preview(owner);

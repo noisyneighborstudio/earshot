@@ -6,10 +6,10 @@ use super::{
 };
 
 extern "C" {
-    fn earshot_live(id: u64, target: *mut c_void, png: *const c_char) -> i32;
+    fn earshot_live(id: u64, source: *mut c_void, png: *const c_char) -> i32;
     fn earshot_read_text(png: *const c_char, session: u64) -> *mut c_char;
     fn earshot_frame(
-        target: *mut c_void,
+        source: *mut c_void,
         session: u64,
         x: u32,
         y: u32,
@@ -71,12 +71,12 @@ impl Drop for Preview {
 
 pub(super) fn local_frame(
     s: &Session,
-    target: &Target,
+    source: &CaptureSource,
     rect: [u32; 4],
 ) -> Result<(Preview, CString), String> {
     let [x, y, w, h] = rect;
     let preview = Preview(s.id);
-    let ptr = unsafe { earshot_frame(target.0, s.id, x, y, w, h) };
+    let ptr = unsafe { earshot_frame(source.0, s.id, x, y, w, h) };
     if ptr.is_null() {
         return Err("Could not preview that window or crop. Nothing shared.".into());
     }
@@ -89,6 +89,7 @@ pub(super) fn read_local(s: &Session, target: Arc<Target>) -> Result<String, Str
     if !unsafe { earshot_group(1) && earshot_screen_access() } {
         return Err("Enable Local capture and grant screen access first.".into());
     }
+    let source = CaptureSource::bind(&target, s, false)?;
     let app = Mac::bound(target, "Read locally")?;
     approve_once(
         s,
@@ -96,10 +97,10 @@ pub(super) fn read_local(s: &Session, target: Arc<Target>) -> Result<String, Str
             "Read text from the {} window on this Mac? No provider, file or clipboard.",
             app.app
         ),
-        || app.check(),
+        || source.check(),
     )?;
     owned(s.id, |st| panel(st, 3, "Reading text on this Mac…"));
-    let (_preview, png) = local_frame(s, &app.target, [0; 4])?;
+    let (_preview, png) = local_frame(s, &source, [0; 4])?;
     let ptr = unsafe { earshot_read_text(png.as_ptr(), s.id) };
     if ptr.is_null() {
         return Err("No text detected or recognition stopped.".into());
@@ -121,23 +122,33 @@ pub(super) fn live(
     share: bool,
 ) -> Result<String, String> {
     let id = s.id;
-    let check = || {
+    let capture = if share {
+        if !unsafe { earshot_group(7) && earshot_group(1) && earshot_screen_access() } {
+            return Err("Enable Screen assistance and Local capture for window sharing.".into());
+        }
+        Some(CaptureSource::bind(
+            target.as_ref().ok_or("Missing window.")?,
+            s,
+            false,
+        )?)
+    } else {
+        None
+    };
+    let check = || -> Result<(), String> {
         if !s.active() || offline() || !unsafe { earshot_group(9) } {
             return Err("Live stopped.".into());
         }
-        if share
-            && (!unsafe { earshot_group(7) && earshot_group(1) && earshot_screen_access() }
-                || !target.as_ref().is_some_and(|t| t.valid()))
-        {
-            return Err(
-                "Window changed or unavailable. Enable Screen assistance and Local capture.".into(),
-            );
+        if let Some(source) = &capture {
+            if !unsafe { earshot_group(7) && earshot_group(1) && earshot_screen_access() } {
+                return Err("Window sharing is unavailable.".into());
+            }
+            source.check()?;
         }
         Ok(())
     };
     check()?;
     let mut frame = None;
-    if share {
+    if let Some(source) = &capture {
         let t = target.as_ref().ok_or("Missing window.")?;
         let app = Mac::bound(t.clone(), "")?.app;
         approve_once(
@@ -148,7 +159,7 @@ pub(super) fn live(
             check,
         )?;
         owned(id, |st| panel(st, 3, "Preparing Live preview…"));
-        frame = Some(local_frame(s, t, [0; 4])?);
+        frame = Some(local_frame(s, source, [0; 4])?);
         let message=format!("Share this {app} window with OpenAI at api.openai.com every five seconds for up to 45 seconds? Future changes will also be visible. Stop sharing at any time.");
         approve_once(s, &message, check)?;
     }
@@ -165,7 +176,7 @@ pub(super) fn live(
     let elapsed = unsafe {
         earshot_live(
             id,
-            target.as_ref().map_or(std::ptr::null_mut(), |t| t.0),
+            capture.as_ref().map_or(std::ptr::null_mut(), |t| t.0),
             frame
                 .as_ref()
                 .map_or(std::ptr::null(), |(_, png)| png.as_ptr()),
@@ -195,7 +206,7 @@ pub(super) fn observe(
     let (request, source) = parse(raw)?;
     let question = chat.start(&request)?;
     let app = Mac::bound(target.clone(), "")?.app;
-    let check = || {
+    let check = || -> Result<(), String> {
         if target.valid() && s.active() {
             Ok(())
         } else {
@@ -213,6 +224,11 @@ pub(super) fn observe(
             if !chat.verified_image(verified) {
                 return Err("First run /test PROVIDER MODEL image for this model.".into());
             }
+            let source = CaptureSource::bind(target, s, false)?;
+            let check = || {
+                check()?;
+                source.check()
+            };
             let region = if w == 0 {
                 "window".to_owned()
             } else {
@@ -223,7 +239,7 @@ pub(super) fn observe(
             );
             approve_once(s, &message, check)?;
             owned(id, |st| panel(st, 3, "Preparing a local preview…"));
-            let (preview, png) = local_frame(s, target, [x, y, w, h])?;
+            let (preview, png) = local_frame(s, &source, [x, y, w, h])?;
             approve_once(
                 s,
                 &format!("Send this preview of the {app} {region} with your question?\n{review}"),

@@ -25,10 +25,11 @@ use std::{
 extern "C" {
     fn earshot_expected_field(old: *mut c_void, new: *mut c_void, name: *const c_char) -> bool;
     fn earshot_screen_access() -> bool;
+    fn earshot_capture_source(target: *mut c_void, session: u64, display: bool) -> *mut c_void;
+    fn earshot_source_valid(source: *mut c_void) -> bool;
     fn earshot_screen(
-        target: *mut c_void,
+        source: *mut c_void,
         session: u64,
-        display: bool,
         seconds: i32,
         x: u32,
         y: u32,
@@ -1012,6 +1013,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                 choices,
                 expected_field: None,
                 clipboard: None,
+                capture: None,
             };
             let review = unsafe { earshot_review_all() } || !plan.navigation;
             let report = run(&session, &mut desktop, &plan.steps, review, |r| {
@@ -1042,7 +1044,33 @@ fn show_progress(id: u64, report: &[Outcome]) {
     });
 }
 
+struct CaptureSource(*mut c_void);
+impl CaptureSource {
+    fn bind(target: &Target, session: &Session, display: bool) -> Result<Self, String> {
+        let ptr = unsafe { earshot_capture_source(target.0, session.id, display) };
+        if ptr.is_null() {
+            return Err(
+                "Cannot identify a unique capture source. Check focus and screen access.".into(),
+            );
+        }
+        Ok(Self(ptr))
+    }
+    fn check(&self) -> Result<(), String> {
+        if unsafe { earshot_source_valid(self.0) } {
+            Ok(())
+        } else {
+            Err("The approved window or display changed.".into())
+        }
+    }
+}
+impl Drop for CaptureSource {
+    fn drop(&mut self) {
+        unsafe { earshot_release(self.0) }
+    }
+}
+
 struct Mac {
+    capture: Option<CaptureSource>,
     target: Arc<Target>,
     app: String,
     bundle: String,
@@ -1068,6 +1096,7 @@ impl Mac {
             choices: None,
             expected_field: None,
             clipboard: None,
+            capture: None,
         })
     }
 
@@ -1135,6 +1164,9 @@ fn approve_once(
 }
 impl Desktop for Mac {
     fn check(&self) -> Result<(), String> {
+        if let Some(source) = &self.capture {
+            return source.check();
+        }
         if self.target.valid() {
             Ok(())
         } else {
@@ -1155,6 +1187,9 @@ impl Desktop for Mac {
                 "Screen Recording is off. Enable it for Earshot in System Settings to use capture."
                     .into(),
             ),
+            ActionStep::Capture { display, .. } => {
+                self.capture = Some(CaptureSource::bind(&self.target, s, *display)?);
+            }
             ActionStep::Pointer(_) => {
                 self.check()?;
                 let items = unsafe { earshot_pointer(self.target.0) };
@@ -1351,24 +1386,14 @@ impl Desktop for Mac {
                 }
             }
             Capture {
-                display,
-                seconds,
-                region,
+                seconds, region, ..
             } => {
+                let source = self.capture.take().ok_or("Missing capture source.")?;
+                source.check()?;
                 let [x, y, w, h] = region.unwrap_or_default().map(u32::from);
                 let clipboard = stamp.ok_or("Approval required.")?;
                 if !unsafe {
-                    earshot_screen(
-                        self.target.0,
-                        s.id,
-                        *display,
-                        *seconds as i32,
-                        x,
-                        y,
-                        w,
-                        h,
-                        clipboard,
-                    )
+                    earshot_screen(source.0, s.id, *seconds as i32, x, y, w, h, clipboard)
                 } {
                     return Err("Capture stopped or failed. Check the source, Screen Recording access and Movies folder. Clips need macOS 15.".into());
                 }
