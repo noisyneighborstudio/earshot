@@ -55,6 +55,7 @@ extern "C" {
     fn earshot_matches(t: *mut c_void, path: *const c_char) -> bool;
     fn earshot_release(t: *mut c_void);
     fn earshot_pid(t: *mut c_void) -> i32;
+    fn earshot_window_title(t: *mut c_void) -> *mut c_char;
     fn earshot_clipboard() -> i64;
     fn earshot_input(
         t: *mut c_void,
@@ -134,6 +135,16 @@ impl Target {
     fn capture() -> Option<Arc<Self>> {
         let ptr = unsafe { earshot_capture() };
         (!ptr.is_null()).then(|| Arc::new(Self(ptr)))
+    }
+    fn window_label(&self) -> String {
+        let ptr = unsafe { earshot_window_title(self.0) };
+        if ptr.is_null() {
+            return "Untitled window".into();
+        }
+        let title = unsafe { CStr::from_ptr(ptr) }.to_string_lossy();
+        let label = format!("{title:?}");
+        unsafe { libc::free(ptr.cast()) };
+        label
     }
     fn valid(&self) -> bool {
         unsafe { earshot_matches(self.0, std::ptr::null()) }
@@ -1064,18 +1075,26 @@ impl Mac {
         let clipboard = unsafe { earshot_clipboard() };
         self.clipboard = Some(clipboard);
         let effect = if let Some(c) = &self.choices {
+            c.check()?;
+            if !unsafe { vision::earshot_outline(self.target.0, c.items, c.index, s.id) } {
+                return Err("Control changed or obscured. Choose it manually.".into());
+            }
             format!("{} · {:?}", description, c.label)
         } else {
             description
         };
-        let message = format!(
-            "{} · Step {} · {}\n{}",
+        let mut message = format!(
+            "{} · {} · Step {}\n",
             self.app,
+            self.target.window_label(),
             index + 1,
-            self.prior,
-            effect
         );
-        approve_once(s, &message, || {
+        if !self.prior.is_empty() {
+            message.push_str(&self.prior);
+            message.push_str(" · ");
+        }
+        message.push_str(&effect);
+        let result = approve_once(s, &message, || {
             self.check()?;
             if let Some(choice) = &self.choices {
                 choice.check()?;
@@ -1084,7 +1103,11 @@ impl Mac {
                 return Err("Clipboard changed.".into());
             }
             Ok(())
-        })
+        });
+        if self.choices.is_some() {
+            unsafe { earshot_hide_marks(s.id) }
+        }
+        result
     }
 }
 
@@ -1370,7 +1393,10 @@ impl Desktop for Mac {
             }
             Mark(_) | WaitForControl(_) | ExpectControl(_) | Wait(_) => unreachable!(),
         }
-        self.prior.push_str("Sent · ");
+        if !self.prior.is_empty() {
+            self.prior.push_str(" · ");
+        }
+        self.prior.push_str("Sent");
         Ok(())
     }
 }

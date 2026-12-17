@@ -17,7 +17,12 @@ extern "C" {
         height: u32,
     ) -> *mut c_char;
     pub(super) fn earshot_hide_preview(session: u64);
-    fn earshot_outline(target: *mut c_void, items: *mut c_void, index: u32, session: u64) -> bool;
+    pub(super) fn earshot_outline(
+        target: *mut c_void,
+        items: *mut c_void,
+        index: u32,
+        session: u64,
+    ) -> bool;
 }
 
 enum Source {

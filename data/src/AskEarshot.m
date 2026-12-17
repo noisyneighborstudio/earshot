@@ -98,6 +98,16 @@ bool earshot_matches(void *target, const char *path) {
     }
 }
 int earshot_pid(void *target) { return [((__bridge NSArray *)target)[0] intValue]; }
+// Use only the title already retained at invocation. It stays in local review.
+char *earshot_window_title(void *target) {
+    @autoreleasepool {
+        NSArray *snapshot = (__bridge NSArray *)target;
+        NSString *title = snapshot.count >= 8 ? snapshot[6] : nil;
+        if (![title isKindOfClass:NSString.class] || !title.length)
+            return NULL;
+        return strdup(title.UTF8String);
+    }
+}
 long earshot_clipboard(void) {
     @autoreleasepool {
         return NSPasteboard.generalPasteboard.changeCount;

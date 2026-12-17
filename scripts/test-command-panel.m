@@ -143,10 +143,13 @@ int main(void) {
         testScrollContext(a);
         NSTextField *field = [NSTextField new];
         [a.contentView addSubview:field];
-        fixtureFocus = @[ @123, @"fixture", a, field, @"", NSNull.null ];
+        fixtureFocus = @[ @123, @"fixture", a, field, @"", NSNull.null, @"Sample A" ];
         uint64_t invocation = earshot_invocation();
         void *initial = earshot_capture_invocation(invocation);
         assert(initial && earshot_matches(initial, NULL));
+        char *title = earshot_window_title(initial);
+        assert(title && [@(title) isEqual:@"Sample A"]);
+        free(title);
         NSArray *original = fixtureFocus;
         fixtureFocus = @[ @456, @"other", b, field, @"", NSNull.null ];
         assert(!earshot_capture_invocation(invocation));
@@ -256,9 +259,11 @@ int main(void) {
             drain();
         }
         assert(visible == 74);
-        fixtureFocus = @[ @123, @"fixture", b, field, @"", NSNull.null ];
+        fixtureFocus = @[ @123, @"fixture", b, field, @"", NSNull.null, @"Sample A" ];
         assert(!earshot_matches(target, NULL));
-        fixtureFocus = @[ @123, @"fixture", a, [NSTextField new], @"", NSNull.null ];
+        fixtureFocus = @[ @123, @"fixture", a, field, @"", NSNull.null, @"Sample B" ];
+        assert(!earshot_matches(target, NULL));
+        fixtureFocus = @[ @123, @"fixture", a, [NSTextField new], @"", NSNull.null, @"Sample A" ];
         assert(!earshot_matches(target, NULL));
         fixtureFocus = nil;
         assert(!earshot_matches(target, NULL));
