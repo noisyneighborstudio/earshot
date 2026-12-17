@@ -40,7 +40,7 @@ Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the inten
 
 **Optional groups start off.** Control targeting uses Accessibility labels and bounds. Try “show numbers” and then “click two” within 20 seconds. “Point to Search” only highlights. A click at the pointer also requires a verifiable, named control. Use the app directly if Earshot cannot identify it.
 
-Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Stop discards the pending clip.
+Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Earshot keeps the capture source fixed through review. Reopen the bar if you move or resize the window. Stop discards the pending clip. Earshot checks that the finished file has video and no audio before moving it to Movies.
 
 ### Offline commands and languages
 
