@@ -151,12 +151,18 @@ if __name__ == "__main__":
         subprocess.run([
             "xcrun", "clang", "-mmacosx-version-min=14.0", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
             "-framework", "ServiceManagement", "-framework", "Security", "-framework", "Vision", "-framework", "AVFoundation",
-            Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
+            "-framework", "CoreMedia", Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
         ], check=True)
-        subprocess.run([
+        offline_fixture = [
             "sandbox-exec", "-p", '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))',
             fixture, "-AskOffline", "YES",
-        ], check=True, timeout=20)
+        ]
+        subprocess.run(offline_fixture, check=True, timeout=20)
+        with tempfile.TemporaryDirectory(dir=directory) as capture_dir:
+            subprocess.run(
+                offline_fixture, env=dict(os.environ, EARSHOT_CAPTURE_FIXTURE=capture_dir),
+                check=True, timeout=30,
+            )
         subprocess.run([
             "bun", Path(__file__).with_name("test-command-live.ts"), fixture,
         ], check=True, timeout=30)

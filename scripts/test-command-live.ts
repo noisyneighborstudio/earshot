@@ -1,8 +1,8 @@
-// Test both user Stop and provider disconnect against a real loopback socket.
+// Test user Stop, provider disconnect and focus loss over a real loopback socket.
 // The native EARSHOT_TEST build replaces the microphone and window with fixed bytes.
 import assert from "node:assert/strict";
 
-for (const disconnect of [false, true]) {
+for (const reason of ["stop", "disconnect", "switch"]) {
   let opened = 0, closed = 0;
   const events: string[] = [];
   const server = Bun.serve({
@@ -30,7 +30,7 @@ for (const disconnect of [false, true]) {
         } else if (event.type === "input_audio_buffer.append") {
           assert.equal(event.audio, "YWI=");
           ws.send(JSON.stringify({ type: "response.output_text.delta", delta: "click Send" }));
-          if (disconnect) setTimeout(() => ws.close(), 50);
+          if (reason === "disconnect") setTimeout(() => ws.close(), 50);
         }
       },
       close() { closed++; },
@@ -41,7 +41,8 @@ for (const disconnect of [false, true]) {
       env: {
         ...process.env,
         EARSHOT_LIVE_FIXTURE: String(server.port),
-        EARSHOT_DISCONNECT: disconnect ? "1" : undefined,
+        EARSHOT_DISCONNECT: reason === "disconnect" ? "1" : undefined,
+        EARSHOT_SWITCH: reason === "switch" ? "1" : undefined,
       },
       stdout: "inherit", stderr: "inherit",
     });
