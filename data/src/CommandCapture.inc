@@ -97,8 +97,57 @@ static bool recordClip(void *target, SCContentFilter *filter, SCStreamConfigurat
 }
 
 bool earshot_screen_access(void) { return CGPreflightScreenCaptureAccess(); }
-bool earshot_screen(void *target, uint64_t session, bool display, int seconds, unsigned x, unsigned y,
-                    unsigned width, unsigned height, long clipboard) {
+// A preview is local and transient. Approval is for the same encoded PNG
+// shown here. It never enters the pasteboard, a file, or a meeting recording.
+static NSPanel *imagePreview;
+static uint64_t previewOwner;
+
+void earshot_hide_preview(uint64_t session) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (session && session != previewOwner)
+          return;
+      [imagePreview orderOut:nil];
+      imagePreview = nil;
+      previewOwner = 0;
+    });
+}
+
+static BOOL showPreview(NSData *png, uint64_t session) {
+    NSImage *image = [[NSImage alloc] initWithData:png];
+    if (!image || !bar || !earshot_active(session))
+        return NO;
+    NSRect area = (bar.screen ?: NSScreen.mainScreen).visibleFrame;
+    CGFloat below = NSMinY(bar.frame) - NSMinY(area);
+    CGFloat above = NSMaxY(area) - NSMaxY(bar.frame);
+    CGFloat height = MIN(600, MAX(above, below) - 18);
+    if (height < 100)
+        return NO;
+    CGFloat width = MIN(900, area.size.width);
+    NSRect frame =
+        NSMakeRect(NSMidX(area) - width / 2,
+                   above > below ? NSMaxY(bar.frame) + 8 : NSMinY(bar.frame) - height - 8, width, height);
+    [imagePreview orderOut:nil];
+    imagePreview = [[NSPanel alloc]
+        initWithContentRect:frame
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    imagePreview.ignoresMouseEvents = YES;
+    imagePreview.hidesOnDeactivate = NO;
+    imagePreview.level = NSFloatingWindowLevel;
+    imagePreview.sharingType = NSWindowSharingNone;
+    NSImageView *view = [NSImageView imageViewWithImage:image];
+    view.imageScaling = NSImageScaleProportionallyUpOrDown;
+    view.frame = imagePreview.contentView.bounds;
+    [imagePreview.contentView addSubview:view];
+    previewOwner = session;
+    [imagePreview orderFrontRegardless];
+    [imagePreview displayIfNeeded];
+    return imagePreview.visible;
+}
+
+static bool captureScreen(void *target, uint64_t session, bool display, int seconds, unsigned x, unsigned y,
+                          unsigned width, unsigned height, long clipboard, char **preview) {
     @autoreleasepool {
         if (!earshot_active(session) || !earshot_screen_access())
             return false;
@@ -159,6 +208,13 @@ bool earshot_screen(void *target, uint64_t session, bool display, int seconds, u
             config.width = width;
             config.height = height;
         }
+        if (preview) {
+            CGFloat scale = MAX(config.width, config.height) / 1600.0;
+            if (scale > 1) {
+                config.width = MAX(1, round(config.width / scale));
+                config.height = MAX(1, round(config.height / scale));
+            }
+        }
         if (seconds) {
             if (@available(macOS 15.0, *)) {
                 return recordClip(target, filter, config, session, seconds);
@@ -176,6 +232,25 @@ bool earshot_screen(void *target, uint64_t session, bool display, int seconds, u
                                   }];
         if (!waitCapture(done, session, 5) || !image || !earshot_matches(target, NULL))
             return false;
+        if (preview) {
+            CGImageRef pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];
+            if (!pixels)
+                return false;
+            NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithCGImage:pixels];
+            NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            if (!png.length || png.length > 6 * 1024 * 1024)
+                return false;
+            __block BOOL visible = NO;
+            dispatch_sync(dispatch_get_main_queue(), ^{
+              visible = showPreview(png, session);
+            });
+            if (!visible || !earshot_active(session)) {
+                earshot_hide_preview(session);
+                return false;
+            }
+            *preview = strdup([png base64EncodedStringWithOptions:0].UTF8String);
+            return *preview != NULL;
+        }
         __block BOOL copied = NO;
         dispatch_sync(dispatch_get_main_queue(), ^{
           NSPasteboard *board = NSPasteboard.generalPasteboard;
@@ -186,4 +261,14 @@ bool earshot_screen(void *target, uint64_t session, bool display, int seconds, u
         });
         return copied;
     }
+}
+
+bool earshot_screen(void *target, uint64_t session, bool display, int seconds, unsigned x, unsigned y,
+                    unsigned width, unsigned height, long clipboard) {
+    return captureScreen(target, session, display, seconds, x, y, width, height, clipboard, NULL);
+}
+char *earshot_frame(void *target, uint64_t session, unsigned x, unsigned y, unsigned w, unsigned h) {
+    char *png = NULL;
+    captureScreen(target, session, false, 0, x, y, w, h, 0, &png);
+    return png;
 }

@@ -178,6 +178,23 @@ void earshot_mark(void *results, bool numbers, uint64_t owner) {
     });
 }
 
+// Resolve a label to the original retained control. This path can only
+// draw an outline. No selection is installed in the numbered click session.
+bool earshot_outline(void *target, void *results, unsigned index, uint64_t session) {
+    @autoreleasepool {
+        NSArray *item = choice(results, index);
+        NSArray *t = (__bridge NSArray *)target;
+        if (!item || ![item isEqual:describeControl(item[0], t[2])])
+            return false;
+        CGRect rect = [item[3] rectValue];
+        if (!hit(item, CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect))) ||
+            !earshot_matches(target, NULL) || !earshot_active(session))
+            return false;
+        earshot_mark((__bridge void *)@[ item ], false, session);
+        return true;
+    }
+}
+
 bool earshot_expected_field(void *old, void *fresh, const char *name) {
     @autoreleasepool {
         NSArray *a = (__bridge NSArray *)old;

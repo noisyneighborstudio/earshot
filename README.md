@@ -56,6 +56,13 @@ Enable **Text assistant** in the bar’s Settings menu. Use **Assistant setup** 
 - Use `/ask ollama MODEL QUESTION` or substitute another preset. Use **Reply** to continue without inspecting the desktop, or enter `/follow QUESTION` from the bar. Respond to numbered clarifications with `/choose N`. Up to four prior text exchanges stay in memory. Stop, Close, setup, a fresh request or switching providers clears them. Questions include the configured instructions. No meeting, summary, screen or clipboard contents are attached.
 - Only `/suggest PROVIDER MODEL REQUEST` allows a proposal. A second physical review is required for the exact key and target app. The only supported proposals are “find on page” in recognized browsers and “page up”, “page down”, “top” or “bottom”. Replies and clarification choices never run through command matching.
 
+### Read-only screen assistance
+
+Enable **Screen assistance** separately from **Text assistant**. Choose one of two requests. Each starts a new conversation. Follow-ups use the previous questions and model replies. They omit the original image and control list, though a reply can quote their contents.
+
+- To explain a window, also enable **Local capture**. Verify the exact provider and model with `/test PROVIDER MODEL image`, then use **Retry** and `/explain PROVIDER MODEL window QUESTION`. For a crop, replace `window` with `0,0,640,480` in window pixels. Approve local capture, inspect the preview, then approve sharing that PNG and question. Stop clears the model check. No clipboard or file is used.
+- To locate a control, also enable **Control targeting**. Use `/locate PROVIDER MODEL QUESTION` and review the list before sharing labels and your question. The model can suggest an outline on one of the listed controls. Earshot rechecks the control locally. This path shares no pixels and cannot click, type or create a numbered selection.
+
 See the [implementation and release checks](plans/computer-control-status.md) before testing on a real desktop.
 
 ## Summaries

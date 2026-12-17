@@ -14,7 +14,7 @@ void earshot_bar_action(int action, const char *text) {
     submittedAction = action;
     submitted = @(text);
 }
-bool earshot_active(uint64_t session) { return false; }
+bool earshot_active(uint64_t session) { return session == 95; }
 void earshot_prompt_visible(uint64_t ticket) { visible = ticket; }
 
 static void drain(void) {
@@ -40,10 +40,33 @@ int main(void) {
         assert(earshot_matches(target, NULL));
         assert(!earshot_screen(target, 1, false, 5, 0, 0, 0, 0, 0));
         assert(!waitCapture(dispatch_semaphore_create(0), 1, 5));
-        assert(!earshot_group(0) && !earshot_group(1) && !earshot_group(2) && !earshot_group(6));
+        assert(!earshot_group(0) && !earshot_group(1) && !earshot_group(2) && !earshot_group(6) &&
+               !earshot_group(7));
         earshot_panel(1, "Ready", "find on page", 0);
         drain();
         assert(bar.query.enabled && (bar.styleMask & NSWindowStyleMaskNonactivatingPanel));
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                           pixelsWide:32
+                                                                           pixelsHigh:32
+                                                                        bitsPerSample:8
+                                                                      samplesPerPixel:3
+                                                                             hasAlpha:NO
+                                                                             isPlanar:NO
+                                                                       colorSpaceName:NSDeviceRGBColorSpace
+                                                                          bytesPerRow:0
+                                                                         bitsPerPixel:0];
+        memset(bitmap.bitmapData, 0, bitmap.bytesPerRow * bitmap.pixelsHigh);
+        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        assert(!showPreview(png, 94));
+        assert(showPreview(png, 95));
+        assert(imagePreview.visible && imagePreview.ignoresMouseEvents &&
+               !NSIntersectsRect(bar.frame, imagePreview.frame));
+        earshot_hide_preview(94);
+        drain();
+        assert(imagePreview.visible);
+        earshot_hide_preview(95);
+        drain();
+        assert(!imagePreview);
         bar.query.stringValue = @"type 한글, 世界!";
         [bar submit:nil];
         assert(submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);

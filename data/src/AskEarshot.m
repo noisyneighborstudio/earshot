@@ -143,8 +143,10 @@ long earshot_drift(void) {
     }
 }
 static NSArray *groups(void) {
-    return
-        @[ @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing", @"AskMeetingDrafts" ];
+    return @[
+        @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing",
+        @"AskMeetingDrafts", @"AskVision"
+    ];
 }
 bool earshot_group(int group) {
     @autoreleasepool {
@@ -236,7 +238,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
     [_options addItemsWithTitles:@[
         @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
-        @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Assistant setup…", @"Launch at login"
+        @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Screen assistance",
+        @"Assistant setup…", @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);

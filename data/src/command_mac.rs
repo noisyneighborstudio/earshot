@@ -2,6 +2,8 @@
 mod assistant;
 #[path = "command_meeting.rs"]
 mod meeting;
+#[path = "command_vision.rs"]
+mod vision;
 use super::*;
 use crate::{
     macos_ffi as ffi,
@@ -176,6 +178,7 @@ pub(crate) struct Control {
     completed: String,
     practice_mic: bool,
     conversation: assistant::Conversation,
+    image_model: Option<(String, String)>,
     choices: Option<Choices>,
 }
 
@@ -275,6 +278,8 @@ fn finish_mode(st: &mut EarshotStore, text: &str, mode: i32) {
 pub(crate) fn stop(st: &mut EarshotStore, hide: bool) {
     st.control.more = None;
     st.control.conversation = Default::default();
+    st.control.image_model = None;
+    unsafe { vision::earshot_hide_preview(0) }
     st.control.choices = None;
     REVISION.fetch_add(1, SeqCst);
     unsafe { earshot_hide_marks(0) }
@@ -604,7 +609,10 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     } else {
         None
     };
+    let image_model = st.control.image_model.clone();
     let mut conversation = [
+        "/explain ",
+        "/locate ",
         "/ask ",
         "/suggest ",
         "/follow ",
@@ -636,7 +644,17 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     let message = probe.review();
                     approve_once(&session, &message, || Ok(()))?;
                     owned(id, |st| panel(st, 3, "Checking provider…"));
+                    if probe.image_model().is_some() {
+                        owned(id, |st| st.control.image_model = None);
+                    }
                     let result = probe.run(&session)?;
+                    if let Some(model) = probe.image_model() {
+                        owned(id, |st| {
+                            if session.active() {
+                                st.control.image_model = Some(model)
+                            }
+                        });
+                    }
                     owned(id, |st| {
                         finish(
                             st,
@@ -649,31 +667,42 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     });
                     return Ok(());
                 }
-                let question = chat.start(&raw)?;
-                let suggest = raw.starts_with("/suggest ");
-                let check = || {
-                    if suggest && !target.as_ref().is_some_and(|t| t.valid()) {
-                        return Err("A suggestion requires a safe, unchanged target.".into());
-                    }
-                    Ok(())
-                };
-                check()?;
-                let message = chat.review(&question);
-                approve_once(&session, &message, check)?;
-                check()?;
-                owned(id, |st| panel(st, 3, "Waiting for the model…"));
-                let answer = match chat.ask(&session, question)? {
-                    assistant::Response::Text(text) => format!("Model reply · {text}"),
-                    assistant::Response::Proposal(p) => {
-                        let target = target.ok_or("Missing target.")?;
-                        if !unsafe { earshot_group(p.group()) } {
-                            return Err("Command group disabled.".into());
+                let answer = if raw.starts_with("/locate ") || raw.starts_with("/explain ") {
+                    vision::observe(
+                        &mut chat,
+                        &raw,
+                        &session,
+                        target.as_ref().ok_or("No safe window.")?,
+                        image_model.as_ref(),
+                    )?
+                } else {
+                    let question = chat.start(&raw)?;
+                    let suggest = raw.starts_with("/suggest ");
+                    let check = || {
+                        if suggest && !target.as_ref().is_some_and(|t| t.valid()) {
+                            return Err("A suggestion requires a safe, unchanged target.".into());
                         }
-                        let mut desktop =
-                            Mac::bound(target, &format!("Model proposal · {}", p.name()))?;
-                        let step = p.step(&desktop.bundle)?;
-                        let report = run(&session, &mut desktop, &[step], true, |_| {});
-                        summarize(&report)
+                        Ok(())
+                    };
+                    check()?;
+                    let message = chat.review(&question);
+                    approve_once(&session, &message, check)?;
+                    check()?;
+                    owned(id, |st| panel(st, 3, "Waiting for the model…"));
+                    match chat.ask(&session, question, assistant::Attachment::None)? {
+                        assistant::Response::Point(_) => return Err("Unexpected point.".into()),
+                        assistant::Response::Text(text) => format!("Model reply · {text}"),
+                        assistant::Response::Proposal(p) => {
+                            let target = target.ok_or("Missing target.")?;
+                            if !unsafe { earshot_group(p.group()) } {
+                                return Err("Command group disabled.".into());
+                            }
+                            let mut desktop =
+                                Mac::bound(target, &format!("Model proposal · {}", p.name()))?;
+                            let step = p.step(&desktop.bundle)?;
+                            let report = run(&session, &mut desktop, &[step], true, |_| {});
+                            summarize(&report)
+                        }
                     }
                 };
                 owned(id, |st| {

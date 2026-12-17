@@ -150,6 +150,9 @@ enum Kind {
 }
 
 impl Probe {
+    pub(in super::super) fn image_model(&self) -> Option<(String, String)> {
+        matches!(self.kind, Kind::Image).then(|| (self.provider.base.clone(), self.model.clone()))
+    }
     pub(in super::super) fn parse(raw: &str) -> Result<Self, String> {
         let fields: Vec<_> = raw.split_whitespace().collect();
         let (name, model, kind) = match fields.as_slice() {
