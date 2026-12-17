@@ -626,7 +626,73 @@ pub(crate) mod imp {
         }
     }
 
+    #[test]
+    fn snapshot_on_worker_does_not_wait_for_or_query_hitoolbox() {
+        // The Rust test runner has no main run loop to populate the cache.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(fn_emoji_picker()).unwrap());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok(None));
+        assert!(FN_REFRESH_PENDING.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    // HIToolbox can assert on any other queue. Exact builds snapshots while
+    // holding the store lock, so never wait synchronously for the main queue.
+    static FN_EMOJI_CACHE: Mutex<Option<bool>> = Mutex::new(None);
+    static FN_REFRESH_PENDING: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    static FN_CHANGED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    pub fn set_fn_emoji_notifier(notify: impl Fn() + Send + Sync + 'static) {
+        let _ = FN_CHANGED.set(Box::new(notify));
+    }
+
     pub fn fn_emoji_picker() -> Option<bool> {
+        let cached = *FN_EMOJI_CACHE.lock().unwrap();
+        if !FN_REFRESH_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            unsafe {
+                dispatch_async_f(
+                    &raw const _dispatch_main_q,
+                    ptr::null_mut(),
+                    refresh_fn_emoji,
+                )
+            };
+        }
+        cached
+    }
+
+    unsafe extern "C" fn refresh_fn_emoji(_: *mut c_void) {
+        FN_REFRESH_PENDING.store(false, std::sync::atomic::Ordering::Release);
+        publish_fn_emoji();
+    }
+
+    fn publish_fn_emoji() {
+        let value = read_fn_emoji_on_main();
+        let old = std::mem::replace(&mut *FN_EMOJI_CACHE.lock().unwrap(), value);
+        if old != value {
+            if let Some(notify) = FN_CHANGED.get() {
+                notify();
+            }
+        }
+    }
+
+    pub fn set_fn_emoji_picker(show: bool) -> bool {
+        if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
+            return false;
+        }
+        let context = Box::into_raw(Box::new(show)).cast();
+        unsafe { dispatch_async_f(&raw const _dispatch_main_q, context, apply_fn_emoji) };
+        true
+    }
+
+    unsafe extern "C" fn apply_fn_emoji(context: *mut c_void) {
+        let show = *Box::from_raw(context.cast::<bool>());
+        if !update_fn_emoji_on_main(show) {
+            let _ = open_url_str("x-apple.systempreferences:com.apple.Keyboard-Settings.extension");
+        }
+        publish_fn_emoji();
+    }
+
+    fn read_fn_emoji_on_main() -> Option<bool> {
         let (get, _) = fn_usage_api()?;
         let _pool = AutoreleasePool::new();
         unsafe {
@@ -640,10 +706,7 @@ pub(crate) mod imp {
         }
     }
 
-    pub fn set_fn_emoji_picker(show: bool) -> bool {
-        if cfg!(test) || std::env::var_os("EXACT_AGENT").is_some() {
-            return false;
-        }
+    fn update_fn_emoji_on_main(show: bool) -> bool {
         let Some((_, update)) = fn_usage_api() else {
             return false;
         };
@@ -655,13 +718,13 @@ pub(crate) mod imp {
             {
                 return false;
             }
-            let Some(current) = fn_emoji_picker() else {
+            let Some(current) = read_fn_emoji_on_main() else {
                 return false;
             };
             if current != show {
                 update(if show { FN_EMOJI } else { FN_NOTHING });
             }
-            CFPreferencesAppSynchronize(app) != 0 && fn_emoji_picker() == Some(show)
+            CFPreferencesAppSynchronize(app) != 0 && read_fn_emoji_on_main() == Some(show)
         }
     }
 

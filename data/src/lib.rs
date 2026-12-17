@@ -586,7 +586,11 @@ impl EarshotData {
             return;
         }
         #[cfg(target_os = "macos")]
-        Self::refresh_audio_inputs(&store_arc);
+        {
+            let changed_fn = Arc::clone(&changed_arc);
+            macos_ffi::set_fn_emoji_notifier(move || Self::notify_changed(&changed_fn));
+            Self::refresh_audio_inputs(&store_arc);
+        }
         macos_speech::request_speech_authorization();
 
         macos_hud::set_action_handler(Self::hud_action_handler(&store_arc, &changed_arc));
