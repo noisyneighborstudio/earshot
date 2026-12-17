@@ -68,6 +68,7 @@ extern "C" {
         y: i32,
     ) -> bool;
     fn earshot_panel(mode: i32, message: *const c_char, guide: *const c_char, ticket: u64);
+    fn earshot_status(mode: i32, key: *const c_char, guide: *const c_char, seconds: i32);
     fn earshot_group(group: i32) -> bool;
     fn earshot_language(setting: i32) -> i32;
     fn earshot_review_all() -> bool;
@@ -322,23 +323,28 @@ extern "C" fn earshot_prompt_visible(ticket: u64) {
 }
 #[no_mangle]
 extern "C" fn earshot_countdown(id: u64, seconds: i32) {
-    owned(id, |st| {
-        panel(
-            st,
-            3,
-            &format!("Recording silently · {seconds} s left · Esc to discard"),
-        )
+    owned(id, |_| unsafe {
+        earshot_status(3, c"".as_ptr(), prepare_panel(3).as_ptr(), seconds);
     });
 }
+
+fn prepare_panel(mode: i32) -> &'static CStr {
+    static GUIDES: [OnceLock<CString>; 5] = [const { OnceLock::new() }; 5];
+    let selected = language(2);
+    VISIBLE.store(mode != 0, SeqCst);
+    GUIDES[selected as usize].get_or_init(|| CString::new(guide_for(selected).join("\n")).unwrap())
+}
+
+fn status(mode: i32, key: &'static str) {
+    let key = CString::new(key).unwrap();
+    unsafe { earshot_status(mode, key.as_ptr(), prepare_panel(mode).as_ptr(), 0) }
+}
+
 fn panel(st: &mut EarshotStore, mode: i32, text: &str) {
     display(st, mode, text, 0);
 }
 fn display(_st: &mut EarshotStore, mode: i32, text: &str, ticket: u64) {
-    static GUIDES: [OnceLock<CString>; 5] = [const { OnceLock::new() }; 5];
-    let selected = language(2);
-    let guide = GUIDES[selected as usize]
-        .get_or_init(|| CString::new(guide_for(selected).join("\n")).unwrap());
-    VISIBLE.store(mode != 0, SeqCst);
+    let guide = prepare_panel(mode);
     let msg = CString::new(text.replace('\0', "�")).unwrap();
     unsafe { earshot_panel(mode, msg.as_ptr(), guide.as_ptr(), ticket) }
 }
@@ -426,7 +432,7 @@ fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
             if !session.active() {
                 owned(session.id, |st| {
                     stop(st, false);
-                    panel(st, 4, "Command timed out. Reopen Ask Earshot to retry.");
+                    status(4, "Command timed out. Reopen Ask Earshot to retry.");
                 });
                 if let (Some(store), Some(changed)) = (LIVE_STORE.get(), LIVE_CHANGED.get()) {
                     EarshotData::drain_recorder_work(store, changed);
@@ -457,7 +463,7 @@ fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
                 } else {
                     "Try “find on page” or “scroll down”. Sensitive inputs require review. Esc stops."
                 };
-                panel(st, 1, hint);
+                status(1, hint);
             }
         });
     });
@@ -484,7 +490,7 @@ pub(crate) fn practice_mic(st: &mut EarshotStore, now_ms: f64, now: crate::cfa_d
     st.op_hotkey_event("ask_mic", "", now_ms, now);
     st.overlay.is_command = true;
     st.overlay.phase = OverlayPhase::HandsFree;
-    panel(st, 2, "Practice only · Say a command and press Finish.");
+    status(2, "Practice only · Say a command and press Finish.");
 }
 
 pub(crate) fn partial(st: &mut EarshotStore, text: &str) {
@@ -523,12 +529,12 @@ unsafe extern "C" fn earshot_bar_action(action: i32, text: *const c_char) {
             if st.overlay.is_command {
                 st.op_hotkey_event("finish", "", ms, now);
             } else if st.recorder.state == RecorderState::Recording {
-                panel(st, 1, "Meeting audio is active. Type a command.");
+                status(1, "Meeting audio is active. Type a command.");
             } else if st.overlay.phase == OverlayPhase::Idle {
                 st.op_hotkey_event("ask_mic", "", ms, now);
                 st.overlay.is_command = true;
                 st.overlay.phase = OverlayPhase::HandsFree;
-                panel(st, 2, "Listening… Press Finish to run.");
+                status(2, "Listening… Press Finish to run.");
             }
         }
         3 | 4 => stop(st, action == 4),
@@ -755,7 +761,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     DY.store(0, SeqCst);
     TOLERANCE.store(unsafe { earshot_drift() }, SeqCst);
     RUNNING.store(true, SeqCst);
-    panel(st, 3, "Checking target…");
+    status(3, "Checking target…");
     thread::spawn(move || {
         let id = session.id;
         let work = || -> Result<(), String> {
@@ -798,7 +804,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     let probe = assistant::Probe::parse(&raw)?;
                     let message = probe.review();
                     approve_once(&session, &message, || Ok(()))?;
-                    owned(id, |st| panel(st, 3, "Checking provider…"));
+                    owned(id, |_| status(3, "Checking provider…"));
                     if probe.image_model().is_some() {
                         owned(id, |st| st.control.image_model = None);
                     }
@@ -843,7 +849,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     let message = chat.review(&question);
                     approve_once(&session, &message, check)?;
                     check()?;
-                    owned(id, |st| panel(st, 3, "Waiting for the model…"));
+                    owned(id, |_| status(3, "Waiting for the model…"));
                     match chat.ask(&session, question, assistant::Attachment::None)? {
                         assistant::Response::Point(_) => return Err("Unexpected point.".into()),
                         assistant::Response::Text(text) => format!("Model reply · {text}"),

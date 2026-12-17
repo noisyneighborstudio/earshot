@@ -261,8 +261,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     return result;
 }
 
-#include "CommandProvider.inc"
 #include "CommandLanguages.inc"
+#include "CommandProvider.inc"
 
 static NSArray *settingsTitles(int language) {
     NSMutableArray *titles = [NSMutableArray array];
@@ -558,6 +558,17 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
                   showReviewPage(NO);
           }
         });
+    }
+}
+// Only trusted status strings take this path. Keep transcripts, questions,
+// answers, review payloads and application-provided labels verbatim.
+void earshot_status(int mode, const char *key, const char *guide, int seconds) {
+    @autoreleasepool {
+        NSString *message = seconds > 0
+            ? [NSString stringWithFormat:ui(@"Recording silently · %lu s left · Esc to discard"),
+                                         (unsigned long)seconds]
+            : ui(@(key));
+        earshot_panel(mode, message.UTF8String, guide, 0);
     }
 }
 #include "CommandControls.inc"

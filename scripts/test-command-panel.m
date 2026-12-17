@@ -387,6 +387,18 @@ int main(void) {
         assert(!waitCapture(dispatch_semaphore_create(0), 1, 5));
         assert(!earshot_group(0) && !earshot_group(1) && !earshot_group(2) && !earshot_group(6) &&
                !earshot_group(7));
+        // A transcript or approval can literally match an interface string.
+        // Only a status emitted by the app may be translated.
+        earshot_status(2, "Listening… Press Finish to run.", "", 0);
+        drain();
+        assert([bar.status.stringValue isEqual:ui(@"Listening… Press Finish to run.")]);
+        earshot_panel(2, "Listening… Press Finish to run.", "", 0);
+        drain();
+        assert([bar.status.stringValue isEqual:@"Listening… Press Finish to run."]);
+        earshot_status(3, "", "", 15);
+        drain();
+        NSString *countdown = [NSString stringWithFormat:ui(@"Recording silently · %lu s left · Esc to discard"), 15UL];
+        assert([bar.status.stringValue isEqual:countdown]);
         earshot_panel(1, "Ready", "find on page", 0);
         drain();
         assert(bar.query.enabled && (bar.styleMask & NSWindowStyleMaskNonactivatingPanel));
@@ -468,10 +480,11 @@ int main(void) {
         drain();
         assert(bar.query.enabled && !bar.replying && [bar.query.stringValue isEqual:@"Click Send"]);
         assert(submissions == 2 && submittedAction == 3);
-        earshot_panel(3, "Allow once", "", 73);
+        earshot_panel(3, "Remove settings", "", 73);
         assert(visible == 0);
         drain();
         assert(visible == 73 && !bar.query.enabled);
+        assert([bar.details.string isEqual:@"Remove settings"]);
         NSString *longReview = [@"Review this text carefully. " stringByPaddingToLength:900
                                                                              withString:@"More content. "
                                                                         startingAtIndex:0];

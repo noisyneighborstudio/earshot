@@ -41,21 +41,21 @@ static void setupAssistant(void) {
     if (getenv("EXACT_AGENT"))
         return;
     NSAlert *choose = [NSAlert new];
-    choose.messageText = @"Assistant setup";
-    choose.informativeText = @"Enter ollama, lmstudio, vllm, monstarx, openai, google, openrouter, vercel, "
-                             @"deepseek, trustedrouter or azure-RESOURCE.";
+    choose.messageText = ui(@"Assistant setup");
+    choose.informativeText = [NSString stringWithFormat:ui(@"Choose a provider.\n%@"),
+        @"ollama, lmstudio, vllm, monstarx, openai, google, openrouter, vercel, deepseek, trustedrouter, azure-RESOURCE"];
     NSTextField *name = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 360, 26)];
-    name.placeholderString = @"Provider name";
+    name.placeholderString = ui(@"Provider name");
     choose.accessoryView = name;
-    [choose addButtonWithTitle:@"Continue"];
-    [choose addButtonWithTitle:@"Cancel"];
+    [choose addButtonWithTitle:ui(@"Continue")];
+    [choose addButtonWithTitle:ui(@"Cancel")];
     choose.window.initialFirstResponder = name;
     if (choose.runModal != NSAlertFirstButtonReturn)
         return;
     char *url = earshot_provider_url(name.stringValue.UTF8String);
     NSAlert *alert = [NSAlert new];
     if (!url) {
-        alert.messageText = @"Unknown provider or invalid Azure resource name.";
+        alert.messageText = ui(@"Unknown provider or invalid Azure resource name.");
         [alert runModal];
         return;
     }
@@ -63,24 +63,22 @@ static void setupAssistant(void) {
     free(url);
     BOOL remote = [base hasPrefix:@"https://"];
     alert.messageText = base;
-    alert.informativeText = remote
-                                ? @"Leave the API key empty to keep it unchanged. Keys stay in Keychain. "
-                                  @"Instructions are saved in preferences and sent with each question."
-                                : @"Instructions are saved in preferences and sent with each question. "
-                                  @"Local servers may forward data.";
+    alert.informativeText = ui(remote
+        ? @"Leave the API key empty to keep it unchanged. Keys stay in Keychain. Instructions are saved in preferences and sent with each question."
+        : @"Instructions are saved in preferences and sent with each question. Local servers may forward data.");
     NSView *form = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 395, remote ? 68 : 30)];
     NSSecureTextField *key = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 39, 395, 26)];
-    key.placeholderString = @"New API key";
+    key.placeholderString = ui(@"New API key");
     if (remote)
         [form addSubview:key];
     NSTextField *instructions = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 395, 26)];
-    instructions.placeholderString = @"Optional instructions, up to 512 bytes";
+    instructions.placeholderString = ui(@"Optional instructions, up to 512 bytes");
     instructions.stringValue = [prefs() stringForKey:instructionKey(base)] ?: @"";
     [form addSubview:instructions];
     alert.accessoryView = form;
-    [alert addButtonWithTitle:@"Save"];
-    [alert addButtonWithTitle:@"Cancel"];
-    [alert addButtonWithTitle:@"Remove settings"];
+    [alert addButtonWithTitle:ui(@"Save")];
+    [alert addButtonWithTitle:ui(@"Cancel")];
+    [alert addButtonWithTitle:ui(@"Remove settings")];
     NSModalResponse result = alert.runModal;
     BOOL remove = result == NSAlertThirdButtonReturn;
     if (!remove && result != NSAlertFirstButtonReturn)
@@ -96,7 +94,7 @@ static void setupAssistant(void) {
          (!valid || [instructions.stringValue lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 512)) ||
         (remote && (remove || secret.length) && changeKey(base, remove ? nil : secret) != errSecSuccess)) {
         NSAlert *error = [NSAlert new];
-        error.messageText = @"Could not save changes. Check the key, instructions and Keychain access.";
+        error.messageText = ui(@"Could not save changes. Check the key, instructions and Keychain access.");
         [error runModal];
         return;
     }

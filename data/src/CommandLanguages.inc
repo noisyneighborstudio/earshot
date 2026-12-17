@@ -55,6 +55,67 @@ static NSDictionary *translations(void) {
           @"Live conversation" : @[ @"실시간 대화", @"实时对话", @"即時對話" ],
           @"Local model pilot" : @[ @"로컬 모델 시험판", @"本地模型试用", @"本機模型試用" ],
           @"Assistant setup…" : @[ @"도우미 설정…", @"助手设置…", @"助理設定…" ],
+          @"Assistant setup" : @[ @"도우미 설정", @"助手设置", @"助理設定" ],
+          @"Choose a provider.\n%@" : @[
+              @"서비스 제공업체를 선택하세요.\n%@", @"请选择服务提供商。\n%@", @"請選擇服務供應商。\n%@"
+          ],
+          @"Provider name" : @[ @"서비스 제공업체 이름", @"服务提供商名称", @"服務供應商名稱" ],
+          @"Continue" : @[ @"계속", @"继续", @"繼續" ],
+          @"Unknown provider or invalid Azure resource name." : @[
+              @"알 수 없는 서비스 제공업체이거나 Azure 리소스 이름이 올바르지 않습니다.",
+              @"未知的服务提供商或无效的 Azure 资源名称。", @"未知的服務供應商或無效的 Azure 資源名稱。"
+          ],
+          @"Leave the API key empty to keep it unchanged. Keys stay in Keychain. Instructions are saved in "
+          @"preferences and sent with each question." : @[
+              @"기존 API 키를 유지하려면 비워 두세요. 키는 키체인에 보관됩니다. 지침은 설정에 저장되며 질문할 때마다 전송됩니다.",
+              @"留空即可保留现有 API 密钥。密钥保存在钥匙串中。指令保存在偏好设置中，每次提问时都会发送。",
+              @"留空即可保留現有的 API 金鑰。金鑰儲存在鑰匙圈中。指示會儲存在偏好設定中，每次提問時都會傳送。"
+          ],
+          @"Instructions are saved in preferences and sent with each question. Local servers may forward data." : @[
+              @"지침은 설정에 저장되며 질문할 때마다 전송됩니다. 로컬 서버가 데이터를 다른 곳으로 보낼 수 있습니다.",
+              @"指令保存在偏好设置中，每次提问时都会发送。本地服务器可能会转发数据。",
+              @"指示會儲存在偏好設定中，每次提問時都會傳送。本機伺服器可能會轉送資料。"
+          ],
+          @"New API key" : @[ @"새 API 키", @"新 API 密钥", @"新 API 金鑰" ],
+          @"Optional instructions, up to 512 bytes" : @[
+              @"추가 지침(선택 사항, 최대 512바이트)", @"可选指令，最多 512 字节", @"選填指示，最多 512 位元組"
+          ],
+          @"Remove settings" : @[ @"설정 삭제", @"移除设置", @"移除設定" ],
+          @"Could not save changes. Check the key, instructions and Keychain access." : @[
+              @"변경 사항을 저장하지 못했습니다. 키, 지침 및 키체인 접근 권한을 확인하세요.",
+              @"无法保存更改。请检查密钥、指令和钥匙串访问权限。",
+              @"無法儲存變更。請檢查金鑰、指示和鑰匙圈存取權限。"
+          ],
+          @"No safe target. Check Accessibility and Input Monitoring, then reopen from a non-secure window." : @[
+              @"안전한 대상이 없습니다. 손쉬운 사용 및 입력 모니터링 권한을 확인한 후 보안 창이 아닌 곳에서 다시 여세요.",
+              @"没有安全的目标。请检查辅助功能和输入监控权限，然后从非安全窗口重新打开。",
+              @"沒有安全的目標。請檢查輔助使用和輸入監控權限，然後從非安全視窗重新開啟。"
+          ],
+          @"Try “find on page” or “scroll down”. Sensitive inputs require review. Esc stops." : @[
+              @"“find on page” 또는 “scroll down”을 입력해 보세요. 민감한 입력은 확인이 필요합니다. Esc로 중지합니다.",
+              @"试试“find on page”或“scroll down”。敏感输入需要确认。按 Esc 停止。",
+              @"試試「find on page」或「scroll down」。敏感輸入需要確認。按 Esc 停止。"
+          ],
+          @"Meeting audio is active. Type a command." : @[
+              @"회의 녹음 중입니다. 명령을 입력하세요.", @"正在录制会议音频。请键入命令。", @"正在錄製會議音訊。請鍵入指令。"
+          ],
+          @"Practice only · Say a command and press Finish." : @[
+              @"연습 전용 · 명령을 말한 후 완료를 누르세요.", @"仅供练习 · 说出命令后按完成。", @"僅供練習 · 說出指令後按完成。"
+          ],
+          @"Listening… Press Finish to run." : @[
+              @"듣는 중… 실행하려면 완료를 누르세요.", @"正在聆听… 按完成执行。", @"正在聆聽… 按完成執行。"
+          ],
+          @"Checking target…" : @[ @"대상 확인 중…", @"正在检查目标…", @"正在檢查目標…" ],
+          @"Checking provider…" : @[ @"서비스 확인 중…", @"正在检查服务提供商…", @"正在檢查服務供應商…" ],
+          @"Waiting for the model…" : @[ @"모델 응답 대기 중…", @"正在等待模型响应…", @"正在等候模型回應…" ],
+          @"Recording silently · %lu s left · Esc to discard" : @[
+              @"무음 녹화 중 · %lu초 남음 · Esc로 폐기", @"无声录屏中 · 剩余 %lu 秒 · 按 Esc 放弃",
+              @"無聲錄影中 · 剩餘 %lu 秒 · 按 Esc 放棄"
+          ],
+          @"Command timed out. Reopen Ask Earshot to retry." : @[
+              @"명령 시간이 초과되었습니다. Ask Earshot을 다시 열어 재시도하세요.",
+              @"命令超时。请重新打开 Ask Earshot 后重试。", @"指令逾時。請重新開啟 Ask Earshot 後再試一次。"
+          ],
           @"Launch at login" : @[ @"로그인 시 실행", @"登录时启动", @"登入時啟動" ],
           @"Ask Earshot languages" : @[ @"Ask Earshot 언어", @"Ask Earshot 语言", @"Ask Earshot 語言" ],
           @"Bar controls" : @[ @"명령 막대", @"命令栏界面", @"指令列介面" ],
