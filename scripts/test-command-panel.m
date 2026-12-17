@@ -4,11 +4,14 @@
 #import "../data/src/AskEarshot.m"
 #include <assert.h>
 
+char *earshot_provider_url(const char *name) { return NULL; }
+bool earshot_model_active(const void *session) { return false; }
 static NSString *submitted;
+static int submittedAction;
 void earshot_countdown(uint64_t session, int seconds) {}
 static uint64_t visible;
 void earshot_bar_action(int action, const char *text) {
-    assert(action == 1);
+    submittedAction = action;
     submitted = @(text);
 }
 bool earshot_active(uint64_t session) { return false; }
@@ -43,18 +46,38 @@ int main(void) {
         assert(bar.query.enabled && (bar.styleMask & NSWindowStyleMaskNonactivatingPanel));
         bar.query.stringValue = @"type 한글, 世界!";
         [bar submit:nil];
-        assert([submitted isEqual:@"type 한글, 世界!"]);
+        assert(submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);
         assert(!bar.visible && earshot_matches(target, NULL));
         earshot_panel(3, "Allow once", "", 73);
         assert(visible == 0);
         drain();
         assert(visible == 73 && !bar.query.enabled);
+        NSString *longReview = [@"Review this text carefully. " stringByPaddingToLength:900
+                                                                             withString:@"More content. "
+                                                                        startingAtIndex:0];
+        earshot_panel(3, longReview.UTF8String, "", 74);
+        drain();
+        assert(visible == 73 && !bar.reviewHint.hidden);
+        earshot_next_review(73);
+        drain();
+        assert(visible == 73);
+        for (int index = 0; index < 12 && visible != 74; index++) {
+            earshot_next_review(74);
+            drain();
+        }
+        assert(visible == 74);
         fixtureFocus = @[ @123, @"fixture", b, field, @"", NSNull.null ];
         assert(!earshot_matches(target, NULL));
         fixtureFocus = @[ @123, @"fixture", a, [NSTextField new], @"", NSNull.null ];
         assert(!earshot_matches(target, NULL));
         fixtureFocus = nil;
         assert(!earshot_matches(target, NULL));
+        earshot_panel(5, "Which?", "", 0);
+        drain();
+        assert(!bar.mic.enabled && bar.query.enabled);
+        bar.query.stringValue = @"click Send";
+        [bar submit:nil];
+        assert(submittedAction == 6 && [submitted isEqual:@"click Send"]);
         earshot_release(target);
         earshot_panel(0, "", "", 0);
         drain();

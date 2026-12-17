@@ -114,6 +114,9 @@ bool earshot_input(void *target, uint64_t session, int code, uint64_t flags, con
 }
 
 @interface ESAskPanel : NSPanel <NSWindowDelegate>
+@property BOOL replying;
+@property uint64_t ticket;
+@property NSTextField *reviewHint;
 @property NSTextField *query;
 @property NSTextField *status;
 @property NSButton *mic;
@@ -195,6 +198,8 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     return result;
 }
 
+#include "CommandProvider.inc"
+
 @implementation ESAskPanel
 - (BOOL)canBecomeKeyWindow {
     return YES;
@@ -231,7 +236,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
     [_options addItemsWithTitles:@[
         @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
-        @"Navigation", @"Browser keys", @"Editing", @"Launch at login"
+        @"Navigation", @"Browser keys", @"Editing", @"Assistant setup…", @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);
@@ -250,6 +255,11 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [self.contentView addSubview:_query];
     _run = [self button:@"Run" x:408 y:150 width:64 action:@selector(submit:)];
     _mic = [self button:@"Mic" x:472 y:150 width:76 action:@selector(microphone:)];
+    _reviewHint = [NSTextField labelWithString:@""];
+    _reviewHint.frame = NSMakeRect(18, 154, 524, 24);
+    _reviewHint.font = [NSFont boldSystemFontOfSize:14];
+    _reviewHint.hidden = YES;
+    [self.contentView addSubview:_reviewHint];
     _status = [NSTextField wrappingLabelWithString:@""];
     _status.frame = NSMakeRect(18, 62, 524, 78);
     _status.selectable = YES;
@@ -285,7 +295,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     NSString *value = _query.stringValue;
     _query.stringValue = @"";
     [self orderOut:nil];
-    earshot_bar_action(1, value.UTF8String);
+    earshot_bar_action(_replying ? 6 : 1, value.UTF8String);
 }
 - (void)microphone:(id)sender {
     earshot_bar_action(2, "");
@@ -306,6 +316,11 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
         return;
     }
     if (group == groups().count) {
+        earshot_bar_action(4, "");
+        setupAssistant();
+        return;
+    }
+    if (group == groups().count + 1) {
         SMAppService *service = SMAppService.mainAppService;
         NSError *error = nil;
         BOOL success = service.status == SMAppServiceStatusEnabled
@@ -352,7 +367,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     refreshShortcut();
 }
 - (void)help:(id)sender {
-    if (!_query.enabled)
+    if (!_query.enabled || _replying)
         return;
     NSString *query = _query.stringValue;
     NSMutableArray *lines = [NSMutableArray array];
@@ -364,7 +379,34 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
 }
 @end
 
-// Modes: hidden, editing, listening, executing, result.
+// Scrolling the desktop cancels a command. Page long reviews inside the
+// panel with a dedicated key and only arm approval after the last page.
+static void showReviewPage(BOOL next) {
+    [bar.details.layoutManager ensureLayoutForTextContainer:bar.details.textContainer];
+    NSRect view = bar.scroll.documentVisibleRect;
+    if (next) {
+        [bar.details scrollPoint:NSMakePoint(0, NSMinY(view) + MAX(1, NSHeight(view) - 22))];
+        view = bar.scroll.documentVisibleRect;
+    }
+    CGFloat bottom =
+        NSMaxY([bar.details.layoutManager usedRectForTextContainer:bar.details.textContainer]) +
+        bar.details.textContainerInset.height;
+    BOOL more = NSMaxY(view) + 0.5 < bottom;
+    bar.reviewHint.stringValue =
+        more ? @"⌥ ↓ to read more · Esc to stop" : @"⌥ Return to allow once · Esc to stop";
+    [bar displayIfNeeded];
+    if (!more)
+        earshot_prompt_visible(bar.ticket);
+}
+
+void earshot_next_review(uint64_t ticket) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (ticket && bar.ticket == ticket && bar.visible)
+          showReviewPage(YES);
+    });
+}
+
+// Modes: hidden, editing, listening, executing, result, text-only reply.
 void earshot_panel(int mode, const char *message, const char *guide, uint64_t ticket) {
     @autoreleasepool {
         NSString *text = @(message);
@@ -380,6 +422,9 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           if (!bar)
               bar = [ESAskPanel new];
           bar.guide = commands;
+          bar.ticket = ticket;
+          bar.reviewHint.hidden = !ticket;
+          bar.run.hidden = bar.mic.hidden = bar.query.hidden = ticket != 0;
           bar.status.stringValue = (mode == 1 && earshot_bar_key() == -1)
                                        ? @"Shortcut conflict. Choose another shortcut below."
                                        : text;
@@ -387,15 +432,19 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           bar.scroll.hidden = !ticket && text.length < 145;
           if (!bar.scroll.hidden) {
               bar.details.string = text;
-              [bar.details scrollRangeToVisible:NSMakeRange(0, 0)];
+              [bar.details scrollPoint:NSZeroPoint];
           }
-          bar.query.enabled = bar.run.enabled = mode == 1;
+          bar.query.enabled = bar.run.enabled = mode == 1 || mode == 5;
+          bar.replying = mode == 5;
+          bar.run.title = mode == 5 ? @"Reply" : @"Run";
+          bar.query.placeholderString =
+              mode == 5 ? @"Text follow-up or /choose N" : @"Type a command or search the guide";
           bar.mic.enabled = mode == 1 || mode == 2;
           bar.mic.title = mode == 2 ? @"Finish" : @"Mic";
           bar.mic.toolTip = @"On-device command recognition";
           bar.options.enabled = bar.policy.enabled = bar.drift.enabled = bar.shortcut.enabled = mode != 3;
           bar.status.selectable = mode != 3;
-          if (mode == 1) {
+          if (mode == 1 || mode == 5) {
               [bar setFrame:[bar constrainFrameRect:bar.frame toScreen:bar.screen ?: NSScreen.mainScreen]
                     display:NO];
               [bar makeKeyAndOrderFront:nil];
@@ -403,10 +452,8 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           } else {
               [bar resignKeyWindow];
               [bar orderFrontRegardless];
-              if (ticket) {
-                  [bar displayIfNeeded];
-                  earshot_prompt_visible(ticket);
-              }
+              if (ticket)
+                  showReviewPage(NO);
           }
         });
     }

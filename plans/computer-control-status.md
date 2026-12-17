@@ -10,15 +10,21 @@ This branch implements a development preview of the [macOS plan](computer-contro
 | 3 | Optional bounded AX scan, highlight, up to 48 numbered controls, 20-second expiry and single-use reviewed press | Check multi-display scaling, occlusion, control movement and same-app tab or window switches. No screenshot fallback. |
 | 4 | List, preview, edit, draft duplicate, confirmed delete and replay by phrase. Wait, type, expect, wait-for-control and click-by-name steps | Verify replay against real search controls. Accessibility names and writable attributes vary by app. |
 | 5 | Optional ScreenCaptureKit window/display capture, numeric window crops and silent clips to Movies | Test permission denial, actual image contents, clipboard replacement, interrupted startup, display removal, failed writes and stream cleanup. Clips use macOS 15+ recording output. |
-| 6 | Optional text-only loopback prototype with JSON answers and four exchanges. Physical review for each request. No executable model output. | Model discovery, capability checks, clarification and proposals, authenticated providers, vision consent and meeting drafts remain open. |
+| 6 | Optional text assistant with structured replies, scoped clarification, a text-only follow-up field, five reviewed proposals, local and HTTPS presets, Keychain configuration, discovery and per-model probes | Verify provider compatibility and Keychain behavior on a signed build. Vision consent and meeting drafts remain open. |
 | 7 | Bar mic requires Apple on-device support. Small Korean and Simplified/Traditional Chinese phrase pilots with tests | Native language review and localization, model packaging and qualification, offline vision, Whisper and live sessions remain open. No live mic or screen transport is enabled. |
 
 ## Verification record
 
 - `bun run setup`, `bun run verify`, `bun run build` and `python3 scripts/test-mac.py` passed on the development Mac. The packaged smoke test runs with `EXACT_AGENT=1`. Its separate AppKit fixture uses two disposable windows and substitutes focus data. It does not post input to other apps.
-- A loopback fixture verified that a model answer containing an imperative stays text and that changing providers clears history. The other command tests passed with outgoing connections denied using `sandbox-exec`.
+- Loopback fixtures verified that an imperative stays text, model IDs are filtered, redirects are rejected and Stop closes a stalled connection. The 19 other command tests passed with outgoing connections denied using `sandbox-exec`. The AppKit fixture checks that a follow-up uses the reply path and a long review stays unarmed until its final page.
 - The synthetic baseline used 200 alternating allowed and changed-target trials of “find on page” on a debug build. All 200 dispatch decisions matched the expected outcome. Median and p95 planning plus fake dispatch were 8.9 and 10.2 microseconds. Token invalidation was below timer resolution at the median and 42 ns at p95. These measurements exclude AX, Speech, AppKit, process scheduling and human review. Run `scripts/exact3.sh cargo test synthetic_command_baseline -- --nocapture` to repeat. Measure real invocation-to-dispatch and Escape-to-stop separately before release.
 - macOS reported no Accessibility or Input Monitoring access for the fixture process. The additional two-voice regression reported “Siri and Dictation are disabled” and was terminated after it stalled. Repeat the [local test call](../README.md#local-test-call) with system permissions enabled.
+
+## Provider qualification
+
+The preview uses [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and the [Gemini compatibility API](https://ai.google.dev/gemini-api/docs/openai). No account credentials were used in development tests. [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart) describes a separate authorization flow with Responses API scopes for ChatGPT plan usage. This preview only accepts provider API keys. Do not import credentials from other apps.
+
+With disposable credentials on a signed build, verify add, update, removal and isolation across destinations. Run discovery and each synthetic probe separately on the exact model. Check the provider’s request log for a single approved destination and no fallback. Confirm an ordinary question cannot request an input, then test “find on page” using `/suggest` and change windows during the second review. Check that Reply works with no new desktop access. Stop, reopen and verify the conversation is gone.
 
 ## Manual gate
 

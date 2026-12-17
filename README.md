@@ -34,7 +34,7 @@ Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the inten
 
 - Start in **Settings → Voice Commands → Practice** to try a command without desktop input. Test access, try “point to Search”, and cancel a simulated edit with Stop.
 - In Safari try “find on page”, then open the bar again and enter “type Hello, 世界!”. Try “scroll down” and “a little more” within 15 seconds. Use **Guide** with an empty field to browse, or type a word and select **Guide** to filter.
-- Read each review and press **Option-Return** to allow that step once. A review expires after 20 seconds. Choose **Ask for every input** to review even navigation. Escape stops a session and a second Escape hides the bar. The tray's **Stop command** is separate from stopping a meeting. Stop cannot undo a dispatched input or retract a request already sent.
+- Use **Option-Down** to page through a long review. On the last page, press **Option-Return** to allow that step once. A review expires after 20 seconds. Choose **Ask for every input** to review even navigation. Escape stops a session and a second Escape hides the bar. The tray's **Stop command** is separate from stopping a meeting. Stop cannot undo a dispatched input or retract a request already sent.
 - Use **Settings** on the bar to enable optional groups independently. The shortcut menu also offers **Option-Shift-K**. Use the left Option key if right Option is your dictation shortcut.
 - “List commands” shows saved names. “Preview command NAME”, “edit command NAME”, “duplicate command NAME” and “delete command NAME” open a preview or editor. Run a workflow by its saved phrase. A duplicate needs a new phrase. Deletion requires confirmation. Unknown step kinds stay outside the editable list.
 
@@ -42,7 +42,15 @@ Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the inten
 
 Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Stop discards the pending clip.
 
-Text assistant supports `/ask ollama MODEL QUESTION` on loopback port 11434 and `/ask lmstudio MODEL QUESTION` on port 1234. Use an installed model that supports JSON responses. `/follow QUESTION` includes up to four prior exchanges. Stop or a new `/ask` clears that history. Only text goes to the selected local service, which may have its own network access. Model output is displayed as text. It has no command execution path. No summary credentials, meeting content or screen data are attached.
+### Optional text assistant
+
+Enable **Text assistant** in the bar’s Settings menu. Use **Assistant setup** to save provider-specific instructions in preferences and a remote API key in the macOS Keychain. Leave the key blank to keep it, or use **Remove settings** to delete the key and instructions for that destination. Use the provider’s API key only in the secure field. Keep secrets out of instructions and questions.
+
+- Local presets use loopback. Choose `ollama` (11434), `lmstudio` (1234), `vllm` (8000) or `monstarx` (8080). A local server may forward data. Check its configuration before asking a question.
+- HTTPS presets are `openai`, `google`, `openrouter`, `vercel`, `deepseek`, `trustedrouter` and `azure-RESOURCE`. Replace RESOURCE with your lowercase Azure resource name. Use a deployment name for Azure. Requests may incur charges. Earshot shows the destination for each request and never switches providers automatically.
+- Try `/models ollama`, then `/test ollama MODEL text` with a model ID from the list. Replace `text` with `tool`, `image` or `stream` to test one capability with a synthetic request. The tool test checks for a simulated call. The image test uses a blue square. Model discovery and individual tests may be unavailable for some deployments.
+- Use `/ask ollama MODEL QUESTION` or substitute another preset. Use **Reply** to continue without inspecting the desktop, or enter `/follow QUESTION` from the bar. Respond to numbered clarifications with `/choose N`. Up to four prior text exchanges stay in memory. Stop, Close, setup, a fresh request or switching providers clears them. Questions include the configured instructions. No meeting, summary, screen or clipboard contents are attached.
+- Only `/suggest PROVIDER MODEL REQUEST` allows a proposal. A second physical review is required for the exact key and target app. The only supported proposals are “find on page” in recognized browsers and “page up”, “page down”, “top” or “bottom”. Replies and clarification choices never run through command matching.
 
 See the [implementation and release checks](plans/computer-control-status.md) before testing on a real desktop.
 

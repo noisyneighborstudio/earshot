@@ -18,6 +18,8 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/AskEarshot.m");
         println!("cargo:rerun-if-changed=src/CommandControls.inc");
+        println!("cargo:rerun-if-changed=src/CommandProvider.inc");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rerun-if-changed=src/CommandCapture.inc");
         println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
         let object = out.join("AskEarshot.o");

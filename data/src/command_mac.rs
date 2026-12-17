@@ -61,6 +61,7 @@ extern "C" {
     fn earshot_drift() -> i64;
     fn earshot_bar_key() -> i32;
     fn earshot_setup_panel();
+    fn earshot_next_review(ticket: u64);
     fn earshot_layout_key(ch: u32, lookup: extern "C" fn(u32) -> i32) -> i32;
 }
 
@@ -253,6 +254,9 @@ fn display(_st: &mut EarshotStore, mode: i32, text: &str, ticket: u64) {
     unsafe { earshot_panel(mode, msg.as_ptr(), guide.as_ptr(), ticket) }
 }
 pub(crate) fn finish(st: &mut EarshotStore, text: &str) {
+    finish_mode(st, text, 4)
+}
+fn finish_mode(st: &mut EarshotStore, text: &str, mode: i32) {
     if st.control.practice_mic {
         st.practice_status = text.into();
     }
@@ -264,7 +268,7 @@ pub(crate) fn finish(st: &mut EarshotStore, text: &str) {
     st.control.target = None;
     REVIEW.store(0, SeqCst);
     RUNNING.store(false, SeqCst);
-    panel(st, 4, text);
+    panel(st, mode, text);
 }
 pub(crate) fn stop(st: &mut EarshotStore, hide: bool) {
     st.control.more = None;
@@ -301,7 +305,7 @@ pub(crate) fn dismiss_for_dictation(st: &mut EarshotStore) {
 pub(crate) fn begin(st: &mut EarshotStore, voice: bool) {
     start(st, voice, false)
 }
-fn start(st: &mut EarshotStore, voice: bool, practice: bool) {
+fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
     if st.control.practice_mic
         || st.control.running
         || (!voice && st.overlay.phase != OverlayPhase::Idle)
@@ -335,7 +339,7 @@ fn start(st: &mut EarshotStore, voice: bool, practice: bool) {
         }
     });
     st.control.target = None;
-    if practice {
+    if skip_capture {
         return;
     }
     thread::spawn(move || {
@@ -394,6 +398,16 @@ unsafe extern "C" fn earshot_bar_action(action: i32, text: *const c_char) {
     let raw = CStr::from_ptr(text).to_string_lossy().into_owned();
     update(|st| match action {
         0 => begin(st, false),
+        6 if is_stop(&raw) => stop(st, false),
+        6 if st.control.session.is_none() && st.overlay.phase == OverlayPhase::Idle => {
+            // Replies are always text. Never fall through to desktop matching.
+            start(st, false, true);
+            if raw.starts_with("/choose ") || raw.starts_with("/follow ") {
+                submit(st, &raw);
+            } else {
+                submit(st, &format!("/follow {raw}"));
+            }
+        }
         5 if !st.control.running => {
             manage(st, "command settings");
         }
@@ -447,6 +461,14 @@ pub(crate) fn intercept(
         return true;
     }
     if running() {
+        if down && key == 125 && mods == 0x80000 && source == 0 {
+            if let Some(s) = current().filter(|s| s.active() && s.pending.load(SeqCst) != 0) {
+                if !repeat {
+                    unsafe { earshot_next_review(s.pending.load(SeqCst)) }
+                }
+                return true;
+            }
+        }
         if down && key == 36 && mods == 0x80000 {
             if source == 0 && !repeat {
                 if let Some(s) = current() {
@@ -561,15 +583,18 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     let more = st.control.more.take();
     let choices = st.control.choices.take();
     unsafe { earshot_hide_marks(0) }
-    let Some(target) = st.control.target.take() else {
-        finish(st, "No safe target. Check Accessibility and retry.");
-        return;
-    };
-    let mut conversation = if raw.starts_with("/ask ") || raw.starts_with("/follow ") {
-        Some(std::mem::take(&mut st.control.conversation))
-    } else {
-        None
-    };
+    let target = st.control.target.take();
+    let mut conversation = [
+        "/ask ",
+        "/suggest ",
+        "/follow ",
+        "/choose ",
+        "/models ",
+        "/test ",
+    ]
+    .iter()
+    .any(|prefix| raw.starts_with(prefix))
+    .then(|| std::mem::take(&mut st.control.conversation));
     let actions = st.actions.iter().map(|a| a.action.clone()).collect();
     let raw = raw.to_string();
     st.control.running = true;
@@ -582,36 +607,80 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     thread::spawn(move || {
         let id = session.id;
         let work = || -> Result<(), String> {
-            if !session.active() || !target.valid() {
-                return Err("Target changed or session expired.".into());
-            }
             if let Some(mut chat) = conversation.take() {
                 if !unsafe { earshot_group(2) } {
                     return Err("Enable Text assistant in the bar’s Settings menu first.".into());
                 }
+                if raw.starts_with("/models ") || raw.starts_with("/test ") {
+                    let probe = assistant::Probe::parse(&raw)?;
+                    let message = probe.review();
+                    approve_once(&session, &message, || Ok(()))?;
+                    owned(id, |st| panel(st, 3, "Checking provider…"));
+                    let result = probe.run(&session)?;
+                    owned(id, |st| {
+                        finish(
+                            st,
+                            if session.active() {
+                                &result
+                            } else {
+                                "Stopped."
+                            },
+                        )
+                    });
+                    return Ok(());
+                }
                 let question = chat.start(&raw)?;
-                let mut reviewer = Mac {
-                    target,
-                    app: "Text assistant".into(),
-                    apps: Default::default(),
-                    prior: String::new(),
-                    choices: None,
-                    expected_field: None,
-                    clipboard: None,
+                let suggest = raw.starts_with("/suggest ");
+                let check = || {
+                    if suggest && !target.as_ref().is_some_and(|t| t.valid()) {
+                        return Err("A suggestion requires a safe, unchanged target.".into());
+                    }
+                    Ok(())
                 };
-                reviewer.confirm(chat.review(&question), &session, 0)?;
-                reviewer.check()?;
-                owned(id, |st| panel(st, 3, "Waiting for the local model…"));
-                let answer = chat.ask(&session, question)?;
+                check()?;
+                let message = chat.review(&question);
+                approve_once(&session, &message, check)?;
+                check()?;
+                owned(id, |st| panel(st, 3, "Waiting for the model…"));
+                let answer = match chat.ask(&session, question)? {
+                    assistant::Response::Text(text) => format!("Model reply · {text}"),
+                    assistant::Response::Proposal(p) => {
+                        let target = target.ok_or("Missing target.")?;
+                        let (pid, app, bundle) =
+                            unsafe { ffi::frontmost_app_info() }.ok_or("Missing app.")?;
+                        if pid != unsafe { earshot_pid(target.0) }
+                            || !target.valid()
+                            || !unsafe { earshot_group(p.group()) }
+                        {
+                            return Err("Target changed or command group disabled.".into());
+                        }
+                        let step = p.step(&bundle)?;
+                        let mut desktop = Mac {
+                            target,
+                            app,
+                            apps: Default::default(),
+                            prior: format!("Model proposal · {}", p.name()),
+                            choices: None,
+                            expected_field: None,
+                            clipboard: None,
+                        };
+                        let report = run(&session, &mut desktop, &[step], true, |_| {});
+                        summarize(&report)
+                    }
+                };
                 owned(id, |st| {
                     if session.active() {
                         st.control.conversation = chat;
-                        finish(st, &format!("Model reply · {answer}"));
+                        finish_mode(st, &answer, 5);
                     } else {
                         finish(st, "Stopped.")
                     }
                 });
                 return Ok(());
+            }
+            let target = target.ok_or("No safe target. Check Accessibility and retry.")?;
+            if !session.active() || !target.valid() {
+                return Err("Target changed or session expired.".into());
             }
             let ctx = ffi::capture_command_context();
             if ctx.pid != unsafe { earshot_pid(target.0) } || !target.valid() || !session.active() {
@@ -773,7 +842,6 @@ struct Mac {
 
 impl Mac {
     fn confirm(&mut self, description: String, s: &Session, index: usize) -> Result<(), String> {
-        let ticket = NEXT_ID.fetch_add(1, SeqCst);
         let clipboard = unsafe { earshot_clipboard() };
         self.clipboard = Some(clipboard);
         let effect = if let Some(c) = &self.choices {
@@ -782,16 +850,13 @@ impl Mac {
             description
         };
         let message = format!(
-            "⌥ Return to allow once · Esc to stop\n{} · Step {} · {}\n{}",
+            "{} · Step {} · {}\n{}",
             self.app,
             index + 1,
             self.prior,
             effect
         );
-        s.pending.store(ticket, SeqCst);
-        owned(s.id, |st| display(st, 3, &message, ticket));
-        let start = Instant::now();
-        while s.active() && start.elapsed() < Duration::from_secs(20) {
+        approve_once(s, &message, || {
             self.check()?;
             if let Some(choice) = &self.choices {
                 choice.check()?;
@@ -799,14 +864,32 @@ impl Mac {
             if unsafe { earshot_clipboard() } != clipboard {
                 return Err("Clipboard changed.".into());
             }
-            if s.accepted.swap(0, SeqCst) == ticket {
-                REVIEW.store(0, SeqCst);
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(60));
-        }
-        Err("Approval expired.".into())
+            Ok(())
+        })
     }
+}
+
+fn approve_once(
+    s: &Session,
+    message: &str,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    if !s.active() {
+        return Err("Stopped.".into());
+    }
+    let ticket = NEXT_ID.fetch_add(1, SeqCst);
+    s.pending.store(ticket, SeqCst);
+    owned(s.id, |st| display(st, 3, message, ticket));
+    let start = Instant::now();
+    while s.active() && start.elapsed() < Duration::from_secs(20) {
+        check()?;
+        if s.accepted.swap(0, SeqCst) == ticket {
+            REVIEW.store(0, SeqCst);
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
+    Err("Approval expired.".into())
 }
 impl Desktop for Mac {
     fn check(&self) -> Result<(), String> {
