@@ -200,7 +200,7 @@ bool earshot_expected_field(void *old, void *fresh, const char *name) {
         NSArray *a = (__bridge NSArray *)old;
         NSArray *b = (__bridge NSArray *)fresh;
         if (![a[0] isEqual:b[0]] || ![a[1] isEqual:b[1]] || ![a[2] isEqual:b[2]] || ![a[4] isEqual:b[4]] ||
-            ![a[6] isEqual:b[6]])
+            ![a[6] isEqual:b[6]] || ![a.lastObject isEqual:b.lastObject])
             return false;
         NSArray *record = describeControl(b[3], b[2]);
         return record && [record[2] localizedCaseInsensitiveCompare:@(name)] == NSOrderedSame;

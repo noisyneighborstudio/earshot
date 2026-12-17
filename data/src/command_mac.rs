@@ -49,6 +49,8 @@ extern "C" {
     fn earshot_label(results: *mut c_void, index: u32) -> *mut c_char;
     fn earshot_press(target: *mut c_void, results: *mut c_void, index: u32, session: u64) -> bool;
     fn earshot_hide_marks(owner: u64);
+    fn earshot_invocation() -> u64;
+    fn earshot_capture_invocation(expected: u64) -> *mut c_void;
     fn earshot_capture() -> *mut c_void;
     fn earshot_matches(t: *mut c_void, path: *const c_char) -> bool;
     fn earshot_release(t: *mut c_void);
@@ -142,6 +144,7 @@ impl Drop for Choices {
         unsafe { earshot_release(self.items) }
     }
 }
+static INPUT_REVISION: AtomicU64 = AtomicU64::new(0);
 static REVISION: AtomicU64 = AtomicU64::new(0);
 impl Choices {
     fn scan(target: &Arc<Target>, session: &Session, name: &str) -> Result<Self, String> {
@@ -378,6 +381,12 @@ fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
     {
         return;
     }
+    let input_revision = INPUT_REVISION.load(SeqCst);
+    let invocation = if skip_capture {
+        0
+    } else {
+        unsafe { earshot_invocation() }
+    };
     st.control.completed.clear();
     if let Some(old) = st.control.session.take() {
         old.stop()
@@ -409,9 +418,14 @@ fn start(st: &mut EarshotStore, voice: bool, skip_capture: bool) {
         return;
     }
     thread::spawn(move || {
-        let target = Target::capture().filter(|_| ffi::check_permissions().input_monitoring);
+        let ptr = unsafe { earshot_capture_invocation(invocation) };
+        let target = (!ptr.is_null())
+            .then(|| Arc::new(Target(ptr)))
+            .filter(|_| ffi::check_permissions().input_monitoring);
         owned(s.id, |st| {
-            st.control.target = target;
+            // A click or key could have selected another window in the same app
+            // while AX was resolving the invocation.
+            st.control.target = target.filter(|_| INPUT_REVISION.load(SeqCst) == input_revision);
             if !voice && s.active() {
                 let hint = if st.control.target.is_none() {
                     "No safe target. Check Accessibility and Input Monitoring, then reopen from a non-secure window."
@@ -513,6 +527,7 @@ pub(crate) fn intercept(
     if source == std::process::id() as i64 {
         return false;
     }
+    INPUT_REVISION.fetch_add(1, SeqCst);
     if kind == 22 {
         REVISION.fetch_add(1, SeqCst);
     }
@@ -1268,6 +1283,9 @@ impl Desktop for Mac {
                             self.target = t;
                             self.app = name.clone();
                             break;
+                        }
+                        if !self.target.valid() {
+                            return Err("Launch sent. Unexpected focus change.".into());
                         }
                     }
                     thread::sleep(Duration::from_millis(50));

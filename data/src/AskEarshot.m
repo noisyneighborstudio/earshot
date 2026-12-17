@@ -23,9 +23,9 @@ static id attribute(id item, CFStringRef key) {
 
 #ifdef EARSHOT_TEST
 static NSArray *fixtureFocus;
-static NSArray *focus(void) { return fixtureFocus; }
+static NSArray *readFocus(void) { return fixtureFocus; }
 #else
-static NSArray *focus(void) {
+static NSArray *readFocus(void) {
     NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!app.bundleIdentifier || app.processIdentifier == getpid() || !AXIsProcessTrusted() ||
         IsSecureEventInputEnabled())
@@ -46,6 +46,41 @@ static NSArray *focus(void) {
 }
 
 #endif
+
+// Sample the frontmost PID at invocation without doing any AX work on the
+// event tap. An intervening app activation invalidates even a switch back.
+static atomic_uint activation;
+static NSArray *focus(void) {
+    unsigned before = atomic_load(&activation);
+    NSArray *items = readFocus();
+    return before == atomic_load(&activation) ? [items arrayByAddingObject:@(before)] : nil;
+}
+
+uint64_t earshot_invocation(void) {
+    @autoreleasepool {
+        unsigned before = atomic_load(&activation);
+#ifdef EARSHOT_TEST
+        int pid = [fixtureFocus[0] intValue];
+#else
+        int pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+#endif
+        if (pid <= 0 || pid == getpid() || before != atomic_load(&activation))
+            return 0;
+        return ((uint64_t)before << 32) | (uint32_t)pid;
+    }
+}
+
+void *earshot_capture_invocation(uint64_t expected) {
+    @autoreleasepool {
+        if (!expected || expected != earshot_invocation())
+            return NULL;
+        NSArray *items = focus();
+        if (!items || [items[0] unsignedIntValue] != (uint32_t)expected ||
+            [items.lastObject unsignedIntValue] != (expected >> 32) || expected != earshot_invocation())
+            return NULL;
+        return (void *)CFBridgingRetain(items);
+    }
+}
 
 void *earshot_capture(void) {
     @autoreleasepool {
@@ -187,6 +222,12 @@ void earshot_setup_panel(void) {
                                                                earshot_bar_action(4, "");
                                                              }];
       NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+      [workspace addObserverForName:NSWorkspaceDidActivateApplicationNotification
+                             object:nil
+                              queue:NSOperationQueue.mainQueue
+                         usingBlock:^(NSNotification *note) {
+                           atomic_fetch_add(&activation, 1);
+                         }];
       for (NSString *event in @[
                NSWorkspaceWillSleepNotification, NSWorkspaceSessionDidResignActiveNotification,
                NSWorkspaceScreensDidSleepNotification
