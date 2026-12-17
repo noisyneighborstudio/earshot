@@ -50,6 +50,14 @@ type DeletedBannerView = {
   title: string,
 }
 
+type NoteRun = {
+  text: string,
+  bold: bool,
+  italic: bool,
+  mono: bool,
+  strike: bool,
+}
+
 type ActionItemView = {
   id: string,
   meetingId: string,
@@ -58,6 +66,7 @@ type ActionItemView = {
   meetingDateRelative: string,
   line: number,
   owner: string,
+  runs: NoteRun[],
   ownerLabel: string,
   ownerColorSlot: string,
   text: string,
@@ -102,6 +111,7 @@ type NotesEntryView = {
   text: string,
   done: bool,
   owner: string,
+  runs: NoteRun[],
   ownerLabel: string,
   ownerColorSlot: string,
 }

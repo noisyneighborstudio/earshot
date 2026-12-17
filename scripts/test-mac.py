@@ -88,8 +88,19 @@ def smoke_test(directory):
             meeting = "F7982D60-2011-4EB4-B8F4-79B5077B4385"
             request(path, "press", testId="meeting-row-" + meeting)
             wait_for(app, "meeting notes", lambda: "1 of 4 done" in request(path, "show")["texts"])
+            # Mixed emphasis must reach AppKit as separate inline runs. A
+            # flattened paragraph loses the bold weight even without markers.
+            rendered = request(path, "show")["texts"]
+            if not {"Rollout plan", "Canary:", "1.4 seconds", "Friday"}.issubset(rendered):
+                raise RuntimeError("Meeting Markdown lost its inline formatting")
             request(path, "toggle", testId="notes-task-check-12")
             wait_for(app, "saved task", lambda: "2 of 4 done" in request(path, "show")["texts"])
+            request(path, "scroll", testId="notes-scroll", y=550)
+            request(path, "press", testId="notes-task-owner-12")
+            wait_for(app, "owner choices", lambda: "Unassigned" in request(path, "show")["texts"])
+            request(path, "press", testId="owner-pick-Jonas")
+            saved = Path(directory) / "data" / "Meetings" / f"{meeting}.json"
+            wait_for(app, "saved owner", lambda: "[x] Jonas: Finalize changelog" in saved.read_text())
             request(path, "close")
             app.wait(timeout=5)
         finally:

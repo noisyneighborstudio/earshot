@@ -23,25 +23,32 @@ if [[ -L $sdk ]] || ! cmp -s exact.rev "$sdk/.earshot-revision"; then
   echo "Run bun run setup. Move aside any stale .exact/upstream first." >&2
   exit 1
 fi
-# The pinned host otherwise anchors the popover to the hidden main window.
-# Apply only to our private SDK snapshot, including existing development builds.
-if [[ ${1:-} == setup || ${1:-} == build || ${1:-} == dev ]]; then
-  patch_file=scripts/exact-status-popover.patch
+# The pinned Mac host needs the status-item anchor fix. The compiler also
+# rejects keyed text runs inside a paragraph even though it allows static
+# runs. Keep the text-only child validation and patch just our SDK snapshot.
+for patch_file in scripts/exact-status-popover.patch scripts/exact-inline-text.patch; do
   if ! git apply --directory=.exact/upstream --reverse --check "$patch_file" 2>/dev/null; then
     git apply --directory=.exact/upstream "$patch_file"
   fi
-fi
+done
 export RUSTUP_TOOLCHAIN=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(".exact/upstream/rust-toolchain.toml").text()).toolchain.channel)')
 export CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR
 exact="$sdk/target/debug/exact"
+build_cli() {
+  (cd "$sdk" && cargo build --locked -p exact-cli --bin exact -p contract --bin contract)
+}
+# Refresh existing installations that predate the inline-text patch.
+if [[ ${1:-} != setup && "$sdk/engine/core/src/layout_seam/eligibility.rs" -nt "$exact" ]]; then
+  build_cli
+fi
 case ${1:-} in
   setup)
     rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
     # Upstream starts Cargo with RUSTUP_TOOLCHAIN cleared for the test carrier.
     cp "$sdk/rust-toolchain.toml" rust-toolchain.toml
     bun install --frozen-lockfile --cwd "$sdk"
-    (cd "$sdk" && cargo build --locked -p exact-cli --bin exact -p contract --bin contract)
+    build_cli
     # The native linker and test carrier invoke Cargo offline.
     (cd "$sdk" && cargo fetch --locked)
     cargo fetch --locked

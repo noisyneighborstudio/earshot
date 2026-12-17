@@ -79,7 +79,16 @@ test "sidebar navigates meetings, meeting notes task toggle, owner reassign, and
   tap "notes-task-check-12"
   clock data
   expect text "notes-tasks-progress" == "2 of 4 done"
-  type "notes-task-owner-12" "Jonas"
+  tap "notes-task-owner-12"
+  clock settle
+  expect state aimedOwnerCurrent == "Me"
+  expect tree has "owner-pick-Jonas"
+  tap "owner-pick-Jonas"
+  clock data
+  tap "notes-task-owner-12"
+  clock settle
+  expect state aimedOwnerCurrent == "Jonas"
+  tap "owner-pick-Unassigned"
   clock data
   tap "meeting-star-btn"
   clock data
@@ -99,6 +108,16 @@ test "action items filter and grouping switch, dictations search, raw toggle, an
   expect text "actions-heading" == "Action Items"
   tap "actions-filter-everyone"
   expect state actionsFilter == "everyone"
+  tap "action-item-owner-F7982D60-2011-4EB4-B8F4-79B5077B4385-13"
+  clock settle
+  expect state aimedOwnerCurrent == "Priya"
+  tap "owner-pick-Basia"
+  clock data
+  tap "action-item-owner-F7982D60-2011-4EB4-B8F4-79B5077B4385-13"
+  clock settle
+  expect state aimedOwnerCurrent == "Basia"
+  tap "owner-pick-Priya"
+  clock data
   tap "actions-filter-done"
   expect state actionsFilter == "done"
   type "actions-grouping-select" "owner"

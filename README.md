@@ -191,6 +191,8 @@ The pinned Exact host needs a patch to anchor the tray to its menu-bar button an
 
 The development app has its own bundle ID and privacy grants. It **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For an isolated launch, use `open -n --env EARSHOT_DATA_DIR="$PWD/.exact/dev-data" "dist/NN Earshot Dev.app"`. The build adds microphone, audio capture and speech usage descriptions, the MCP helper, the Claude extension and plugin catalogs to the upstream host. Launch the packaged app in `dist` so these resources are present. Only release builds embed Sparkle.
 
+The wrapper also applies `scripts/exact-inline-text.patch` so a paragraph can contain a variable number of styled text runs. Earshot uses Exact’s Markdown parser to keep inline emphasis when displaying meeting notes. When updating Exact, check the populated meeting’s **Rollout plan** heading and **Canary:** label. Only the label should be bold in that bullet.
+
 ### Local test call
 
 Run `bun run test:call` on macOS and open [the test call](http://127.0.0.1:47321/) in Safari. The server listens only on this Mac. Set `CALL_PORT` to choose another port.
