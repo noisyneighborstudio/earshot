@@ -144,12 +144,12 @@ long earshot_drift(void) {
 }
 static NSArray *groups(void) {
     return
-        @[ @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing" ];
+        @[ @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing", @"AskMeetingDrafts" ];
 }
 bool earshot_group(int group) {
     @autoreleasepool {
         id value = [prefs() objectForKey:groups()[group]];
-        return value ? [value boolValue] : group >= 3;
+        return value ? [value boolValue] : (group >= 3 && group <= 5);
     }
 }
 // Keep Carbon and preferences off the event tap thread.
@@ -236,7 +236,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
     [_options addItemsWithTitles:@[
         @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
-        @"Navigation", @"Browser keys", @"Editing", @"Assistant setup…", @"Launch at login"
+        @"Navigation", @"Browser keys", @"Editing", @"Meeting drafts", @"Assistant setup…", @"Launch at login"
     ]];
     for (int i = 0; i < groups().count; i++)
         [_options itemAtIndex:i + 2].state = earshot_group(i);

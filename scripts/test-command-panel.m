@@ -40,7 +40,7 @@ int main(void) {
         assert(earshot_matches(target, NULL));
         assert(!earshot_screen(target, 1, false, 5, 0, 0, 0, 0, 0));
         assert(!waitCapture(dispatch_semaphore_create(0), 1, 5));
-        assert(!earshot_group(0) && !earshot_group(1) && !earshot_group(2));
+        assert(!earshot_group(0) && !earshot_group(1) && !earshot_group(2) && !earshot_group(6));
         earshot_panel(1, "Ready", "find on page", 0);
         drain();
         assert(bar.query.enabled && (bar.styleMask & NSWindowStyleMaskNonactivatingPanel));

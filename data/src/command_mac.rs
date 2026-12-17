@@ -1,5 +1,7 @@
 #[path = "command_assistant.rs"]
 mod assistant;
+#[path = "command_meeting.rs"]
+mod meeting;
 use super::*;
 use crate::{
     macos_ffi as ffi,
@@ -584,6 +586,24 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
     let choices = st.control.choices.take();
     unsafe { earshot_hide_marks(0) }
     let target = st.control.target.take();
+    let draft = if raw == "/meetings" || raw.starts_with("/meetings ") || raw.starts_with("/draft ")
+    {
+        if !unsafe { earshot_group(6) } {
+            finish(
+                st,
+                "Enable Meeting drafts in the bar’s Settings menu first.",
+            );
+            return;
+        }
+        if let Some(filter) = raw.strip_prefix("/meetings") {
+            let names = meeting::list(&st.meetings, filter);
+            finish(st, &names);
+            return;
+        }
+        Some(meeting::draft(&st.meetings, raw["/draft ".len()..].trim()))
+    } else {
+        None
+    };
     let mut conversation = [
         "/ask ",
         "/suggest ",
@@ -646,24 +666,12 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
                     assistant::Response::Text(text) => format!("Model reply · {text}"),
                     assistant::Response::Proposal(p) => {
                         let target = target.ok_or("Missing target.")?;
-                        let (pid, app, bundle) =
-                            unsafe { ffi::frontmost_app_info() }.ok_or("Missing app.")?;
-                        if pid != unsafe { earshot_pid(target.0) }
-                            || !target.valid()
-                            || !unsafe { earshot_group(p.group()) }
-                        {
-                            return Err("Target changed or command group disabled.".into());
+                        if !unsafe { earshot_group(p.group()) } {
+                            return Err("Command group disabled.".into());
                         }
-                        let step = p.step(&bundle)?;
-                        let mut desktop = Mac {
-                            target,
-                            app,
-                            apps: Default::default(),
-                            prior: format!("Model proposal · {}", p.name()),
-                            choices: None,
-                            expected_field: None,
-                            clipboard: None,
-                        };
+                        let mut desktop =
+                            Mac::bound(target, &format!("Model proposal · {}", p.name()))?;
+                        let step = p.step(&desktop.bundle)?;
                         let report = run(&session, &mut desktop, &[step], true, |_| {});
                         summarize(&report)
                     }
@@ -681,6 +689,19 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             let target = target.ok_or("No safe target. Check Accessibility and retry.")?;
             if !session.active() || !target.valid() {
                 return Err("Target changed or session expired.".into());
+            }
+            if let Some(draft) = draft {
+                let step = draft?;
+                if !unsafe { earshot_group(5) } {
+                    return Err("Enable Editing to insert a draft.".into());
+                }
+                let mut editor = Mac::bound(
+                    target,
+                    "Insert draft into the focused field · No send command",
+                )?;
+                let report = run(&session, &mut editor, &[step], true, |_| {});
+                owned(id, |st| finish(st, &summarize(&report)));
+                return Ok(());
             }
             let ctx = ffi::capture_command_context();
             if ctx.pid != unsafe { earshot_pid(target.0) } || !target.valid() || !session.active() {
@@ -799,6 +820,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
             let mut desktop = Mac {
                 target,
                 app: ctx.app_name,
+                bundle: matcher.bundle_id,
                 apps: matcher.apps,
                 prior: String::new(),
                 choices,
@@ -833,6 +855,7 @@ pub(crate) fn submit(st: &mut EarshotStore, raw: &str) {
 struct Mac {
     target: Arc<Target>,
     app: String,
+    bundle: String,
     apps: std::collections::HashMap<String, PathBuf>,
     prior: String,
     expected_field: Option<String>,
@@ -841,6 +864,23 @@ struct Mac {
 }
 
 impl Mac {
+    fn bound(target: Arc<Target>, prior: &str) -> Result<Self, String> {
+        let (pid, app, bundle) = unsafe { ffi::frontmost_app_info() }.ok_or("Missing app.")?;
+        if pid != unsafe { earshot_pid(target.0) } || !target.valid() {
+            return Err("Target changed.".into());
+        }
+        Ok(Self {
+            target,
+            app,
+            bundle,
+            apps: Default::default(),
+            prior: prior.into(),
+            choices: None,
+            expected_field: None,
+            clipboard: None,
+        })
+    }
+
     fn confirm(&mut self, description: String, s: &Session, index: usize) -> Result<(), String> {
         let clipboard = unsafe { earshot_clipboard() };
         self.clipboard = Some(clipboard);

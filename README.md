@@ -42,6 +42,10 @@ Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the inten
 
 Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Stop discards the pending clip.
 
+### Local meeting drafts
+
+Enable **Meeting drafts** on the bar and enter `/meetings` or `/meetings SEARCH` to list matching meetings with notes. Focus the intended editor, reopen the bar and enter `/draft ID` using the displayed eight-character ID. Review the app and exact text before insertion. Earshot uses only unchecked items assigned to “Me” in that meeting. The command inserts a single line as literal text, without pressing Return, invoking a provider or sending a message. The destination app can still sync or publish edits, so choose a private editor.
+
 ### Optional text assistant
 
 Enable **Text assistant** in the bar’s Settings menu. Use **Assistant setup** to save provider-specific instructions in preferences and a remote API key in the macOS Keychain. Leave the key blank to keep it, or use **Remove settings** to delete the key and instructions for that destination. Use the provider’s API key only in the secure field. Keep secrets out of instructions and questions.

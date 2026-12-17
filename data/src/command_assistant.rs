@@ -67,7 +67,7 @@ impl Proposal {
         Ok(super::ActionStep::Keystroke(key.into()))
     }
 }
-fn line(s: &str, max: usize) -> bool {
+pub(super) fn line(s: &str, max: usize) -> bool {
     !s.trim().is_empty()
         && s.len() <= max
         && !s.contains(char::is_control)
