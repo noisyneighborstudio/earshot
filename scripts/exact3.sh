@@ -23,6 +23,14 @@ if [[ -L $sdk ]] || ! cmp -s exact.rev "$sdk/.earshot-revision"; then
   echo "Run bun run setup. Move aside any stale .exact/upstream first." >&2
   exit 1
 fi
+# The pinned host otherwise anchors the popover to the hidden main window.
+# Apply only to our private SDK snapshot, including existing development builds.
+if [[ ${1:-} == setup || ${1:-} == build || ${1:-} == dev ]]; then
+  patch_file=scripts/exact-status-popover.patch
+  if ! git apply --directory=.exact/upstream --reverse --check "$patch_file" 2>/dev/null; then
+    git apply --directory=.exact/upstream "$patch_file"
+  fi
+fi
 export RUSTUP_TOOLCHAIN=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(".exact/upstream/rust-toolchain.toml").text()).toolchain.channel)')
 export CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR

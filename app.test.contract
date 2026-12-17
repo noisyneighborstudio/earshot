@@ -142,7 +142,15 @@ test "menu-bar status item and tray popover show status, hotkey, meeting card, a
   tap "status-item"
   clock settle
   expect tree has "tray-menu"
-  expect tree has "tray-title"
+  expect text "tray-title" == "Earshot"
+  expect text "tray-status" == "Ready"
+  expect text "tray-record-title" == "Voice note"
+  expect text "tray-record-subtitle" == "Your thoughts, summarized"
+  expect tree has "tray-record-btn"
+  expect tree has "tray-computer-audio"
+  expect tree has "tray-open-home"
+  expect tree has "tray-open-settings"
+  expect tree has "tray-quit"
   expect tree has "tray-hotkey-card"
   expect tree has "tray-meeting-card"
   expect tree has "tray-recent"
@@ -151,6 +159,23 @@ test "menu-bar status item and tray popover show status, hotkey, meeting card, a
   tap "tray-open-meetings"
   clock settle
   expect tree has "meetings-list-screen"
+
+test "recording from the tray replaces the record card and keeps the footer"
+  size 1140x720
+  at "/?scenario=populated"
+  clock +10
+  clock data
+  tap "status-item"
+  expect state snap.recorderState == "idle"
+  tap "tray-record-btn"
+  clock data
+  expect text "tray-status" == "Recording"
+  expect tree has "tray-stop-btn"
+  expect tree missing "tray-computer-audio"
+  expect tree has "tray-open-meetings"
+  tap "tray-stop-btn"
+  clock data
+  expect tree missing "tray-stop-btn"
 
 test "settings window switches across General, Dictionary, Voice Commands editor, and Agents"
   size 540x560

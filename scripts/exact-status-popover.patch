@@ -1,0 +1,35 @@
+--- a/host/macos/swift/Dialogs.swift
++++ b/host/macos/swift/Dialogs.swift
+@@ -210,2 +210,10 @@
+     }
++    // Externally hosted views skip the normal frame update in Applier.
++    if !background, let popovers = host?.popoverHostStorage as? MacPopoverHost {
++      for id in openPopovers.keys {
++        if let node = snapshot.node(id) {
++          popovers.resize(id, to: node.frame.size)
++        }
++      }
++    }
+   }
+@@ -359,3 +367,5 @@
+       lastDismissal = nil
+-      let anchorView = invoker.flatMap { host.views[$0] } ?? surface
++      // The projected control lives in the menu bar even when its source window is hidden.
++      let statusItems = (host.menuHostStorage as? MacMenuHost)?.statusStorage as? MacStatusItems
++      let anchorView = invoker.flatMap { statusItems?.items[$0]?.button ?? host.views[$0] } ?? surface
+       openPopovers[dialogId] = popover
+@@ -396,2 +406,3 @@
+       } else {
++        content.setFrameSize(dNode.frame.size)
+         showAppPopover(host, dialogId, content, anchorView) { [weak self] closedId in
+--- a/host/macos/swift/Menus.swift
++++ b/host/macos/swift/Menus.swift
+@@ -691,2 +691,8 @@
+     pop.show(relativeTo: rect, of: positioningView, preferredEdge: edge)
++  }
++
++  func resize(_ nodeId: UInt32, to size: NSSize) {
++    guard let pop = popovers[nodeId], size.width > 0, size.height > 0,
++      pop.contentSize != size else { return }
++    pop.contentSize = size
+   }
