@@ -9,7 +9,7 @@ Menu-bar dictation for macOS, built on [Exact](https://github.com/expo/exact) (C
 The Mac download requires Apple silicon and macOS 14 or later. For a source build, see [Development](#development).
 
 1. [Download Earshot](https://earshot.tv/). In Finder, expand the ZIP if your browser hasn’t already. Drag **NN Earshot.app** into **Applications** and open it from there. If Earshot reports a temporary location, quit it and repeat the move in Finder.
-2. Allow Speech Recognition. Click the microphone in the menu bar and choose **Open Earshot**. In **System Settings → Privacy & Security**, grant Accessibility for paste and app control, and Input Monitoring for global shortcuts. Reopen Earshot if macOS asks.
+2. Allow Speech Recognition. Click the microphone in the menu bar and choose **Open**. In **System Settings → Privacy & Security**, grant Accessibility for paste and app control, and Input Monitoring for global shortcuts. Reopen Earshot if macOS asks.
 3. Choose **Record Note** and allow Microphone access. If Earshot wasn’t listed in Microphone settings, this is what triggers the request. Speak a short sentence and check that words appear. Stop and start a fresh note if you had to change permissions.
 4. If the transcript stays blank even with “Speech model ready,” turn on **System Settings → Keyboard → Dictation**, then start a new recording. Check that the selected microphone is receiving sound.
 
@@ -187,6 +187,8 @@ Setup extracts the pinned source into `.exact/upstream` and builds its CLI with 
 
 `scripts/exact3.sh` runs the pinned CLI. For example, `scripts/exact3.sh check macos` checks the UI and `scripts/exact3.sh test` runs the Contract scenarios with an isolated, in-memory Rust carrier. Verification also builds the MCP helper and runs the Rust tests. The native smoke test verifies the packaged app’s signature, then launches a temporary copy with a separate library and bundle ID. This keeps macOS from saving the test’s hidden menu-bar setting for Earshot Dev. The old generated Exact 2 launcher and its commands do not apply to this build.
 
+The pinned Exact host needs a patch to anchor the tray to its menu-bar button and resize it when the recording controls change. The wrapper applies `scripts/exact-status-popover.patch` to the private SDK snapshot. When updating Exact, check the tray with the main window closed and verify that starting and stopping a recording keeps the footer visible.
+
 The development app has its own bundle ID and privacy grants. It **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For an isolated launch, use `open -n --env EARSHOT_DATA_DIR="$PWD/.exact/dev-data" "dist/NN Earshot Dev.app"`. The build adds microphone, audio capture and speech usage descriptions, the MCP helper, the Claude extension and plugin catalogs to the upstream host. Launch the packaged app in `dist` so these resources are present. Only release builds embed Sparkle.
 
 ### Local test call
@@ -224,7 +226,7 @@ EARSHOT_TEST_AUDIO="$PWD/.exact/turn-call.wav" EARSHOT_TEST_MIC="$PWD/.exact/tur
 
 | Stage | File |
 |---|---|
-| Views, navigation, status menu, floating pills & settings | `app.contract`, `tray.contract`, `sidebar.contract`, `home.contract`, `meetings.contract`, `meeting_views.contract`, `screens.contract`, `settings.contract`, `pills.contract`, `app.forma` |
+| Views, navigation, menu-bar popover, floating pills & settings | `app.contract`, `tray.contract`, `sidebar.contract`, `home.contract`, `meetings.contract`, `meeting_views.contract`, `screens.contract`, `settings.contract`, `pills.contract`, `app.forma` |
 | macOS transcription (Apple SFSpeechRecognizer) | `data/src/macos_speech.rs` |
 | Global hotkey (`CGEventTap` on its own run-loop thread) | `data/src/macos_ffi.rs` |
 | Focused app, menu bar & call captions (Accessibility) + paste with clipboard restore | `data/src/macos_ffi.rs`, `data/src/model_dictation.rs`, `data/src/model_audio.rs` |

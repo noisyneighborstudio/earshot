@@ -59,7 +59,12 @@ def smoke_test(directory):
             wait_for(app, "control socket", lambda: Path(path).is_socket())
             request(path, "open", url="/?scenario=populated")
             wait_for(app, "seeded meeting", lambda: "Kestrel Release Go-Ahead" in request(path, "show")["texts"])
-            request(path, "press", testId="nav-meetings")
+            # Exercise the custom tray. A projected NSMenu loses these card controls.
+            request(path, "press", testId="status-item")
+            wait_for(app, "tray status and hotkey", lambda: {
+                "Earshot", "Ready", "Your thoughts, summarized", "to dictate", "RECENT DICTATIONS",
+            }.issubset(request(path, "show")["texts"]))
+            request(path, "press", testId="tray-open-meetings")
             wait_for(app, "meeting list", lambda: request(path, "show")["url"] == "/meetings")
             meeting = "F7982D60-2011-4EB4-B8F4-79B5077B4385"
             request(path, "press", testId="meeting-row-" + meeting)
