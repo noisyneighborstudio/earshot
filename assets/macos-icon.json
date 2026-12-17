@@ -1,0 +1,13 @@
+{
+  "fill": { "solid": "srgb:0.27059,0.34510,0.28627,1.00000" },
+  "groups": [{
+    "layers": [{
+      "image-name": "icon-1024.png",
+      "name": "Earshot",
+      "position": { "scale": 1.24, "translation-in-points": [0, 0] }
+    }],
+    "specular": false,
+    "translucency": { "enabled": false, "value": 0 }
+  }],
+  "supported-platforms": { "squares": ["macOS"] }
+}

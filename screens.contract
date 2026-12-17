@@ -253,7 +253,7 @@ component DictationsScreen:
           flex=1
           testId="dictations-heading"
         row width="13.75rem":
-          input type="search"
+          input type="search" height=24
             value=query
             input=onQueryInput
             placeholder="Search dictations"

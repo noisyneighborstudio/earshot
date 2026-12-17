@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import socket
 import subprocess
 import tempfile
@@ -37,6 +38,13 @@ def background_app(directory):
     # choice across launches, so the smoke test needs its own defaults domain.
     source = Path(__file__).resolve().parents[1] / "dist/NN Earshot Dev.app"
     subprocess.run(["codesign", "--verify", "--deep", "--strict", source], check=True)
+    contents = source / "Contents"
+    metadata = plistlib.loads((contents / "Info.plist").read_bytes())
+    resources = contents / "Resources"
+    if not metadata.get("CFBundleIconName") or not (resources / "Assets.car").is_file():
+        raise RuntimeError("Missing the macOS app icon catalog")
+    if not (resources / metadata["CFBundleIconFile"]).with_suffix(".icns").is_file():
+        raise RuntimeError("Missing the fallback app icon")
     app = Path(directory) / "Earshot Smoke.app"
     subprocess.run(["ditto", source, app], check=True)
     info = app / "Contents/Info.plist"
@@ -54,8 +62,19 @@ def smoke_test(directory):
     binary = background_app(directory)
     path = directory + "/control"
     env = dict(os.environ, EXACT_AGENT="1", EARSHOT_DATA_DIR=directory + "/data")
-    with subprocess.Popen([binary, "--exact-background", "--exact-control-socket", path], env=env) as app:
+    # EXACT_AGENT suppresses the store's process exit, so we can check native
+    # shortcut dispatch on the initial window and continue in the same session.
+    report = Path(directory) / "shortcuts.json"
+    command = [
+        binary, "--exact-background", "--exact-control-socket", path,
+        "--exact-probe", report, "--exact-script", "shortcut:Meta+Q",
+    ]
+    with subprocess.Popen(command, env=env) as app:
         try:
+            wait_for(app, "shortcut probe", report.is_file)
+            script = json.loads(report.read_text())["script"]
+            if script["missed"] or script["steps"] != 1:
+                raise RuntimeError(f"Main window did not handle Command-Q: {script}")
             wait_for(app, "control socket", lambda: Path(path).is_socket())
             request(path, "open", url="/?scenario=populated")
             wait_for(app, "seeded meeting", lambda: "Kestrel Release Go-Ahead" in request(path, "show")["texts"])

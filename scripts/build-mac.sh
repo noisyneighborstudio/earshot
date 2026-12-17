@@ -32,14 +32,16 @@ for pair in NSMicrophoneUsageDescription:microphone NSSpeechRecognitionUsageDesc
   purpose=$(plutil -extract "purpose\.${pair#*:}" raw strings/en.json)
   plutil -replace "${pair%:*}" -string "$purpose" "$info"
 done
-icons="$stage/Earshot.iconset"
-mkdir -p "$icons"
-for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" assets/icon-1024.png --out "$icons/icon_${size}x$size.png" >/dev/null
-  sips -z "$((size*2))" "$((size*2))" assets/icon-1024.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$icons" -o "$contents/Resources/Earshot.icns"
-plutil -replace CFBundleIconFile -string Earshot.icns "$info"
+# The shared PNG has a transparent inset. Let macOS mask the full-bleed
+# artwork once, and have actool generate the matching legacy ICNS fallback.
+icon="$stage/Earshot.icon"
+mkdir -p "$icon/Assets"
+cp assets/macos-icon.json "$icon/icon.json"
+cp assets/icon-1024.png "$icon/Assets/"
+xcrun actool "$PWD/$icon" --compile "$PWD/$contents/Resources" --platform macosx \
+  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw "$info")" \
+  --app-icon Earshot --output-partial-info-plist "$PWD/$stage/icon.plist"
+/usr/libexec/PlistBuddy -c "Merge $stage/icon.plist" "$info"
 mkdir -p "$contents/Helpers/mcp"
 install -m 755 "target/$profile/earshot-mcp" "$contents/Helpers/mcp/earshot-mcp"
 ln -s ../Helpers/mcp/earshot-mcp "$contents/MacOS/earshot-mcp"
