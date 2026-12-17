@@ -306,11 +306,25 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     [self setFrameAutosaveName:@"EarshotAsk"];
     return self;
 }
-- (void)submit:(id)sender {
-    if (!_query.enabled || !_query.stringValue.length)
-        return;
-    NSString *value = _query.stringValue;
+- (void)clearEditor {
+    _run.enabled = NO;
+    NSTextView *editor = (NSTextView *)_query.currentEditor;
+    if (editor.hasMarkedText) {
+        [editor.inputContext discardMarkedText];
+        [editor unmarkText];
+    }
+    [_query abortEditing];
+    _query.enabled = NO;
     _query.stringValue = @"";
+}
+- (void)submit:(id)sender {
+    NSTextView *editor = (NSTextView *)_query.currentEditor;
+    if (!_query.enabled || editor.hasMarkedText)
+        return;
+    NSString *value = [(editor ? editor.string : _query.stringValue) copy];
+    if (!value.length)
+        return;
+    [self clearEditor];
     [self orderOut:nil];
     earshot_bar_action(_replying ? 6 : 1, value.UTF8String);
 }
@@ -318,6 +332,7 @@ int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
     earshot_bar_action(2, "");
 }
 - (void)stop:(id)sender {
+    [self clearEditor];
     earshot_bar_action(3, "");
 }
 - (void)cancelOperation:(id)sender {
@@ -434,9 +449,10 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
         NSString *text = @(message);
         NSString *commands = @(guide);
         dispatch_async(dispatch_get_main_queue(), ^{
+          if (mode != 1)
+              [bar clearEditor];
           if (!mode) {
               [bar orderOut:nil];
-              bar.query.stringValue = @"";
               bar.status.stringValue = @"";
               bar.details.string = @"";
               return;
@@ -450,8 +466,6 @@ void earshot_panel(int mode, const char *message, const char *guide, uint64_t ti
           BOOL transcript = mode == 7;
           if (transcript)
               bar.query.stringValue = text;
-          else if (mode != 1)
-              bar.query.stringValue = @"";
           bar.status.stringValue = transcript
                                        ? @"Whisper preview · Check the text, then press Run or Escape."
                                    : (mode == 1 && earshot_bar_key() == -1)

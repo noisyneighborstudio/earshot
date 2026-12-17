@@ -7,10 +7,11 @@
 char *earshot_provider_url(const char *name) { return NULL; }
 bool earshot_model_active(const void *session) { return true; }
 static NSString *submitted;
-static int submittedAction;
+static int submittedAction, submissions;
 void earshot_countdown(uint64_t session, int seconds) {}
 static uint64_t visible;
 void earshot_bar_action(int action, const char *text) {
+    submissions++;
     submittedAction = action;
     submitted = @(text);
 }
@@ -198,14 +199,34 @@ int main(void) {
             drain();
         assert(recognized && [@(recognized) localizedCaseInsensitiveContainsString:@"HELLO"]);
         free(recognized);
-        bar.query.stringValue = @"type 한글, 世界!";
+        NSTextView *editor = (NSTextView *)bar.query.currentEditor;
+        assert(editor && [editor isKindOfClass:NSTextView.class]);
+        [editor insertText:@"type " replacementRange:NSMakeRange(NSNotFound, 0)];
+        [editor setMarkedText:@"한" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        assert(editor.hasMarkedText);
         [bar submit:nil];
-        assert(submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);
+        assert(submissions == 0 && editor.hasMarkedText && bar.visible);
+        [editor insertText:@"한글, 世界!" replacementRange:editor.markedRange];
+        assert(!editor.hasMarkedText);
+        [bar submit:nil];
+        [bar submit:nil];
+        assert(submissions == 1 && submittedAction == 1 && [submitted isEqual:@"type 한글, 世界!"]);
         assert(!bar.visible && earshot_matches(target, NULL));
+        earshot_panel(1, "Ready", "", 0);
+        drain();
+        editor = (NSTextView *)bar.query.currentEditor;
+        [editor setMarkedText:@"取消" selectedRange:NSMakeRange(2, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        assert(editor.hasMarkedText);
+        [bar cancelOperation:nil];
+        assert(submissions == 2 && submittedAction == 3);
+        earshot_panel(4, "Stopped.", "", 0);
+        drain();
+        [bar submit:nil];
+        assert(submissions == 2 && !bar.query.stringValue.length && !editor.hasMarkedText);
         earshot_panel(7, "Click Send", "", 0);
         drain();
         assert(bar.query.enabled && !bar.replying && [bar.query.stringValue isEqual:@"Click Send"]);
-        assert([submitted isEqual:@"type 한글, 世界!"]);
+        assert(submissions == 2 && submittedAction == 3);
         earshot_panel(3, "Allow once", "", 73);
         assert(visible == 0);
         drain();
