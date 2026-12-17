@@ -1,3 +1,12 @@
+# Earshot on Exact 3
+
+The generated Exact 2 instructions below are historical. Use the upstream revision in
+`exact.rev` and the commands in the README's Development section for current work.
+Run `bun run setup` once, then `bun run verify` for Contract and Rust tests.
+Use `bun run build` and `python3 scripts/test-mac.py` for the packaged macOS app.
+`scripts/exact3.sh` runs the pinned CLI. The Rust store worker is in `store.rs` and
+`data/src/lib.rs`. Keep the development SDK in the ignored `.exact/upstream` directory.
+
 <!-- exact:begin (exact new writes this block; bun exact.mjs update rewrites it) -->
 # earshot: an Exact app
 

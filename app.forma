@@ -2,113 +2,102 @@ forma earshot
 
 theme
   speaker.me = light-dark(#0b4fb3, #8ab8ff)
-  speaker.me.bg = light-dark(rgb(11 79 179 / 0.14), rgb(138 184 255 / 0.14))
-  speaker.me.avatar = light-dark(rgb(11 79 179 / 0.16), rgb(138 184 255 / 0.16))
+  speaker.me.bg = light-dark(#0b4fb324, #8ab8ff24)
+  speaker.me.avatar = light-dark(#0b4fb329, #8ab8ff29)
 
   speaker.c0 = light-dark(#8a3e00, #ffb27a)
-  speaker.c0.bg = light-dark(rgb(138 62 0 / 0.14), rgb(255 178 122 / 0.14))
-  speaker.c0.speaking = light-dark(rgb(138 62 0 / 0.10), rgb(255 178 122 / 0.10))
-  speaker.c0.ring = light-dark(rgb(138 62 0 / 0.60), rgb(255 178 122 / 0.60))
-  speaker.c0.avatar = light-dark(rgb(138 62 0 / 0.16), rgb(255 178 122 / 0.16))
+  speaker.c0.bg = light-dark(#8a3e0024, #ffb27a24)
+  speaker.c0.speaking = light-dark(#8a3e001a, #ffb27a1a)
+  speaker.c0.ring = light-dark(#8a3e0099, #ffb27a99)
+  speaker.c0.avatar = light-dark(#8a3e0029, #ffb27a29)
 
   speaker.c1 = light-dark(#1c6b35, #7fd99a)
-  speaker.c1.bg = light-dark(rgb(28 107 53 / 0.14), rgb(127 217 154 / 0.14))
-  speaker.c1.speaking = light-dark(rgb(28 107 53 / 0.10), rgb(127 217 154 / 0.10))
-  speaker.c1.ring = light-dark(rgb(28 107 53 / 0.60), rgb(127 217 154 / 0.60))
-  speaker.c1.avatar = light-dark(rgb(28 107 53 / 0.16), rgb(127 217 154 / 0.16))
+  speaker.c1.bg = light-dark(#1c6b3524, #7fd99a24)
+  speaker.c1.speaking = light-dark(#1c6b351a, #7fd99a1a)
+  speaker.c1.ring = light-dark(#1c6b3599, #7fd99a99)
+  speaker.c1.avatar = light-dark(#1c6b3529, #7fd99a29)
 
   speaker.c2 = light-dark(#5b2c9e, #c3a6f2)
-  speaker.c2.bg = light-dark(rgb(91 44 158 / 0.14), rgb(195 166 242 / 0.14))
-  speaker.c2.speaking = light-dark(rgb(91 44 158 / 0.10), rgb(195 166 242 / 0.10))
-  speaker.c2.ring = light-dark(rgb(91 44 158 / 0.60), rgb(195 166 242 / 0.60))
-  speaker.c2.avatar = light-dark(rgb(91 44 158 / 0.16), rgb(195 166 242 / 0.16))
+  speaker.c2.bg = light-dark(#5b2c9e24, #c3a6f224)
+  speaker.c2.speaking = light-dark(#5b2c9e1a, #c3a6f21a)
+  speaker.c2.ring = light-dark(#5b2c9e99, #c3a6f299)
+  speaker.c2.avatar = light-dark(#5b2c9e29, #c3a6f229)
 
   speaker.c3 = light-dark(#0e6262, #7fd6d6)
-  speaker.c3.bg = light-dark(rgb(14 98 98 / 0.14), rgb(127 214 214 / 0.14))
-  speaker.c3.speaking = light-dark(rgb(14 98 98 / 0.10), rgb(127 214 214 / 0.10))
-  speaker.c3.ring = light-dark(rgb(14 98 98 / 0.60), rgb(127 214 214 / 0.60))
-  speaker.c3.avatar = light-dark(rgb(14 98 98 / 0.16), rgb(127 214 214 / 0.16))
+  speaker.c3.bg = light-dark(#0e626224, #7fd6d624)
+  speaker.c3.speaking = light-dark(#0e62621a, #7fd6d61a)
+  speaker.c3.ring = light-dark(#0e626299, #7fd6d699)
+  speaker.c3.avatar = light-dark(#0e626229, #7fd6d629)
 
   speaker.c4 = light-dark(#9b1e52, #f59bc0)
-  speaker.c4.bg = light-dark(rgb(155 30 82 / 0.14), rgb(245 155 192 / 0.14))
-  speaker.c4.speaking = light-dark(rgb(155 30 82 / 0.10), rgb(245 155 192 / 0.10))
-  speaker.c4.ring = light-dark(rgb(155 30 82 / 0.60), rgb(245 155 192 / 0.60))
-  speaker.c4.avatar = light-dark(rgb(155 30 82 / 0.16), rgb(245 155 192 / 0.16))
+  speaker.c4.bg = light-dark(#9b1e5224, #f59bc024)
+  speaker.c4.speaking = light-dark(#9b1e521a, #f59bc01a)
+  speaker.c4.ring = light-dark(#9b1e5299, #f59bc099)
+  speaker.c4.avatar = light-dark(#9b1e5229, #f59bc029)
 
-  speaker.unknown = -exact-secondary-label
-  speaker.unknown.bg = light-dark(rgb(120 120 128 / 0.14), rgb(152 152 157 / 0.18))
+  speaker.unknown.bg = light-dark(#78788024, #98989d2e)
 
-  status.recording = -exact-system-red
-  status.recording.bg = light-dark(rgb(255 59 48 / 0.14), rgb(255 69 58 / 0.16))
-  status.recording.soft = light-dark(rgb(255 59 48 / 0.12), rgb(255 69 58 / 0.14))
-  status.recording.glow = light-dark(rgb(255 59 48 / 0.40), rgb(255 69 58 / 0.50))
+  status.recording.bg = light-dark(#ff3b3024, #ff453a29)
+  status.recording.soft = light-dark(#ff3b301f, #ff453a24)
+  status.recording.glow = light-dark(#ff3b3066, #ff453a80)
 
-  status.detected = -exact-system-green
-  status.detected.bg = light-dark(rgb(52 199 89 / 0.14), rgb(48 209 88 / 0.16))
-  status.detected.glow = light-dark(rgb(52 199 89 / 0.40), rgb(48 209 88 / 0.50))
+  status.detected.bg = light-dark(#34c75924, #30d15829)
+  status.detected.glow = light-dark(#34c75966, #30d15880)
 
-  status.accent.bg = light-dark(rgb(0 122 255 / 0.14), rgb(10 132 255 / 0.16))
-  status.warning = -exact-system-orange
-  status.warning.bg = light-dark(rgb(255 149 0 / 0.12), rgb(255 159 10 / 0.15))
-  status.star = -exact-system-yellow
-  status.star.muted = light-dark(rgb(120 120 128 / 0.40), rgb(152 152 157 / 0.40))
+  status.accent.bg = light-dark(#007aff24, #0a84ff29)
+  status.warning.bg = light-dark(#ff95001f, #ff9f0a26)
+  status.star.muted = light-dark(#78788066, #98989d66)
 
-  notes.summary.fg = AccentColor
-  notes.summary.bg = light-dark(rgb(0 122 255 / 0.07), rgb(10 132 255 / 0.10))
-  notes.summary.border = light-dark(rgb(0 122 255 / 0.25), rgb(10 132 255 / 0.30))
-  notes.summary.icon = light-dark(rgb(0 122 255 / 0.15), rgb(10 132 255 / 0.18))
+  notes.summary.bg = light-dark(#007aff12, #0a84ff1a)
+  notes.summary.border = light-dark(#007aff40, #0a84ff4c)
+  notes.summary.icon = light-dark(#007aff26, #0a84ff2e)
 
-  notes.keypoints.fg = -exact-system-indigo
-  notes.keypoints.icon = light-dark(rgb(88 86 214 / 0.15), rgb(94 92 230 / 0.18))
+  notes.keypoints.icon = light-dark(#5856d626, #5e5ce62e)
 
-  notes.decisions.fg = -exact-system-green
-  notes.decisions.icon = light-dark(rgb(52 199 89 / 0.15), rgb(48 209 88 / 0.18))
+  notes.decisions.icon = light-dark(#34c75926, #30d1582e)
 
-  notes.actions.fg = -exact-system-orange
-  notes.actions.icon = light-dark(rgb(255 149 0 / 0.15), rgb(255 159 10 / 0.18))
+  notes.actions.icon = light-dark(#ff950026, #ff9f0a2e)
 
-  notes.questions.fg = -exact-system-purple
-  notes.questions.icon = light-dark(rgb(175 82 222 / 0.15), rgb(191 90 242 / 0.18))
+  notes.questions.icon = light-dark(#af52de26, #bf5af22e)
 
-  notes.other.fg = -exact-secondary-label
-  notes.other.icon = light-dark(rgb(120 120 128 / 0.15), rgb(152 152 157 / 0.18))
-  notes.card.bg = light-dark(rgb(0 0 0 / 0.03), rgb(255 255 255 / 0.04))
+  notes.other.icon = light-dark(#78788026, #98989d2e)
+  notes.card.bg = light-dark(#00000008, #ffffff0a)
 
   surface.sidebar = light-dark(#f4f4f6, #1e1e20)
-  surface.sidebar.selected = light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.11))
-  surface.stat = light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06))
-  surface.keycap = light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.10))
-  surface.hover = light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08))
+  surface.sidebar.selected = light-dark(#00000012, #ffffff1c)
+  surface.stat = light-dark(#0000000b, #ffffff0f)
+  surface.keycap = light-dark(#0000000f, #ffffff1a)
+  surface.hover = light-dark(#0000000d, #ffffff14)
   surface.tray = light-dark(#f5f5f7, #1c1c1e)
-  surface.tray.card = light-dark(#ffffff, rgb(255 255 255 / 0.06))
-  surface.tray.strip = light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.035))
-  surface.tray.footer = light-dark(rgb(0 0 0 / 0.025), rgb(255 255 255 / 0.025))
-  border.subtle = light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.12))
-  border.hairline = light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.08))
-  text.detail = light-dark(rgb(0 0 0 / 0.80), rgb(255 255 255 / 0.80))
-  text.tertiary = light-dark(rgb(0 0 0 / 0.36), rgb(255 255 255 / 0.36))
+  surface.tray.card = light-dark(#ffffff, #ffffff0f)
+  surface.tray.strip = light-dark(#00000009, #ffffff09)
+  surface.tray.footer = light-dark(#00000006, #ffffff06)
+  border.subtle = light-dark(#0000001a, #ffffff1f)
+  border.hairline = light-dark(#00000012, #ffffff14)
+  text.detail = light-dark(#000000cc, #ffffffcc)
+  text.tertiary = light-dark(#0000005c, #ffffff5c)
 
-  pill.bg = rgb(28 28 28 / 0.88)  scheme=fixed
-  pill.overlay.bg = rgb(28 28 28 / 0.86)  scheme=fixed
-  pill.border = rgb(255 255 255 / 0.14)  scheme=fixed
+  pill.bg = #1c1c1ce0  scheme=fixed
+  pill.overlay.bg = #1c1c1cdb  scheme=fixed
+  pill.border = #ffffff24  scheme=fixed
   pill.fg = #ffffff  scheme=fixed
-  pill.fg.muted = rgb(255 255 255 / 0.82)  scheme=fixed
-  pill.fg.sub = rgb(255 255 255 / 0.70)  scheme=fixed
-  pill.fg.dim = rgb(255 255 255 / 0.75)  scheme=fixed
-  pill.grip = rgb(255 255 255 / 0.35)  scheme=fixed
-  pill.btn = rgb(255 255 255 / 0.16)  scheme=fixed
+  pill.fg.muted = #ffffffd1  scheme=fixed
+  pill.fg.sub = #ffffffb2  scheme=fixed
+  pill.fg.dim = #ffffffbf  scheme=fixed
+  pill.grip = #ffffff59  scheme=fixed
+  pill.btn = #ffffff29  scheme=fixed
   pill.btn.ink = #141a1f  scheme=fixed
-  pill.btn.soft = rgb(255 255 255 / 0.10)  scheme=fixed
-  pill.btn.active = rgb(255 255 255 / 0.28)  scheme=fixed
-  pill.key = rgb(255 255 255 / 0.20)  scheme=fixed
+  pill.btn.soft = #ffffff1a  scheme=fixed
+  pill.btn.active = #ffffff47  scheme=fixed
+  pill.key = #ffffff33  scheme=fixed
   pill.live = #59c7fa  scheme=fixed
-  pill.live.glow = rgb(89 199 250 / 0.50)  scheme=fixed
+  pill.live.glow = #59c7fa80  scheme=fixed
   pill.command = #c78cff  scheme=fixed
-  pill.command.bg = rgb(199 140 255 / 0.30)  scheme=fixed
+  pill.command.bg = #c78cff4c  scheme=fixed
   pill.error = #ff6961  scheme=fixed
-  pill.preview.bg = rgb(255 255 255 / 0.12)  scheme=fixed
-  pill.preview.border = rgb(255 255 255 / 0.55)  scheme=fixed
-  pill.shadow = rgb(0 0 0 / 0.25)  scheme=fixed
+  pill.preview.bg = #ffffff1f  scheme=fixed
+  pill.preview.border = #ffffff8c  scheme=fixed
+  pill.shadow = #00000040  scheme=fixed
 
 icons
   icon.arrow-down-circle = icon(sf "arrow.down.circle", svg "icons/arrow-down-circle.svg")

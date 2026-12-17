@@ -1413,6 +1413,11 @@ mod native {
         state: Arc<Mutex<ServerState>>,
         stop: Arc<AtomicBool>,
     ) {
+        // macOS inherits O_NONBLOCK from the listener. The per-connection
+        // worker needs blocking reads for the timeouts to cover partial requests.
+        if stream.set_nonblocking(false).is_err() {
+            return;
+        }
         let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
         let req = match read_http_request(&stream) {

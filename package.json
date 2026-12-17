@@ -6,18 +6,10 @@
     "build:plugins": "bun scripts/package-plugins.mjs",
     "deploy:site": "bun run build:site && wrangler deploy --config relay/wrangler.toml --keep-vars",
     "build:site": "bun scripts/build-site.mjs",
-    "build": "bun exact.mjs web-build --out dist",
-    "start": "bun exact.mjs serve dist"
-  },
-  "dependencies": {
-    "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
-    "@exact/speech-recognition": "file:.exact/checkout/packages/speech-recognition",
-    "@exact/recording": "file:.exact/checkout/packages/recording",
-    "@exact/clipboard": "file:.exact/checkout/packages/clipboard",
-    "@exact/notifications": "file:.exact/checkout/packages/notifications",
-    "@exact/global-shortcuts": "file:.exact/checkout/packages/global-shortcuts",
-    "@exact/desktop-accessibility": "file:.exact/checkout/packages/desktop-accessibility",
-    "@exact/window-management": "file:.exact/checkout/packages/window-management"
+    "build": "scripts/build-mac.sh",
+    "start": "bun run build && open \"dist/NN Earshot Dev.app\"",
+    "setup": "scripts/exact3.sh setup",
+    "verify": "scripts/exact3.sh verify"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "2.1.2",

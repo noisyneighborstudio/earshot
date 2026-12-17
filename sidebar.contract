@@ -1,6 +1,6 @@
 use AppSnapshot, CombineCandidateView, FolderRowView, MeetingRowView from "./shapes.contract"
 
-fn sidebarMeetingIcon(recorderState: string, dotKind: string): string = (
+fn sidebarMeetingIcon(recorderState: string, dotKind: string) -> string = (
   recorderState == "recording"
   ? "symbol:icon.record-circle-fill"
   : recorderState == "summarizing"
@@ -10,17 +10,17 @@ fn sidebarMeetingIcon(recorderState: string, dotKind: string): string = (
   : "symbol:icon.mic-fill"
 )
 
-fn sidebarMeetingFg(recorderState: string, dotKind: string): string = (
+fn sidebarMeetingFg(recorderState: string, dotKind: string) -> string = (
   recorderState == "recording"
-  ? "status.recording"
+  ? "-exact-system-red"
   : recorderState == "summarizing"
   ? "AccentColor"
   : dotKind == "detected"
-  ? "status.detected"
+  ? "-exact-system-green"
   : "AccentColor"
 )
 
-fn sidebarMeetingBg(recorderState: string, dotKind: string): string = (
+fn sidebarMeetingBg(recorderState: string, dotKind: string) -> string = (
   recorderState == "recording"
   ? "status.recording.bg"
   : recorderState == "summarizing"
@@ -30,7 +30,7 @@ fn sidebarMeetingBg(recorderState: string, dotKind: string): string = (
   : "status.accent.bg"
 )
 
-fn recentFilterLabel(filter: string): string = (
+fn recentFilterLabel(filter: string) -> string = (
   filter == "starred"
   ? "Starred"
   : filter == "needsNotes"
@@ -38,7 +38,7 @@ fn recentFilterLabel(filter: string): string = (
   : "All Meetings"
 )
 
-fn passesRecentFilter(m: MeetingRowView, filter: string): bool = (
+fn passesRecentFilter(m: MeetingRowView, filter: string) -> bool = (
   filter == "starred"
   ? m.isStarred
   : filter == "needsNotes"
@@ -46,25 +46,23 @@ fn passesRecentFilter(m: MeetingRowView, filter: string): bool = (
   : true
 )
 
-component SidebarNavRow
-  props
+component SidebarNavRow:
+  props:
     label: string
     icon: string
     count: number
     selected: bool
     press: action
     rowTestId: string
-  view
+  view:
     button press=press
       appearance="none"
       padding="6px 10px"
       border-radius=7
       background-color=(selected ? "surface.sidebar.selected" : "transparent")
       testId=rowTestId
-      :hover
-        background-color="surface.hover"
-      row gap=10 align-items="center"
-        row width=20 align-items="center" justify-content="center"
+      row gap=10 align-items="center":
+        row width=20 align-items="center" justify-content="center":
           image icon width=15
             height=15
             color=(selected ? "AccentColor" : "-exact-secondary-label")
@@ -74,19 +72,19 @@ component SidebarNavRow
           color="-exact-label"
           flex=1
           text-align="left"
-        if count > 0
+        if count > 0:
           text `${count}` font-size=11
             color="-exact-secondary-label"
             font-variant-numeric="tabular-nums"
 
-component SidebarMeetingRow
-  props
+component SidebarMeetingRow:
+  props:
     meeting: MeetingRowView
     selected: bool
     sectionPrefix: string
     onOpenMeeting: action
     onAimMeeting: action
-  view
+  view:
     button press=onOpenMeeting(meeting.id)
       contextmenu=onAimMeeting(meeting.id)
       contextPopover="meeting-context-menu"
@@ -96,35 +94,33 @@ component SidebarMeetingRow
       background-color=(selected ? "surface.sidebar.selected" : "transparent")
       text-align="left"
       testId=`sidebar-${sectionPrefix}-${meeting.id}`
-      :hover
-        background-color="surface.hover"
-      column gap=3 align-items="flex-start"
-        row gap=6 align-items="center" align-self="stretch"
-          if meeting.isRecording
-            box width=8 height=8 border-radius=999 background-color="status.recording"
+      column gap=3 align-items="flex-start":
+        row gap=6 align-items="center" align-self="stretch":
+          if meeting.isRecording:
+            box width=8 height=8 border-radius=999 background-color="-exact-system-red"
           text meeting.title font-size=13 font-weight=500 color="-exact-label" flex=1
-          if meeting.isStarred and not meeting.isRecording
-            image "symbol:star-fill" width=10 height=10 color="status.star" aria-label="Starred"
-        if meeting.isRecording
+          if meeting.isStarred && !meeting.isRecording:
+            image "symbol:star-fill" width=10 height=10 color="-exact-system-yellow" aria-label="Starred"
+        if meeting.isRecording:
           text (meeting.platform != "" ? `Recording · ${meeting.platform} · ${meeting.durationText}` : `Recording ${meeting.durationText}`)
             font-size=11
-            color="status.recording"
+            color="-exact-system-red"
             font-variant-numeric="tabular-nums"
-        else
-          row gap=4 align-items="center" flex-wrap="wrap"
+        else:
+          row gap=4 align-items="center" flex-wrap="wrap":
             text meeting.meta font-size=11 color="-exact-secondary-label"
-            if meeting.isSummarizing
+            if meeting.isSummarizing:
               text "· writing notes" font-size=11 color="-exact-secondary-label"
-            else if meeting.flag != ""
-              text `· ${meeting.flag}` font-size=11 color="status.warning"
+            elif meeting.flag != "":
+              text `· ${meeting.flag}` font-size=11 color="-exact-system-orange"
 
-component SidebarFolderRow
-  props
+component SidebarFolderRow:
+  props:
     folder: FolderRowView
     selected: bool
     onSelectFolder: action
     onAimFolder: action
-  view
+  view:
     button press=onSelectFolder(folder.name)
       contextmenu=onAimFolder(folder.name)
       contextPopover="folder-context-menu"
@@ -133,10 +129,8 @@ component SidebarFolderRow
       border-radius=7
       background-color=(selected ? "surface.sidebar.selected" : "transparent")
       testId=`sidebar-folder-${folder.name}`
-      :hover
-        background-color="surface.hover"
-      row gap=10 align-items="center"
-        row width=20 align-items="center" justify-content="center"
+      row gap=10 align-items="center":
+        row width=20 align-items="center" justify-content="center":
           image "symbol:icon.folder" width=15
             height=15
             color="-exact-secondary-label"
@@ -150,8 +144,8 @@ component SidebarFolderRow
           color="-exact-secondary-label"
           font-variant-numeric="tabular-nums"
 
-component AppSidebar
-  props
+component AppSidebar:
+  props:
     snap: AppSnapshot
     activeSection: string
     activeMeetingId: string
@@ -175,7 +169,7 @@ component AppSidebar
   derive cardTitle = (
     snap.recorderState == "summarizing"
     ? "Writing notes…"
-    : snap.recorderState == "idle" and snap.dotKind != "detected"
+    : snap.recorderState == "idle" && snap.dotKind != "detected"
     ? "Voice note"
     : (snap.recordCardTitle == "" ? "Voice note" : snap.recordCardTitle)
   )
@@ -184,25 +178,25 @@ component AppSidebar
     ? (snap.recordingElapsed != "" ? `Recording ${snap.recordingElapsed}` : "Recording")
     : snap.recorderState == "summarizing"
     ? "Reading the transcript…"
-    : snap.recorderState == "idle" and snap.dotKind != "detected"
+    : snap.recorderState == "idle" && snap.dotKind != "detected"
     ? "Automatic summary"
     : (snap.recordCardSubtitle == "" ? "Automatic summary" : snap.recordCardSubtitle)
   )
   derive recordBtnTitle = snap.recordButtonTitle == "" ? "Record Note" : snap.recordButtonTitle
   derive recordBtnIcon = (
-    snap.recordButtonSymbol == "record.circle" or snap.dotKind == "detected"
+    snap.recordButtonSymbol == "record.circle" || snap.dotKind == "detected"
     ? "symbol:icon.record-circle"
     : "symbol:icon.mic-fill"
   )
   derive multiMode = selectedMeetingIds.length > 1
-  view
+  view:
     column width="16.875rem"
       min-width="15rem"
       height="100%"
       background-color="surface.sidebar"
       border-right="1px solid -exact-separator"
       testId="sidebar"
-      row padding="10px 12px 8px 12px"
+      row padding="10px 12px 8px 12px":
         input type="search"
           value=searchQuery
           input=onSearchInput
@@ -221,7 +215,7 @@ component AppSidebar
         border-style="solid"
         border-color="border.hairline"
         testId="call-status-card"
-        row gap=9 align-items="center"
+        row gap=9 align-items="center":
           row width=28
             height=28
             border-radius=999
@@ -232,7 +226,7 @@ component AppSidebar
               height=13
               color=sidebarMeetingFg(snap.recorderState, snap.dotKind)
               aria-hidden=true
-          column gap=1 flex=1 min-width=0
+          column gap=1 flex=1 min-width=0:
             text cardTitle font-size=13
               font-weight=600
               color="-exact-label"
@@ -241,28 +235,28 @@ component AppSidebar
               text-overflow="ellipsis"
               testId="call-card-title"
             text cardSub font-size=11
-              color=(snap.recorderState == "recording" ? "status.recording" : "-exact-secondary-label")
+              color=(snap.recorderState == "recording" ? "-exact-system-red" : "-exact-secondary-label")
               font-variant-numeric="tabular-nums"
               white-space="nowrap"
               overflow="hidden"
               text-overflow="ellipsis"
               testId="call-card-subtitle"
-          if snap.recorderState == "summarizing"
+          if snap.recorderState == "summarizing":
             progress aria-label="Writing notes"
-        if snap.recorderState == "recording"
+        if snap.recorderState == "recording":
           button press=onRecordStop
             appearance="none"
             padding="7px 10px"
             border-radius=8
-            background-color="status.recording"
+            background-color="-exact-system-red"
             color="pill.fg"
             aria-keyshortcuts="Meta+Shift+N"
             testId="sidebar-stop-btn"
-            row gap=6 align-items="center" justify-content="center"
+            row gap=6 align-items="center" justify-content="center":
               image "symbol:stop-fill" width=11 height=11 color="pill.fg" aria-hidden=true
               text "Stop & Write Notes" font-size=12 font-weight=600 white-space="nowrap"
-        else if snap.recorderState != "summarizing"
-          column gap=9
+        elif snap.recorderState != "summarizing":
+          column gap=9:
             button press=onRecordStart
               appearance="none"
               padding="7px 10px"
@@ -272,13 +266,13 @@ component AppSidebar
               aria-keyshortcuts="Meta+Shift+N"
               title="Start recording (⇧⌘N)"
               testId="sidebar-record-btn"
-              row gap=6 align-items="center" justify-content="center"
+              row gap=6 align-items="center" justify-content="center":
                 image recordBtnIcon width=13 height=13 color="pill.fg" aria-hidden=true
                 text recordBtnTitle font-size=12 font-weight=600 color="pill.fg"
-            if snap.showComputerAudioToggle
-              column gap=8
+            if snap.showComputerAudioToggle:
+              column gap=8:
                 box height=1 background-color="border.hairline"
-                row gap=8 align-items="center"
+                row gap=8 align-items="center":
                   text "Include computer audio" font-size=11 color="-exact-secondary-label" flex=1
                   input type="checkbox" switch
                     checked=snap.noteIncludesComputerAudio
@@ -286,14 +280,14 @@ component AppSidebar
                     aria-label="Include computer audio"
                     testId="sidebar-computer-audio"
 
-      scroll flex=1 min-height=0 padding="0px 10px 12px 10px"
-        column gap=14
-          column gap=2
+      scroll flex=1 min-height=0 padding="0px 10px 12px 10px":
+        column gap=14:
+          column gap=2:
             SidebarNavRow(
               label="Home",
               icon="symbol:home",
               count=0,
-              selected=(not multiMode and activeSection == "home"),
+              selected=(!multiMode && activeSection == "home"),
               press=onSelectSection("home"),
               rowTestId="nav-home"
             )
@@ -301,7 +295,7 @@ component AppSidebar
               label="Meetings",
               icon="symbol:icon.person-2-wave-2",
               count=snap.meetingsCount,
-              selected=(not multiMode and activeSection == "meetings" and activeMeetingId == "" and not activeFilter.startsWith("folder:")),
+              selected=(!multiMode && activeSection == "meetings" && activeMeetingId == "" && !activeFilter.startsWith("folder:")),
               press=onSelectSection("meetings"),
               rowTestId="nav-meetings"
             )
@@ -309,7 +303,7 @@ component AppSidebar
               label="Action Items",
               icon="symbol:icon.checklist",
               count=snap.openActionsCount,
-              selected=(not multiMode and activeSection == "actions"),
+              selected=(!multiMode && activeSection == "actions"),
               press=onSelectSection("actions"),
               rowTestId="nav-actions"
             )
@@ -317,7 +311,7 @@ component AppSidebar
               label="Dictations",
               icon="symbol:waveform",
               count=0,
-              selected=(not multiMode and activeSection == "dictations"),
+              selected=(!multiMode && activeSection == "dictations"),
               press=onSelectSection("dictations"),
               rowTestId="nav-dictations"
             )
@@ -325,28 +319,28 @@ component AppSidebar
               label="Dictionary",
               icon="symbol:icon.character-book-closed",
               count=0,
-              selected=(not multiMode and activeSection == "dictionary"),
+              selected=(!multiMode && activeSection == "dictionary"),
               press=onSelectSection("dictionary"),
               rowTestId="nav-dictionary"
             )
 
-          if snap.starredMeetings.length > 0
-            column gap=2 testId="sidebar-starred-section"
+          if snap.starredMeetings.length > 0:
+            column gap=2 testId="sidebar-starred-section":
               text "Starred" font-size=11
                 font-weight=600
                 color="-exact-secondary-label"
                 padding="0px 8px 2px 8px"
-              for m in snap.starredMeetings key=m.id
+              for m in snap.starredMeetings key=m.id:
                 SidebarMeetingRow(
                   meeting=m,
-                  selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" and activeMeetingId == m.id)),
+                  selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" && activeMeetingId == m.id)),
                   sectionPrefix="starred",
                   onOpenMeeting=onOpenMeeting,
                   onAimMeeting=onAimMeeting
                 )
 
-          column gap=2 testId="sidebar-recent-section"
-            row padding="0px 8px 2px 8px" align-items="center"
+          column gap=2 testId="sidebar-recent-section":
+            row padding="0px 8px 2px 8px" align-items="center":
               text "Recent" font-size=11 font-weight=600 color="-exact-secondary-label" flex=1
               button popovertarget="sidebar-recent-filter-menu"
                 appearance="none"
@@ -355,23 +349,23 @@ component AppSidebar
                 color="-exact-secondary-label"
                 testId="sidebar-recent-filter"
                 text recentFilterLabel(recentFilter) font-size=11
-            if recentMeetings.length == 0
+            if recentMeetings.length == 0:
               text (recentFilter == "all" ? "No meetings yet" : "Nothing matches")
                 font-size=11
                 color="-exact-secondary-label"
                 padding="4px 10px"
                 testId="sidebar-recent-empty"
-            for m in recentMeetings key=m.id
+            for m in recentMeetings key=m.id:
               SidebarMeetingRow(
                 meeting=m,
-                selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" and activeMeetingId == m.id)),
+                selected=(multiMode ? selectedMeetingIds.includes(m.id) : (activeSection == "meetings" && activeMeetingId == m.id)),
                 sectionPrefix="recent",
                 onOpenMeeting=onOpenMeeting,
                 onAimMeeting=onAimMeeting
               )
 
-          column gap=2 testId="sidebar-folders-section"
-            row padding="0px 8px 2px 8px" align-items="center"
+          column gap=2 testId="sidebar-folders-section":
+            row padding="0px 8px 2px 8px" align-items="center":
               text "Folders" font-size=11 font-weight=600 color="-exact-secondary-label" flex=1
               button press=onBeginNewFolder
                 appearance="none"
@@ -382,16 +376,16 @@ component AppSidebar
                 title="New Folder"
                 testId="sidebar-new-folder"
                 image "symbol:add" width=12 height=12
-            for f in snap.folders key=f.name
+            for f in snap.folders key=f.name:
               SidebarFolderRow(
                 folder=f,
-                selected=(not multiMode and activeSection == "meetings" and activeMeetingId == "" and activeFilter == `folder:${f.name}`),
+                selected=(!multiMode && activeSection == "meetings" && activeMeetingId == "" && activeFilter == `folder:${f.name}`),
                 onSelectFolder=onSelectFolder,
                 onAimFolder=onAimFolder
               )
 
-      match snap.deletedBanner
-        case some(b)
+      match snap.deletedBanner:
+        some(b):
           row margin="0px 16px 8px 16px"
             padding="7px 10px"
             gap=8
@@ -412,7 +406,7 @@ component AppSidebar
               aria-keyshortcuts="Meta+Z"
               testId="undo-delete-btn"
               text "Undo" font-size=11
-        case none
+        none:
           box
 
       row padding="10px 14px"
@@ -434,8 +428,8 @@ component AppSidebar
           testId="sidebar-settings-link"
           image "symbol:settings" width=14 height=14
 
-component SidebarMenusAndModals
-  props
+component SidebarMenusAndModals:
+  props:
     snap: AppSnapshot
     recentFilter: string
     aimedFolder: string
@@ -464,11 +458,11 @@ component SidebarMenusAndModals
     onDeleteMeeting: action
     onPromptInput: action
     onCommitPrompt: action
-  derive isBusy = snap.currentRecordingId != "" and snap.currentRecordingId == aimedMeeting.id
+  derive isBusy = snap.currentRecordingId != "" && snap.currentRecordingId == aimedMeeting.id
   derive isMultiSelected = selectedMeetingIds.includes(aimedMeeting.id)
-  view
-    box
-      column id="sidebar-recent-filter-menu" popover="auto" role="menu" aria-label="Show"
+  view:
+    box:
+      column id="sidebar-recent-filter-menu" popover="auto" role="menu" aria-label="Show":
         button role="menuitemradio"
           aria-checked=(recentFilter == "all")
           press=onSetRecentFilter("all")
@@ -491,7 +485,7 @@ component SidebarMenusAndModals
           testId="recent-filter-needs-notes"
           text "Needs Notes"
 
-      column id="folder-context-menu" popover="auto" role="menu"
+      column id="folder-context-menu" popover="auto" role="menu":
         button press=onBeginRenameFolder(aimedFolder)
           popovertarget="folder-context-menu"
           popovertargetaction="hide"
@@ -504,15 +498,15 @@ component SidebarMenusAndModals
           testId="folder-menu-delete"
           text "Delete Folder"
 
-      column id="meeting-context-menu" popover="auto" role="menu"
-        if selectedMeetingIds.length > 1 and isMultiSelected
+      column id="meeting-context-menu" popover="auto" role="menu":
+        if selectedMeetingIds.length > 1 && isMultiSelected:
           button press=onCombineSelected
             disabled=(snap.recorderState != "idle")
             popovertarget="meeting-context-menu"
             popovertargetaction="hide"
             testId="menu-combine-selected"
             text `Combine ${selectedMeetingIds.length} Meetings`
-          hr
+          hr border-color="-exact-separator"
         button press=onBeginRenameMeeting(aimedMeeting.id, aimedMeeting.title)
           disabled=isBusy
           popovertarget="meeting-context-menu"
@@ -532,7 +526,7 @@ component SidebarMenusAndModals
           popovertargetaction="hide"
           testId="menu-select-combine"
           text (isMultiSelected ? "Deselect" : "Select to Combine")
-        hr
+        hr border-color="-exact-separator"
         button press=onCopyMeetingNotes(aimedMeeting.id)
           popovertarget="meeting-context-menu"
           popovertargetaction="hide"
@@ -548,25 +542,25 @@ component SidebarMenusAndModals
           popovertargetaction="hide"
           testId="menu-share-meeting"
           text "Share…"
-        hr
+        hr border-color="-exact-separator"
         button press=onResummarize(aimedMeeting.id)
-          disabled=(snap.recorderState != "idle" or not aimedMeeting.hasLines)
+          disabled=(snap.recorderState != "idle" || !aimedMeeting.hasLines)
           popovertarget="meeting-context-menu"
           popovertargetaction="hide"
           testId="menu-regenerate-notes"
           text "Regenerate Notes"
         button popovertarget="meeting-combine-submenu"
-          disabled=(isBusy or snap.recorderState != "idle" or not aimedMeeting.hasLines)
+          disabled=(isBusy || snap.recorderState != "idle" || !aimedMeeting.hasLines)
           testId="menu-combine-with"
           text "Combine With"
-        button popovertarget="meeting-folder-submenu" disabled=isBusy testId="menu-move-folder"
+        button popovertarget="meeting-folder-submenu" disabled=isBusy testId="menu-move-folder":
           text "Move to Folder"
         button press=onShowInFinder(aimedMeeting.id)
           popovertarget="meeting-context-menu"
           popovertargetaction="hide"
           testId="menu-show-finder"
           text "Show in Finder"
-        hr
+        hr border-color="-exact-separator"
         button press=onDeleteMeeting(aimedMeeting.id)
           destructive=true
           disabled=isBusy
@@ -575,16 +569,16 @@ component SidebarMenusAndModals
           testId="menu-delete-meeting"
           text "Delete"
 
-      column id="meeting-combine-submenu" popover="auto" role="menu" aria-label="Combine With"
-        for cand in combineCandidates key=cand.id
+      column id="meeting-combine-submenu" popover="auto" role="menu" aria-label="Combine With":
+        for cand in combineCandidates key=cand.id:
           button press=onCombinePair(aimedMeeting.id, cand.id)
             popovertarget="meeting-combine-submenu"
             popovertargetaction="hide"
             testId=`menu-combine-cand-${cand.id}`
             text cand.label
 
-      column id="meeting-folder-submenu" popover="auto" role="menu" aria-label="Move to Folder"
-        for f in snap.folders key=f.name
+      column id="meeting-folder-submenu" popover="auto" role="menu" aria-label="Move to Folder":
+        for f in snap.folders key=f.name:
           button role="menuitemcheckbox"
             aria-checked=(aimedMeeting.folder == f.name)
             press=onMoveToFolder(aimedMeeting.id, f.name)
@@ -599,14 +593,14 @@ component SidebarMenusAndModals
           popovertargetaction="hide"
           testId="menu-folder-none"
           text "No Folder"
-        hr
+        hr border-color="-exact-separator"
         button press=onBeginNewFolderForMeeting(aimedMeeting.id)
           popovertarget="meeting-folder-submenu"
           popovertargetaction="hide"
           testId="menu-new-folder"
           text "New Folder…"
 
-      dialog id="prompt-dialog" role="alertdialog" aria-label=promptTitle
+      dialog id="prompt-dialog" role="alertdialog" aria-label=promptTitle:
         input value=promptText
           input=onPromptInput
           submit=onCommitPrompt
@@ -619,5 +613,5 @@ component SidebarMenusAndModals
           command="close"
           testId="prompt-confirm"
           text promptActionLabel
-        button commandfor="prompt-dialog" command="close" testId="prompt-cancel"
+        button commandfor="prompt-dialog" command="close" testId="prompt-cancel":
           text "Cancel"

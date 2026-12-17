@@ -7,6 +7,7 @@ on:
       - 'site/**'
       - 'relay/**'
       - 'scripts/build-site.mjs'
+      - 'scripts/sparkle.json'
       - 'scripts/package-plugins.mjs'
       - 'plugins/earshot/**'
       - '.agents/plugins/marketplace.json'
