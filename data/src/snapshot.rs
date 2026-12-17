@@ -560,6 +560,12 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
         remote_mcp_error: remote_error,
         overlay,
         pill,
+        #[cfg(target_os = "macos")]
+        command_active: store.control.session.is_some(),
+        practice_status: store.practice_status.clone(),
+        #[cfg(not(target_os = "macos"))]
+        command_active: false,
+
         tray_dismiss_nonce: store.tray_dismiss_nonce as f64,
         pill_open_nonce: store.pill_open_nonce as f64,
         pill_open_id: store.pill_open_id.clone(),

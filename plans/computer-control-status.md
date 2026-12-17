@@ -1,0 +1,34 @@
+# Computer-control implementation and release checks
+
+This branch implements a development preview of the [macOS plan](computer-control.md). **Release is blocked.** The live focus, speech and capture gates below are open. [Using the preview](../README.md#ask-earshot-development-preview) covers consent, commands and limits.
+
+| Milestone | Implemented | Remaining work before release |
+| --- | --- | --- |
+| 0 | Typed steps, distinct outcomes, one cancellable session, guarded dispatch, retained AX identities and a fake adapter | Verify focus transitions and stop timing in real applications. Check unexpected window switches during AX and speech startup. |
+| 1 | Tray and shortcut, editable nonactivating AppKit panel, on-device bar mic, practice, system shortcut checks, access checks, guide and login item | Validate actual input-method composition, shortcut conflicts with other apps, the login experience and the listening HUD. |
+| 2 | Local catalog, aliases, scoped browser keys, literal AX edits, pointer hit tests, scroll follow-ups, physical approval per reviewed step, Shortcut validation | Verify Safari, TextEdit and a non-native app with egress blocked. Check actual key layouts, clipboard races and Shortcuts errors. |
+| 3 | Optional bounded AX scan, highlight, up to 48 numbered controls, 20-second expiry and single-use reviewed press | Check multi-display scaling, occlusion, control movement and same-app tab or window switches. No screenshot fallback. |
+| 4 | List, preview, edit, draft duplicate, confirmed delete and replay by phrase. Wait, type, expect, wait-for-control and click-by-name steps | Verify replay against real search controls. Accessibility names and writable attributes vary by app. |
+| 5 | Optional ScreenCaptureKit window/display capture, numeric window crops and silent clips to Movies | Test permission denial, actual image contents, clipboard replacement, interrupted startup, display removal, failed writes and stream cleanup. Clips use macOS 15+ recording output. |
+| 6 | Optional text-only loopback prototype with JSON answers and four exchanges. Physical review for each request. No executable model output. | Model discovery, capability checks, clarification and proposals, authenticated providers, vision consent and meeting drafts remain open. |
+| 7 | Bar mic requires Apple on-device support. Small Korean and Simplified/Traditional Chinese phrase pilots with tests | Native language review and localization, model packaging and qualification, offline vision, Whisper and live sessions remain open. No live mic or screen transport is enabled. |
+
+## Verification record
+
+- `bun run setup`, `bun run verify`, `bun run build` and `python3 scripts/test-mac.py` passed on the development Mac. The packaged smoke test runs with `EXACT_AGENT=1`. Its separate AppKit fixture uses two disposable windows and substitutes focus data. It does not post input to other apps.
+- A loopback fixture verified that a model answer containing an imperative stays text and that changing providers clears history. The other command tests passed with outgoing connections denied using `sandbox-exec`.
+- The synthetic baseline used 200 alternating allowed and changed-target trials of “find on page” on a debug build. All 200 dispatch decisions matched the expected outcome. Median and p95 planning plus fake dispatch were 8.9 and 10.2 microseconds. Token invalidation was below timer resolution at the median and 42 ns at p95. These measurements exclude AX, Speech, AppKit, process scheduling and human review. Run `scripts/exact3.sh cargo test synthetic_command_baseline -- --nocapture` to repeat. Measure real invocation-to-dispatch and Escape-to-stop separately before release.
+- macOS reported no Accessibility or Input Monitoring access for the fixture process. The additional two-voice regression reported “Siri and Dictation are disabled” and was terminated after it stalled. Repeat the [local test call](../README.md#local-test-call) with system permissions enabled.
+
+## Manual gate
+
+Use synthetic content and two disposable windows. Capture only aggregate times, app categories and success counts. Never log text, credentials or screenshots.
+
+1. Check typed and spoken “find on page” in Safari, then type a Unicode query, scroll and repeat within 15 seconds. Repeat after 15 seconds and after Stop. Confirm that ordinary dictation still inserts text.
+2. Switch windows while the bar is open, during a wait and during approval. Change the clipboard and move the pointer during approval. Confirm zero later input. Repeat with two windows of the same app. Try a secure field and a missing control.
+3. Enable control targeting. Highlight Search without activating it. Show numbers, select a badge, confirm once and repeat the same approval. Verify one press. Scroll or move the window and verify that the old badge cannot be used.
+4. Save a Safari-scoped workflow with a Find chord, a wait for the actual focused search field by AX name and a type step containing `{query}`. Use “delete everything” as the query. Verify it appears literally. Repeat with an absent field and a manual tab change.
+5. Enable local capture separately. Verify clip duration, silence, output location and overlay exclusion. Stop immediately on startup and confirm the macOS capture indicator clears. Verify capture never sends data to a provider.
+6. While a meeting records, verify that only typing is available in the bar. Confirm meeting speech, pasted text, notes, summaries and MCP proposals cannot run commands. Test the separate Stop controls.
+
+Any wrong-window input, repeated effect, post-cancellation dispatch, unexpected egress or lingering stream blocks release. Disable affected groups from the bar’s Settings menu. Saved definitions stay on disk.

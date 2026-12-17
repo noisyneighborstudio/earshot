@@ -95,6 +95,7 @@ component App:
   state aimedCommand: VoiceCommandView = zeroCommand()
 
   // ActionEditor modal states
+  state confirmCommandDelete = false
   state editorFile = ""
   state editorName = ""
   state editorBuiltIn = ""
@@ -132,6 +133,7 @@ component App:
   derive detailTargetId = routeMeetingId != "" ? routeMeetingId : aimedMeetingId
   resource detail = loadMeetingDetail(detailTargetId) with time.epochAtZero + clockTick when detailTargetId != "" as shape MeetingDetailView else empty()
   mutation act as shape ActionReply queue refreshes snap, detail then afterAct
+  mutation saveWorkflow as shape ActionReply queue refreshes snap then afterSaveWorkflow
   mutation clearEditAct as shape ActionReply queue
   derive activeSection = sectionForRoute(topEntry.name)
   derive urlScenario = searchParam(topEntry, "scenario")
@@ -210,8 +212,8 @@ component App:
   task applyUrlScenario when urlScenario != "" key=urlScenario:
     change(runUrlScenario)
 
-  task syncEditRequest when snap.editRequestFile != "" key=snap.editRequestFile:
-    change(openRequestedCommand)
+  task syncEditRequest when snap.editRequestFile != "" && (page.name == "main" || page.name == "") key=snap.editRequestFile:
+    after(1, openRequestedCommand)
 
   task syncPillOpen when snap.pillOpenNonce > 0 && (page.name == "main" || page.name == "") key=snap.pillOpenNonce:
     after(1, openPillMeeting)
@@ -265,6 +267,12 @@ component App:
 
   action openPillMeeting:
     openMeetingAndFocus(snap.pillOpenId)
+
+  action practiceCommand(source: string, text: string):
+    send act = dispatchAction("practice_command", source, text, "", time.epochAtZero + round(performanceNow()))
+
+  action commandFromTray(op: string):
+    send act = dispatchAction(op, "", "", "", time.epochAtZero + round(performanceNow()))
 
   action openHomeFromTray:
     focus()
@@ -669,6 +677,7 @@ component App:
     aimedCommand = cmd
 
   action loadEditorFromCommand(cmd: VoiceCommandView):
+    confirmCommandDelete = false
     editorFile = cmd.file
     editorName = cmd.name
     editorBuiltIn = cmd.builtInPhrase
@@ -689,6 +698,7 @@ component App:
     showModal("action-editor-dialog")
 
   action openNewCommandEditor:
+    confirmCommandDelete = false
     editorFile = ""
     editorName = ""
     editorBuiltIn = ""
@@ -702,13 +712,22 @@ component App:
     showModal("action-editor-dialog")
 
   action openRequestedCommand:
-    let reqFile = snap.editRequestFile
+    let request = snap.editRequestFile
+    let reqFile = request.startsWith("duplicate:") ? request.slice(10) : request.startsWith("delete:") ? request.slice(7) : request.startsWith("edit:") ? request.slice(5) : request
     if reqFile != "":
+      focus()
+      nav = go(nav, "/settings")
       settingsTab = "commands"
       let allCmds = snap.commandGroups.map(g => g.entries).flat().concat(snap.proposals)
       match allCmds.filter(c => c.file == reqFile).at(0):
         some(found):
           loadEditorFromCommand(found)
+          if request.startsWith("duplicate:"):
+            editorFile = ""
+            editorName = `${found.name} copy`
+            editorPhrases = [EditorPhraseLine(id=1, text="", learned=false)]
+          elif request.startsWith("delete:"):
+            confirmCommandDelete = true
         none:
           editorFile = editorFile
       send clearEditAct = dispatchAction("clear_edit_request", "", "", "", time.epochAtZero + round(performanceNow()))
@@ -754,10 +773,23 @@ component App:
     close("action-editor-dialog")
 
   action onEditorDelete:
-    let f = editorFile
-    close("action-editor-dialog")
-    if f != "":
-      send act = dispatchAction("delete_command", f, "", "", time.epochAtZero + round(performanceNow()))
+    if !confirmCommandDelete:
+      confirmCommandDelete = true
+    else:
+      let f = editorFile
+      close("action-editor-dialog")
+      if f != "":
+        send act = dispatchAction("delete_command", f, "", "", time.epochAtZero + round(performanceNow()))
+
+  action afterSaveWorkflow:
+    match saveWorkflow:
+      some(r):
+        if r.ok:
+          close("action-editor-dialog")
+        else:
+          editorError = r.error
+      none:
+        editorError = editorError
 
   action onEditorSave:
     let cleanPhrases = editorPhrases.filter(p => p.text.trim() != "")
@@ -766,16 +798,21 @@ component App:
       editorError = "`name` is empty."
     elif cleanPhrases.length == 0:
       editorError = "`say` needs at least one phrase."
+    elif cleanSteps.length > 8:
+      editorError = "Use at most eight steps."
     elif cleanSteps.length == 0:
       editorError = "`steps` needs at least one step."
     else:
       let payload = buildVoiceActionJson(editorName, editorPhrases, editorApp, editorPagesOnly, editorUrl, editorSteps)
       editorError = ""
-      close("action-editor-dialog")
-      send act = dispatchAction("save_command", editorFile, payload, "", time.epochAtZero + round(performanceNow()))
+      send saveWorkflow = dispatchAction("save_command", editorFile, payload, "", time.epochAtZero + round(performanceNow()))
 
   action approveProposal(file: string):
     send act = dispatchAction("approve_proposal", file, "", "", time.epochAtZero + round(performanceNow()))
+
+  action confirmDeleteFromMenu(file: string):
+    loadEditorFromCommand(aimedCommand)
+    confirmCommandDelete = true
 
   action deleteCommand(file: string):
     send act = dispatchAction("delete_command", file, "", "", time.epochAtZero + round(performanceNow()))
@@ -939,6 +976,7 @@ component App:
               onDictTextInput=onDictTextInput,
               onDictTextCommit=onDictTextCommit,
               onCmdSearchInput=onCmdSearchInput,
+              onPractice=practiceCommand,
               onNewCommand=openNewCommandEditor,
               onEditCommand=loadEditorFromCommand,
               onAimCommand=aimCommand,
@@ -1175,6 +1213,7 @@ component App:
           onOpenHome=openHomeFromTray,
           onOpenMeetings=openMeetingsFromTray,
           onOpenDictations=openDictationsFromTray,
+          onCommand=commandFromTray,
           onPrepareMenu=clearCopy,
           onQuit=quitApp
         )
@@ -1184,6 +1223,7 @@ component App:
       SettingsModals(
         snap=snap,
         aimedCommand=aimedCommand,
+        confirmCommandDelete=confirmCommandDelete,
         editorFile=editorFile,
         editorName=editorName,
         editorBuiltIn=editorBuiltIn,
@@ -1196,7 +1236,7 @@ component App:
         onEditCommand=loadEditorFromCommand,
         onOpenCommandJson=openCommandJson,
         onRevealCommandFile=revealCommandFile,
-        onDeleteCommand=deleteCommand,
+        onDeleteCommand=confirmDeleteFromMenu,
         onEditorNameInput=onEditorNameInput,
         onEditorEditPhrase=onEditorEditPhrase,
         onEditorRemovePhrase=onEditorRemovePhrase,

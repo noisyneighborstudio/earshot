@@ -1,0 +1,445 @@
+#[cfg(test)]
+#[path = "command_tests.rs"]
+mod tests;
+
+use crate::voice_actions::{ActionStep, CommandMatch, CommandMatcher, Keystroke, Phrase};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+#[cfg(target_os = "macos")]
+#[path = "command_mac.rs"]
+pub(crate) mod mac;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) struct Session {
+    id: u64,
+    deadline: Instant,
+    cancelled: AtomicBool,
+    pending: AtomicU64,
+    accepted: AtomicU64,
+}
+
+impl Session {
+    fn new() -> Self {
+        Self {
+            id: NEXT_ID.fetch_add(1, SeqCst),
+            deadline: Instant::now() + Duration::from_secs(60),
+            cancelled: false.into(),
+            pending: 0.into(),
+            accepted: 0.into(),
+        }
+    }
+    fn active(&self) -> bool {
+        !self.cancelled.load(SeqCst) && Instant::now() < self.deadline
+    }
+    pub(crate) fn stop(&self) {
+        self.cancelled.store(true, SeqCst);
+        self.pending.store(0, SeqCst);
+    }
+    fn approve(&self, ticket: u64) -> bool {
+        if ticket == 0
+            || !self.active()
+            || self
+                .pending
+                .compare_exchange(ticket, 0, SeqCst, SeqCst)
+                .is_err()
+        {
+            return false;
+        }
+        self.accepted.store(ticket, SeqCst);
+        true
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    Completed,
+    Dispatched,
+    Cancelled,
+    Blocked(String),
+    Failed(String),
+}
+fn summarize(report: &[Outcome]) -> String {
+    report
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let status = match r {
+                Outcome::Completed => "Completed".into(),
+                Outcome::Dispatched => "Sent · unverified".into(),
+                Outcome::Cancelled => "Stopped".into(),
+                Outcome::Blocked(reason) => format!("Blocked — {reason}"),
+                Outcome::Failed(reason) => format!("Failed — {reason}"),
+            };
+            format!("{}. {status}", i + 1)
+        })
+        .collect::<Vec<_>>()
+        .join("   ")
+}
+
+trait Desktop {
+    fn check(&self) -> Result<(), String>;
+    fn prepare(&mut self, _: &ActionStep, _: &Session) -> Result<(), String> {
+        self.check()
+    }
+    fn review(&mut self, step: &ActionStep, session: &Session, index: usize) -> Result<(), String>;
+    fn dispatch(&mut self, step: &ActionStep, session: &Session) -> Result<(), String>;
+    fn wait(&mut self, session: &Session, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while session.active() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn validate(step: &ActionStep) -> Result<(), String> {
+    match step {
+        ActionStep::Wait(1..=5000) | ActionStep::Mark(_) => Ok(()),
+        ActionStep::Capture { seconds: 16.., .. } => Err("Clips must be 1–15 seconds.".into()),
+        ActionStep::Wait(_) => Err("Wait must be 1–5000 ms.".into()),
+        ActionStep::Keystroke(keys) if Keystroke::parse(keys).is_none() => {
+            Err("Invalid key chord.".into())
+        }
+        ActionStep::OpenUrl(url)
+            if !url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .is_some_and(|s| {
+                    !s.starts_with(['/', '?', '#'])
+                        && !s.is_empty()
+                        && !s.contains(['\\', '@'])
+                        && !s.contains(char::is_whitespace)
+                }) =>
+        {
+            Err("Use an HTTP or HTTPS link.".into())
+        }
+        ActionStep::Type(text)
+            if text.encode_utf16().count() > 1024 || text.contains(char::is_control) =>
+        {
+            Err("Use up to 1024 characters on one line.".into())
+        }
+        _ if step.raw_value_string().trim().is_empty()
+            || step.raw_value_string().contains(char::is_control) =>
+        {
+            Err("Invalid command value.".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn run(
+    session: &Session,
+    desktop: &mut impl Desktop,
+    steps: &[ActionStep],
+    review_all: bool,
+    mut progress: impl FnMut(&[Outcome]),
+) -> Vec<Outcome> {
+    let mut report = vec![];
+    for (i, step) in steps.iter().enumerate() {
+        let result = (|| {
+            if !session.active() {
+                return Outcome::Cancelled;
+            }
+            if let Err(e) = validate(step).and_then(|_| desktop.prepare(step, session)) {
+                return Outcome::Blocked(e);
+            }
+            if let ActionStep::Wait(ms) = step {
+                desktop.wait(session, *ms);
+                return if session.active() {
+                    Outcome::Completed
+                } else {
+                    Outcome::Cancelled
+                };
+            }
+            if matches!(
+                step,
+                ActionStep::WaitForControl(_) | ActionStep::ExpectControl(_)
+            ) {
+                return if session.active() {
+                    Outcome::Completed
+                } else {
+                    Outcome::Cancelled
+                };
+            }
+            if review_all {
+                if let Err(e) = desktop.review(step, session, i) {
+                    return if session.active() {
+                        Outcome::Blocked(e)
+                    } else {
+                        Outcome::Cancelled
+                    };
+                }
+            }
+            if let Err(e) = desktop.check() {
+                return Outcome::Blocked(e);
+            }
+            if !session.active() {
+                return Outcome::Cancelled;
+            }
+            match desktop.dispatch(step, session) {
+                Ok(()) => Outcome::Dispatched,
+                Err(e) => Outcome::Failed(e),
+            }
+        })();
+        let ok = matches!(result, Outcome::Completed | Outcome::Dispatched);
+        report.push(result);
+        progress(&report);
+        if !ok {
+            break;
+        }
+    }
+    report
+}
+
+fn catalog() -> &'static serde_json::Value {
+    static DATA: OnceLock<serde_json::Value> = OnceLock::new();
+    DATA.get_or_init(|| serde_json::from_str(include_str!("commands.en.json")).unwrap())
+}
+
+fn packs() -> &'static serde_json::Value {
+    static PACKS: OnceLock<serde_json::Value> = OnceLock::new();
+    PACKS.get_or_init(|| serde_json::from_str(include_str!("command_phrases.json")).unwrap())
+}
+fn phrase_alias(raw: &str) -> Option<&'static str> {
+    let normalized = Phrase::normalize(raw);
+    packs()
+        .as_object()?
+        .values()
+        .find_map(|pack| pack.get(&normalized)?.as_str())
+}
+fn is_stop(raw: &str) -> bool {
+    matches!(Phrase::normalize(raw).as_str(), "stop" | "cancel")
+        || phrase_alias(raw) == Some("stop")
+}
+
+pub(crate) fn guide() -> Vec<String> {
+    let mut list = vec![];
+    for group in ["navigation", "browser", "editing"] {
+        list.extend(catalog()[group].as_object().unwrap().keys().cloned());
+    }
+    list.extend(
+        catalog()["examples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_owned()),
+    );
+    for pack in packs().as_object().unwrap().values() {
+        list.extend(pack.as_object().unwrap().keys().cloned());
+    }
+    list
+}
+
+fn browser(bundle: &str) -> bool {
+    matches!(
+        bundle,
+        "com.apple.Safari"
+            | "com.apple.SafariTechnologyPreview"
+            | "com.google.Chrome"
+            | "org.mozilla.firefox"
+            | "com.microsoft.edgemac"
+            | "com.brave.Browser"
+            | "company.thebrowser.Browser"
+    )
+}
+
+struct Plan {
+    steps: Vec<ActionStep>,
+    navigation: bool,
+}
+
+fn plan(matcher: &CommandMatcher, raw: &str) -> Result<Plan, String> {
+    use ActionStep::*;
+    let text = Phrase::normalize(raw);
+    let one = |step, navigation| {
+        Ok(Plan {
+            steps: vec![step],
+            navigation,
+        })
+    };
+    if is_stop(raw) || text == "approve" {
+        return Err("Reserved command.".into());
+    }
+    if let Some(matched) = matcher.match_utterance(raw) {
+        return match matched {
+            CommandMatch::Menu(item) => one(Menu(item.path), false),
+            CommandMatch::OpenApp { name, .. } => one(OpenApp(name), false),
+            CommandMatch::OpenUrl { url, browser: None } => one(OpenUrl(url), false),
+            CommandMatch::OpenUrl {
+                browser: Some(_), ..
+            } => Err("Open this link in the default browser instead.".into()),
+            CommandMatch::Action(action, mut params) => {
+                params.insert("app".into(), matcher.bundle_id.clone());
+                params.insert("url".into(), matcher.url.clone().unwrap_or_default());
+                let mut steps = action.steps;
+                for step in &mut steps {
+                    match step {
+                        OpenUrl(t) => *t = Phrase::fill(t, &params),
+                        Type(t) => {
+                            // Substitute once. A supplied value is never reinterpreted as a template or a command.
+                            let mut literal = String::new();
+                            let mut rest = t.as_str();
+                            while let Some((before, tail)) = rest.split_once('{') {
+                                literal.push_str(before);
+                                let (key, after) =
+                                    tail.split_once('}').ok_or("Invalid text template.")?;
+                                literal.push_str(params.get(key).ok_or("Missing literal input.")?);
+                                rest = after;
+                            }
+                            literal.push_str(rest);
+                            *t = literal;
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(Plan {
+                    steps,
+                    navigation: false,
+                })
+            }
+        };
+    }
+    // Localized aliases only enter the built-in library. They cannot
+    // reinterpret a translated phrase as a saved command or menu item.
+    let text = phrase_alias(raw).map(str::to_owned).unwrap_or(text);
+    let capture = |display, seconds, region| {
+        one(
+            Capture {
+                display,
+                seconds,
+                region,
+            },
+            false,
+        )
+    };
+    let lower = raw.trim().to_ascii_lowercase();
+    let tokens = lower.split_whitespace().collect::<Vec<_>>();
+    match tokens.as_slice() {
+        ["copy", source @ ("window" | "display")] => return capture(*source == "display", 0, None),
+        ["copy", "region", x, y, w, h] => {
+            let [Ok(x), Ok(y), Ok(w), Ok(h)] = [x, y, w, h].map(|n| n.parse::<u16>()) else {
+                return Err("Use x y width height in pixels.".into());
+            };
+            if w == 0 || h == 0 {
+                return Err("Choose a nonempty region.".into());
+            }
+            return capture(false, 0, Some([x, y, w, h]));
+        }
+        ["record", source @ ("window" | "display"), n, "seconds" | "second"] => {
+            let seconds = n
+                .parse::<u8>()
+                .ok()
+                .filter(|s| (1..=15).contains(s))
+                .ok_or("Clips must be 1–15 seconds.")?;
+            return capture(*source == "display", seconds, None);
+        }
+        _ => {}
+    }
+    if matches!(
+        text.as_str(),
+        "click" | "double click" | "secondary click" | "right click"
+    ) {
+        return one(Pointer(text), false);
+    }
+    if text == "show numbers" {
+        return one(Mark(String::new()), true);
+    }
+    if let Some(name) = text.strip_prefix("point to ") {
+        return one(Mark(name.into()), true);
+    }
+    if let Some(name) = text.strip_prefix("click ") {
+        let words = [
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        ];
+        if let Some(n) = name
+            .parse::<u32>()
+            .ok()
+            .or_else(|| words.iter().position(|w| *w == name).map(|n| n as u32))
+        {
+            return if (1..=48).contains(&n) {
+                one(Choose(n), false)
+            } else {
+                Err("Choose a visible number.".into())
+            };
+        }
+        return one(ClickControl(name.into()), false);
+    }
+    if let Some((prefix, value)) = raw.split_once(' ') {
+        if prefix.eq_ignore_ascii_case("type") {
+            return one(Type(value.into()), false);
+        }
+        if prefix.eq_ignore_ascii_case("press") {
+            return one(Keystroke(value.into()), false);
+        }
+    }
+    for group in ["navigation", "browser", "editing"] {
+        if let Some(key) = catalog()[group][&text].as_str() {
+            if group == "browser" && !browser(&matcher.bundle_id) {
+                return Err("Switch to a supported browser.".into());
+            }
+            return one(
+                Keystroke(key.into()),
+                group == "navigation" || group == "browser" && key == "cmd+f",
+            );
+        }
+    }
+    if let Some(n) = text
+        .strip_prefix("tab ")
+        .and_then(|s| s.parse::<u8>().ok())
+        .filter(|n| (1..=9).contains(n))
+    {
+        if browser(&matcher.bundle_id) {
+            return one(Keystroke(format!("cmd+{n}")), false);
+        }
+    }
+    if let Some(dir @ ("up" | "down" | "left" | "right")) = text.strip_prefix("scroll ") {
+        return one(Scroll(dir.into()), true);
+    }
+    if let Some(folder) = text.strip_prefix("open ") {
+        for f in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Movies",
+            "Music",
+            "Pictures",
+        ] {
+            if folder.eq_ignore_ascii_case(f) {
+                return one(Folder(f.into()), false);
+            }
+        }
+    }
+    Err("No local match. Check the guide or add a saved command.".into())
+}
+
+// This entry point deliberately has no Desktop. It is safe to use in setup
+// without permissions, and cannot send practice text to the frontmost app.
+pub(crate) fn practice(text: &str) -> String {
+    if text.is_empty() {
+        return "Try “find on page”, “point to Search”, then “type Hello” and Stop.".into();
+    }
+    if is_stop(text) {
+        return "Stopped. The practice field is unchanged.".into();
+    }
+    let matcher = CommandMatcher {
+        actions: vec![],
+        menu: vec![],
+        apps: Default::default(),
+        bundle_id: "com.apple.Safari".into(),
+        url: None,
+    };
+    match plan(&matcher, text) {
+        Ok(p) => match p.steps.as_slice() {
+            [ActionStep::Mark(name)] if name == "search" => "Search highlighted".into(),
+            [ActionStep::Type(_)] => "Review the simulated edit. Press Stop to cancel.".into(),
+            [step] => match validate(step) {
+                Ok(()) => format!("Practice · {}", step.describe()),
+                Err(e) => e,
+            },
+            _ => "Choose a single command.".into(),
+        },
+        Err(e) => e,
+    }
+}

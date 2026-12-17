@@ -192,6 +192,7 @@ component TrayBar:
     onOpenHome: action
     onOpenMeetings: action
     onOpenDictations: action
+    onCommand: action
     onPrepareMenu: action
     onQuit: action
   derive isDictating = (
@@ -273,6 +274,12 @@ component TrayBar:
                 color=statusTextColor
                 testId="tray-status"
 
+          row gap=6 align-items="center":
+            button press=onCommand("ask_earshot") commandfor="tray-popover" command="hide-popover" flex=1 testId="tray-ask":
+              text "Ask Earshot" font-size=13 font-weight=600
+            if snap.commandActive:
+              button press=onCommand("stop_command") testId="tray-command-stop":
+                text "Stop command" font-size=12 color="-exact-system-red"
           if snap.pendingUpdateVersion != "":
             button press=onCheckUpdates commandfor="tray-popover" command="hide-popover"
               appearance="none"

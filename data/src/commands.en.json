@@ -1,0 +1,21 @@
+{
+  "browser": {
+    "find on page": "cmd+f", "new tab": "cmd+t", "reopen tab": "cmd+shift+t",
+    "next tab": "ctrl+tab", "previous tab": "ctrl+shift+tab",
+    "last tab": "cmd+9", "back": "cmd+[", "forward": "cmd+]",
+    "address bar": "cmd+l", "zoom in": "cmd+=", "zoom out": "cmd+-", "reset zoom": "cmd+0"
+  },
+  "editing": {
+    "select all": "cmd+a", "copy": "cmd+c", "bold": "cmd+b", "italic": "cmd+i",
+    "underline": "cmd+u", "line start": "cmd+left", "line end": "cmd+right",
+    "next word": "opt+right", "previous word": "opt+left",
+    "select next word": "opt+shift+right", "select previous word": "opt+shift+left",
+    "select left": "shift+left", "select right": "shift+right",
+    "select up": "shift+up", "select down": "shift+down"
+  },
+  "navigation": {
+    "page up": "pageup", "page down": "pagedown", "top": "home", "bottom": "end",
+    "arrow up": "up", "arrow down": "down", "arrow left": "left", "arrow right": "right"
+  },
+  "examples": ["type Hello, 世界!", "press cmd+shift+d", "open Safari", "open Downloads", "switch to Notes", "tab 2", "scroll down", "scroll up", "scroll left", "scroll right", "a little more", "click", "double click", "secondary click", "point to Search", "show numbers", "click two", "copy window", "copy display", "copy region 0 0 320 200", "record window 5 seconds", "list commands", "preview command …", "edit command …", "duplicate command …", "delete command …", "/ask ollama MODEL QUESTION", "/ask lmstudio MODEL QUESTION", "/follow QUESTION", "stop"]
+}

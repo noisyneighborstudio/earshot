@@ -803,7 +803,16 @@ pub(crate) mod imp {
         const EVENT_KEY_DOWN: u32 = 10;
         const EVENT_FLAGS_CHANGED: u32 = 12;
 
-        let mask = (1u64 << EVENT_KEY_DOWN) | (1u64 << EVENT_FLAGS_CHANGED);
+        let mask = (1u64 << EVENT_KEY_DOWN)
+            | (1u64 << EVENT_FLAGS_CHANGED)
+            | (1 << 1)
+            | (1 << 3)
+            | (1 << 22)
+            | (1 << 5)
+            | (1 << 6)
+            | (1 << 7)
+            | (1 << 25)
+            | (1 << 27);
         let state = Box::into_raw(Box::new(TapState {
             shared,
             tap: ptr::null_mut(),
@@ -849,6 +858,26 @@ pub(crate) mod imp {
         const KEYBOARD_EVENT_KEYCODE: u32 = 9;
         const MASK_CONTROL: u64 = 0x0004_0000;
 
+        if matches!(event_type, 5 | 6 | 7 | 27) {
+            crate::command::mac::motion(
+                CGEventGetIntegerValueField(event, 4),
+                CGEventGetIntegerValueField(event, 5),
+                CGEventGetIntegerValueField(event, 41),
+            );
+            return event;
+        }
+        if matches!(event_type, 1 | 3 | 10 | 22 | 25)
+            && crate::command::mac::intercept(
+                state.held,
+                event_type,
+                CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE),
+                CGEventGetFlags(event),
+                CGEventGetIntegerValueField(event, 8) != 0,
+                CGEventGetIntegerValueField(event, 41),
+            )
+        {
+            return ptr::null_mut();
+        }
         match event_type {
             TAP_DISABLED_BY_TIMEOUT | TAP_DISABLED_BY_USER_INPUT => {
                 if !state.tap.is_null() {
@@ -863,6 +892,9 @@ pub(crate) mod imp {
                 let keycode = CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE);
                 let flags = CGEventGetFlags(event);
                 if keycode == hotkey.key_code() {
+                    if crate::command::mac::running() && !state.held {
+                        return event;
+                    }
                     let down = (flags & hotkey.device_flag()) != 0;
                     if down != state.held {
                         state.held = down;
@@ -1180,6 +1212,14 @@ pub(crate) mod imp {
     }
 
     pub fn press_menu_item(pid: i32, app_name: &str, target_path: &[String]) -> Result<(), String> {
+        press_menu_item_checked(pid, app_name, target_path, &|| true)
+    }
+    pub fn press_menu_item_checked(
+        pid: i32,
+        app_name: &str,
+        target_path: &[String],
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         if pid <= 0 {
             return Err("No frontmost application.".to_string());
         }
@@ -1191,25 +1231,28 @@ pub(crate) mod imp {
                 return Err(format!("Couldn't access {app_name}'s menus."));
             }
             AXUIElementSetMessagingTimeout(ax_app, 0.25);
+            let mut attempted = false;
             let mut result = Err(format!(
                 "{} isn't in {app_name}'s menus.",
                 target_path.join(" › ")
             ));
             if let Some(bar) = ax_element_attr(ax_app, "AXMenuBar") {
                 for (idx, top) in ax_children(bar, "AXChildren").into_iter().enumerate() {
-                    if idx > 0 && result.is_err() {
+                    if idx > 0 && !attempted {
                         if let Some(title) =
                             ax_string_attr(top, "AXTitle").filter(|t| !t.trim().is_empty())
                         {
                             for sub in ax_children(top, "AXChildren") {
-                                if result.is_err() {
+                                if !attempted {
                                     if let Some(r) = find_and_press_menu(
                                         sub,
                                         &[Phrase::normalize(&title)],
                                         1,
                                         &wanted,
                                         target_path,
+                                        allowed,
                                     ) {
+                                        attempted = true;
                                         result = r;
                                     }
                                 }
@@ -1232,6 +1275,7 @@ pub(crate) mod imp {
         depth: usize,
         wanted: &[String],
         display_path: &[String],
+        allowed: &dyn Fn() -> bool,
     ) -> Option<Result<(), String>> {
         if ax_string_attr(list, "AXRole").as_deref() != Some("AXMenu") {
             return None;
@@ -1246,8 +1290,11 @@ pub(crate) mod imp {
                     next.push(Phrase::normalize(&title));
                     let subs = ax_children(item, "AXChildren");
                     if subs.is_empty() && next == wanted {
-                        let status =
-                            AXUIElementPerformAction(item, nsstring("AXPress") as CFStringRef);
+                        let status = if allowed() {
+                            AXUIElementPerformAction(item, nsstring("AXPress") as CFStringRef)
+                        } else {
+                            -1
+                        };
                         found = Some(if status == 0 {
                             Ok(())
                         } else {
@@ -1265,6 +1312,7 @@ pub(crate) mod imp {
                                     depth + 1,
                                     wanted,
                                     display_path,
+                                    allowed,
                                 );
                             }
                         }
@@ -1334,6 +1382,10 @@ pub(crate) mod imp {
 
     pub(crate) fn named_key_code(name: &str) -> Option<u16> {
         Some(match name {
+            "home" => 115,
+            "end" => 119,
+            "pageup" => 116,
+            "pagedown" => 121,
             "return" => 0x24,
             "tab" => 0x30,
             "space" => 0x31,

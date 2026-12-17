@@ -78,6 +78,7 @@ pub fn request_speech_authorization() {}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     Dictation(Option<String>),
+    LocalCommand(Option<String>),
     Microphone {
         uid: Option<String>,
         echo_cancellation: bool,
@@ -926,7 +927,7 @@ mod imp {
             }
             return Ok(());
         }
-        let continuous_segments = !matches!(source, Source::Dictation(_));
+        let continuous_segments = !matches!(source, Source::Dictation(_) | Source::LocalCommand(_));
         if !continuous_segments {
             cancel_session();
         }
@@ -939,6 +940,11 @@ mod imp {
             )?;
             if continuous_segments {
                 background_queue(&core);
+            }
+            if matches!(source, Source::LocalCommand(_))
+                && !msg0::<bool>(core.recognizer as Id, sel(c"supportsOnDeviceRecognition"))
+            {
+                return Err("On-device recognition is unavailable for this language. Type a command instead.".into());
             }
             let sess = open_engine(&core, &source)?;
             *core.last_signal.lock().unwrap() = Instant::now();
@@ -954,7 +960,14 @@ mod imp {
                 }
                 sessions.push(sess);
             } else {
-                *active_lock().lock().unwrap() = Some(sess);
+                let mut active = active_lock().lock().unwrap();
+                if !still_active() {
+                    drop(active);
+                    teardown_engine_and_task(&sess, true);
+                    release_engine(&sess);
+                    return Ok(());
+                }
+                *active = Some(sess);
             }
             spawn_recognition_task(&core, 0);
 
@@ -1132,7 +1145,7 @@ mod imp {
         let _pool = AutoreleasePool::new();
         let selected = match source {
             Source::Computer(_) => unreachable!("The process tap uses the call worker"),
-            Source::Microphone { uid, .. } | Source::Dictation(uid) => {
+            Source::Microphone { uid, .. } | Source::Dictation(uid) | Source::LocalCommand(uid) => {
                 let devices = list_audio_inputs();
                 let preferred = devices
                     .iter()

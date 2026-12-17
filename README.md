@@ -28,6 +28,24 @@ Choose a microphone in **Settings → General → Microphone** for dictation, vo
 
 When fn is your hotkey and also opens the emoji picker, Home offers **Turn off**. This sets the Globe key to **Do Nothing** for all Mac apps. You can still use fn + E for emoji. To restore the shortcut, turn on **Settings → General → Show emoji picker on fn press**. If fn is assigned to Dictation or input switching, choose **Do Nothing** under **System Settings → Keyboard → Press 🌐 key to**.
 
+## Ask Earshot (development preview)
+
+Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the intended window is frontmost. Type a command and press Return, or choose **Mic** and then **Finish**. The bar's mic requires on-device Apple speech recognition. The existing dictation shortcut still uses the speech settings described above. Type while a meeting is recording.
+
+- Start in **Settings → Voice Commands → Practice** to try a command without desktop input. Test access, try “point to Search”, and cancel a simulated edit with Stop.
+- In Safari try “find on page”, then open the bar again and enter “type Hello, 世界!”. Try “scroll down” and “a little more” within 15 seconds. Use **Guide** with an empty field to browse, or type a word and select **Guide** to filter.
+- Read each review and press **Option-Return** to allow that step once. A review expires after 20 seconds. Choose **Ask for every input** to review even navigation. Escape stops a session and a second Escape hides the bar. The tray's **Stop command** is separate from stopping a meeting. Stop cannot undo a dispatched input or retract a request already sent.
+- Use **Settings** on the bar to enable optional groups independently. The shortcut menu also offers **Option-Shift-K**. Use the left Option key if right Option is your dictation shortcut.
+- “List commands” shows saved names. “Preview command NAME”, “edit command NAME”, “duplicate command NAME” and “delete command NAME” open a preview or editor. Run a workflow by its saved phrase. A duplicate needs a new phrase. Deletion requires confirmation. Unknown step kinds stay outside the editable list.
+
+**Optional groups start off.** Control targeting uses Accessibility labels and bounds. Try “show numbers” and then “click two” within 20 seconds. “Point to Search” only highlights. A click at the pointer also requires a verifiable, named control. Use the app directly if Earshot cannot identify it.
+
+Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Stop discards the pending clip.
+
+Text assistant supports `/ask ollama MODEL QUESTION` on loopback port 11434 and `/ask lmstudio MODEL QUESTION` on port 1234. Use an installed model that supports JSON responses. `/follow QUESTION` includes up to four prior exchanges. Stop or a new `/ask` clears that history. Only text goes to the selected local service, which may have its own network access. Model output is displayed as text. It has no command execution path. No summary credentials, meeting content or screen data are attached.
+
+See the [implementation and release checks](plans/computer-control-status.md) before testing on a real desktop.
+
 ## Summaries
 
 Open **Settings › Summaries**, choose a provider and a model from the menus, then click **Save**. Use **Refresh Models** after installing models or signing in. The list is a guide, and account access may vary. **Other model…** accepts a model ID that is missing from the menu. Earshot uses those settings for new summaries, including when you regenerate notes. It sends the transcript, meeting details and vocabulary to the selected CLI. Choose a tool and provider you trust with that data. A CLI running on your Mac may still send data to an online service.

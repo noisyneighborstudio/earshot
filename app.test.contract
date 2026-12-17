@@ -157,6 +157,8 @@ test "menu-bar status item and tray popover show status, hotkey, meeting card, a
   expect text "tray-status" == "Ready"
   expect text "tray-record-title" == "Voice note"
   expect text "tray-record-subtitle" == "Your thoughts, summarized"
+  expect tree has "tray-ask"
+  expect tree missing "tray-command-stop"
   expect tree has "tray-record-btn"
   expect tree has "tray-computer-audio"
   expect tree has "tray-open-home"
@@ -230,6 +232,16 @@ test "settings window switches across General, Dictionary, Voice Commands editor
   type "editor-phrase-1" "hacker news"
   type "editor-step-kind-2" "open_url"
   type "editor-step-val-2" "https://news.ycombinator.com"
+  tap "editor-add-step"
+  type "editor-step-kind-11" "wait"
+  type "editor-step-val-11" "5001"
+  tap "editor-save"
+  clock data
+  expect text "editor-error" == "Wait must be 1–5000 ms."
+  type "editor-step-val-11" "100"
+  tap "editor-add-step"
+  type "editor-step-kind-12" "type"
+  type "editor-step-val-12" "Hello, 世界!"
   tap "editor-save"
   clock data
   tap "settings-tab-agents"
@@ -434,3 +446,35 @@ test "Review clears the reminder and pending update"
   clock data
   expect state snap.pendingUpdateVersion == ""
   expect state snap.overlay.visible == false
+
+test "Ask Earshot practice checks permission and cancels a simulated edit"
+  size 540x560
+  at "/settings?scenario=firstrun"
+  clock +10
+  clock data
+  tap "settings-tab-commands"
+  clock data
+  tap "practice-toggle"
+  clock data
+  tap "practice-access"
+  clock data
+  expect text "practice-result" == "Enable Accessibility and Input Monitoring in System Settings."
+  type "practice-input" "point to Search"
+  tap "practice-try"
+  clock data
+  expect text "practice-result" == "Search highlighted"
+  tap "practice-mic"
+  clock data
+  expect text "practice-result" == "Search highlighted"
+  type "practice-input" "type delete everything"
+  tap "practice-try"
+  clock data
+  expect text "practice-result" == "Review the simulated edit. Press Stop to cancel."
+  tap "practice-stop"
+  clock data
+  expect text "practice-result" == "Stopped. The practice field is unchanged."
+  type "practice-input" "press invalid+key"
+  tap "practice-try"
+  clock data
+  expect text "practice-result" == "Invalid key chord."
+  expect state snap.commandActive == false

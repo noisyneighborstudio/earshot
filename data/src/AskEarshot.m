@@ -1,0 +1,415 @@
+// AppKit owns the editor. The command worker only receives retained, immutable
+// AX references. No field values or images are read to identify a target.
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <Carbon/Carbon.h>
+#import <ServiceManagement/ServiceManagement.h>
+#import <stdatomic.h>
+
+extern void earshot_bar_action(int action, const char *text);
+extern bool earshot_active(uint64_t session);
+extern void earshot_prompt_visible(uint64_t ticket);
+
+static id attribute(id item, CFStringRef key) {
+    CFTypeRef value = NULL;
+    if (!item || AXUIElementCopyAttributeValue((__bridge AXUIElementRef)item, key, &value))
+        return nil;
+    return CFBridgingRelease(value);
+}
+
+#ifdef EARSHOT_TEST
+static NSArray *fixtureFocus;
+static NSArray *focus(void) { return fixtureFocus; }
+#else
+static NSArray *focus(void) {
+    NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!app.bundleIdentifier || app.processIdentifier == getpid() || !AXIsProcessTrusted() ||
+        IsSecureEventInputEnabled())
+        return nil;
+    id ax = CFBridgingRelease(AXUIElementCreateApplication(app.processIdentifier));
+    AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)ax, 0.2);
+    id window = attribute(ax, kAXFocusedWindowAttribute);
+    id field = attribute(ax, kAXFocusedUIElementAttribute);
+    NSString *role = attribute(field, kAXRoleAttribute);
+    if (!window || !role || [attribute(field, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] ||
+        [role isEqual:@"AXSecureTextField"])
+        return nil;
+    return @[
+        @(app.processIdentifier), app.bundleIdentifier, window, field,
+        attribute(window, kAXDocumentAttribute) ?: @"", app.bundleURL ?: NSNull.null,
+        attribute(window, kAXTitleAttribute) ?: @""
+    ];
+}
+
+#endif
+
+void *earshot_capture(void) {
+    @autoreleasepool {
+        return (void *)CFBridgingRetain(focus());
+    }
+}
+void earshot_release(void *target) {
+    if (target)
+        CFRelease(target);
+}
+bool earshot_matches(void *target, const char *path) {
+    @autoreleasepool {
+        NSArray *t = (__bridge NSArray *)target;
+        return t && (!path || [t[5] isEqual:[NSURL fileURLWithPath:@(path)]]) && [t isEqual:focus()];
+    }
+}
+int earshot_pid(void *target) { return [((__bridge NSArray *)target)[0] intValue]; }
+long earshot_clipboard(void) {
+    @autoreleasepool {
+        return NSPasteboard.generalPasteboard.changeCount;
+    }
+}
+bool earshot_input(void *target, uint64_t session, int code, uint64_t flags, const char *literal, int x,
+                   int y) {
+    @autoreleasepool {
+        if (literal) {
+            NSArray *t = (__bridge NSArray *)target;
+            NSString *role = attribute(t[3], kAXRoleAttribute);
+            if (![@[ @"AXTextField", @"AXTextArea", @"AXComboBox" ] containsObject:role])
+                return false;
+            // A literal must not become Return, Tab, or an application shortcut.
+            // AXSelectedText targets the retained field without a clipboard swap.
+            Boolean writable = false;
+            AXUIElementRef field = (__bridge AXUIElementRef)t[3];
+            if (AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute, &writable) || !writable ||
+                !earshot_matches(target, NULL) || !earshot_active(session))
+                return false;
+            return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute,
+                                                (__bridge CFStringRef) @(literal)) == kAXErrorSuccess;
+        }
+        CGEventRef down = NULL, up = NULL;
+        if (x || y) {
+            down = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, y, x);
+        } else {
+            down = CGEventCreateKeyboardEvent(NULL, code, true);
+            up = CGEventCreateKeyboardEvent(NULL, code, false);
+            if (!down || !up) {
+                if (down)
+                    CFRelease(down);
+                if (up)
+                    CFRelease(up);
+                return false;
+            }
+            CGEventSetFlags(down, flags);
+            CGEventSetFlags(up, flags);
+        }
+        if (!down)
+            return false;
+        bool send = earshot_matches(target, NULL) && earshot_active(session);
+        if (send) {
+            CGEventPostToPid(earshot_pid(target), down);
+            if (up)
+                CGEventPostToPid(earshot_pid(target), up);
+        }
+        CFRelease(down);
+        if (up)
+            CFRelease(up);
+        return send;
+    }
+}
+
+@interface ESAskPanel : NSPanel <NSWindowDelegate>
+@property NSTextField *query;
+@property NSTextField *status;
+@property NSButton *mic;
+@property NSButton *run;
+@property NSButton *policy;
+@property NSPopUpButton *shortcut;
+@property NSPopUpButton *drift;
+@property NSPopUpButton *options;
+@property NSTextView *details;
+@property NSString *guide;
+@property NSScrollView *scroll;
+@end
+
+static ESAskPanel *bar;
+static NSUserDefaults *prefs(void) { return NSUserDefaults.standardUserDefaults; }
+bool earshot_review_all(void) {
+    @autoreleasepool {
+        return [prefs() boolForKey:@"AskEveryInput"];
+    }
+}
+long earshot_drift(void) {
+    @autoreleasepool {
+        return [prefs() integerForKey:@"AskDrift"] ? 24 : 8;
+    }
+}
+static NSArray *groups(void) {
+    return
+        @[ @"AskControls", @"AskCapture", @"AskAssistant", @"AskNavigation", @"AskBrowser", @"AskEditing" ];
+}
+bool earshot_group(int group) {
+    @autoreleasepool {
+        id value = [prefs() objectForKey:groups()[group]];
+        return value ? [value boolValue] : group >= 3;
+    }
+}
+// Keep Carbon and preferences off the event tap thread.
+static atomic_int chosenKey;
+static bool reserved(int code) {
+    CFArrayRef keys = NULL;
+    if (CopySymbolicHotKeys(&keys) != noErr || !keys)
+        return false;
+    for (NSDictionary *key in CFBridgingRelease(keys)) {
+        if ([key[(__bridge NSString *)kHISymbolicHotKeyEnabled] boolValue] &&
+            [key[(__bridge NSString *)kHISymbolicHotKeyCode] intValue] == code &&
+            [key[(__bridge NSString *)kHISymbolicHotKeyModifiers] intValue] == (optionKey | shiftKey))
+            return true;
+    }
+    return false;
+}
+static void refreshShortcut(void) {
+    int code = [prefs() integerForKey:@"AskKey"] ? 40 : 49;
+    atomic_store(&chosenKey, reserved(code) ? -1 : code);
+}
+int earshot_bar_key(void) { return atomic_load(&chosenKey); }
+void earshot_setup_panel(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      refreshShortcut();
+      NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+      for (NSString *event in @[
+               NSWorkspaceWillSleepNotification, NSWorkspaceSessionDidResignActiveNotification,
+               NSWorkspaceScreensDidSleepNotification
+           ]) {
+          [workspace addObserverForName:event
+                                 object:nil
+                                  queue:NSOperationQueue.mainQueue
+                             usingBlock:^(NSNotification *note) {
+                               earshot_bar_action(4, "");
+                             }];
+      }
+    });
+}
+int earshot_layout_key(uint32_t character, int (*lookup)(uint32_t)) {
+    if ([NSThread isMainThread])
+        return lookup(character);
+    __block int result;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      result = lookup(character);
+    });
+    return result;
+}
+
+@implementation ESAskPanel
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+- (NSButton *)button:(NSString *)title x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w action:(SEL)action {
+    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
+    button.frame = NSMakeRect(x, y, w, 30);
+    [self.contentView addSubview:button];
+    return button;
+}
+- (instancetype)init {
+    self = [super initWithContentRect:NSMakeRect(0, 0, 560, 232)
+                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskNonactivatingPanel
+                              backing:NSBackingStoreBuffered
+                                defer:NO];
+    if (!self)
+        return nil;
+    self.title = @"Ask Earshot";
+    self.level = NSFloatingWindowLevel;
+    self.hidesOnDeactivate = NO;
+    self.movableByWindowBackground = YES;
+    self.collectionBehavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    self.delegate = self;
+    NSTextField *caption = [NSTextField labelWithString:@"Pointer drift"];
+    caption.frame = NSMakeRect(18, 196, 88, 20);
+    [self.contentView addSubview:caption];
+    _drift = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(108, 192, 104, 26)];
+    [_drift addItemsWithTitles:@[ @"8 points", @"24 points" ]];
+    [_drift selectItemAtIndex:earshot_drift() == 24];
+    _drift.target = self;
+    _drift.action = @selector(configure:);
+    [self.contentView addSubview:_drift];
+    _options = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(224, 192, 102, 26) pullsDown:YES];
+    [_options addItemsWithTitles:@[
+        @"Settings", @"Voice Commands…", @"Control targeting", @"Local capture", @"Text assistant",
+        @"Navigation", @"Browser keys", @"Editing", @"Launch at login"
+    ]];
+    for (int i = 0; i < groups().count; i++)
+        [_options itemAtIndex:i + 2].state = earshot_group(i);
+    _options.lastItem.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+    _options.target = self;
+    _options.action = @selector(settings:);
+    [self.contentView addSubview:_options];
+    [self button:@"Test access" x:332 y:190 width:116 action:@selector(testAccess:)];
+    [self button:@"Retry" x:456 y:190 width:90 action:@selector(retry:)];
+    _query = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 150, 388, 32)];
+    _query.placeholderString = @"Type a command or search the guide";
+    _query.font = [NSFont systemFontOfSize:17];
+    _query.target = self;
+    _query.action = @selector(submit:);
+    [(NSTextFieldCell *)_query.cell setSendsActionOnEndEditing:NO];
+    [self.contentView addSubview:_query];
+    _run = [self button:@"Run" x:408 y:150 width:64 action:@selector(submit:)];
+    _mic = [self button:@"Mic" x:472 y:150 width:76 action:@selector(microphone:)];
+    _status = [NSTextField wrappingLabelWithString:@""];
+    _status.frame = NSMakeRect(18, 62, 524, 78);
+    _status.selectable = YES;
+    [self.contentView addSubview:_status];
+    _policy = [NSButton checkboxWithTitle:@"Ask for every input" target:self action:@selector(configure:)];
+    _policy.frame = NSMakeRect(16, 22, 164, 24);
+    _policy.state = earshot_review_all();
+    [self.contentView addSubview:_policy];
+    _shortcut = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(183, 19, 116, 28)];
+    [_shortcut addItemsWithTitles:@[ @"⌥⇧ Space", @"⌥⇧ K" ]];
+    [_shortcut selectItemAtIndex:earshot_bar_key() == 40];
+    _shortcut.target = self;
+    _shortcut.action = @selector(configure:);
+    [self.contentView addSubview:_shortcut];
+    [self button:@"Guide" x:302 y:18 width:78 action:@selector(help:)];
+    [self button:@"Stop" x:382 y:18 width:76 action:@selector(stop:)];
+    [self button:@"Close" x:460 y:18 width:88 action:@selector(closeBar:)];
+    _scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(16, 58, 528, 86)];
+    _scroll.hasVerticalScroller = YES;
+    _details = [[NSTextView alloc] initWithFrame:_scroll.bounds];
+    _details.editable = NO;
+    _details.textContainer.widthTracksTextView = YES;
+    _scroll.documentView = _details;
+    _scroll.hidden = YES;
+    [self.contentView addSubview:_scroll];
+    [self center];
+    [self setFrameAutosaveName:@"EarshotAsk"];
+    return self;
+}
+- (void)submit:(id)sender {
+    if (!_query.enabled || !_query.stringValue.length)
+        return;
+    NSString *value = _query.stringValue;
+    _query.stringValue = @"";
+    [self orderOut:nil];
+    earshot_bar_action(1, value.UTF8String);
+}
+- (void)microphone:(id)sender {
+    earshot_bar_action(2, "");
+}
+- (void)stop:(id)sender {
+    earshot_bar_action(3, "");
+}
+- (void)cancelOperation:(id)sender {
+    [self stop:sender];
+}
+- (void)closeBar:(id)sender {
+    earshot_bar_action(4, "");
+}
+- (void)settings:(id)sender {
+    NSInteger group = _options.indexOfSelectedItem - 2;
+    if (group < 0) {
+        earshot_bar_action(5, "");
+        return;
+    }
+    if (group == groups().count) {
+        SMAppService *service = SMAppService.mainAppService;
+        NSError *error = nil;
+        BOOL success = service.status == SMAppServiceStatusEnabled
+                           ? [service unregisterAndReturnError:&error]
+                           : [service registerAndReturnError:&error];
+        _options.lastItem.state = service.status == SMAppServiceStatusEnabled;
+        _scroll.hidden = YES;
+        _status.stringValue = success ? (service.status == SMAppServiceStatusRequiresApproval
+                                             ? @"Review Earshot in System Settings → Login Items."
+                                             : @"Login preference updated.")
+                                      : error.localizedDescription;
+        return;
+    }
+    BOOL enabled = !earshot_group((int)group);
+    [prefs() setBool:enabled forKey:groups()[group]];
+    [_options itemAtIndex:group + 2].state = enabled;
+    if (group == 1 && enabled && !CGPreflightScreenCaptureAccess())
+        CGRequestScreenCaptureAccess();
+    if (group == 2 && !enabled)
+        earshot_bar_action(4, "");
+}
+- (void)retry:(id)sender {
+    if (!_mic.enabled || _query.enabled)
+        earshot_bar_action(0, "");
+}
+- (void)testAccess:(id)sender {
+    if (!_query.enabled)
+        return;
+    _scroll.hidden = YES;
+    _status.stringValue = [NSString stringWithFormat:@"Accessibility %@   ·   Input Monitoring %@",
+                                                     AXIsProcessTrusted() ? @"ready" : @"off",
+                                                     CGPreflightListenEventAccess() ? @"ready" : @"off"];
+}
+- (void)configure:(id)sender {
+    [prefs() setInteger:_drift.indexOfSelectedItem forKey:@"AskDrift"];
+    [prefs() setBool:_policy.state forKey:@"AskEveryInput"];
+    if (reserved(_shortcut.indexOfSelectedItem ? 40 : 49)) {
+        [_shortcut selectItemAtIndex:[prefs() integerForKey:@"AskKey"] ? 1 : 0];
+        _scroll.hidden = YES;
+        _status.stringValue = @"This shortcut is reserved by macOS. Choose the other shortcut.";
+        return;
+    }
+    [prefs() setInteger:_shortcut.indexOfSelectedItem forKey:@"AskKey"];
+    refreshShortcut();
+}
+- (void)help:(id)sender {
+    if (!_query.enabled)
+        return;
+    NSString *query = _query.stringValue;
+    NSMutableArray *lines = [NSMutableArray array];
+    for (NSString *line in [_guide componentsSeparatedByString:@"\n"])
+        if (!query.length || [line localizedCaseInsensitiveContainsString:query])
+            [lines addObject:line];
+    _scroll.hidden = NO;
+    _details.string = lines.count ? [lines componentsJoinedByString:@"\n"] : @"No matching commands.";
+}
+@end
+
+// Modes: hidden, editing, listening, executing, result.
+void earshot_panel(int mode, const char *message, const char *guide, uint64_t ticket) {
+    @autoreleasepool {
+        NSString *text = @(message);
+        NSString *commands = @(guide);
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (!mode) {
+              [bar orderOut:nil];
+              bar.query.stringValue = @"";
+              bar.status.stringValue = @"";
+              bar.details.string = @"";
+              return;
+          }
+          if (!bar)
+              bar = [ESAskPanel new];
+          bar.guide = commands;
+          bar.status.stringValue = (mode == 1 && earshot_bar_key() == -1)
+                                       ? @"Shortcut conflict. Choose another shortcut below."
+                                       : text;
+          bar.details.string = @"";
+          bar.scroll.hidden = !ticket && text.length < 145;
+          if (!bar.scroll.hidden) {
+              bar.details.string = text;
+              [bar.details scrollRangeToVisible:NSMakeRange(0, 0)];
+          }
+          bar.query.enabled = bar.run.enabled = mode == 1;
+          bar.mic.enabled = mode == 1 || mode == 2;
+          bar.mic.title = mode == 2 ? @"Finish" : @"Mic";
+          bar.mic.toolTip = @"On-device command recognition";
+          bar.options.enabled = bar.policy.enabled = bar.drift.enabled = bar.shortcut.enabled = mode != 3;
+          bar.status.selectable = mode != 3;
+          if (mode == 1) {
+              [bar setFrame:[bar constrainFrameRect:bar.frame toScreen:bar.screen ?: NSScreen.mainScreen]
+                    display:NO];
+              [bar makeKeyAndOrderFront:nil];
+              [bar makeFirstResponder:bar.query];
+          } else {
+              [bar resignKeyWindow];
+              [bar orderFrontRegardless];
+              if (ticket) {
+                  [bar displayIfNeeded];
+                  earshot_prompt_visible(ticket);
+              }
+          }
+        });
+    }
+}
+#include "CommandControls.inc"
+#include "CommandCapture.inc"

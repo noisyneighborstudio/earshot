@@ -395,6 +395,8 @@ type AppSnapshot = {
   remoteMcpError: string,
   overlay: OverlayStateView,
   pill: PillStateView,
+  commandActive: bool,
+  practiceStatus: string,
   trayDismissNonce: number,
   pillOpenNonce: number,
   pillOpenId: string,

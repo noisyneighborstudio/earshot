@@ -25,13 +25,13 @@ fn canonicalStepKind(k: string) -> string = (
   ? "keystroke"
   : k == "shortcut"
   ? "shortcut"
-  : "menu"
+  : k
 )
 
 fn stepJson(st: EditorStepLine) -> string = (
   canonicalStepKind(st.kind) == "menu"
   ? `{"menu":[${st.value.split("›").map(p => p.trim()).filter(p => p != "").map(p => jsonQuote(p)).join(",")}]}`
-  : `{${jsonQuote(canonicalStepKind(st.kind))}:${jsonQuote(st.value.trim())}}`
+  : `{${jsonQuote(canonicalStepKind(st.kind))}:${jsonQuote(st.kind == "type" ? st.value : st.value.trim())}}`
 )
 
 fn learnedJsonSuffix(phrases: EditorPhraseLine[]) -> string = (
@@ -79,6 +79,9 @@ fn stepPrompt(kind: string) -> string = (
   ? "Shortcut name"
   : canonicalStepKind(kind) == "open_app"
   ? "Safari"
+  : kind == "wait" ? "Milliseconds (1–5000)"
+  : kind == "type" ? "Literal text or {query}"
+  : kind == "click_control" || kind == "expect_control" || kind == "wait_for_control" ? "Control name"
   : "cmd+shift+d"
 )
 
@@ -345,6 +348,11 @@ component EditorStepRow:
         option "Open app" value="open_app"
         option "Open link" value="open_url"
         option "Run shortcut" value="shortcut"
+        option "Wait (ms)" value="wait"
+        option "Type text" value="type"
+        option "Click control" value="click_control"
+        option "Expect control" value="expect_control"
+        option "Wait for control" value="wait_for_control"
       input value=step.value
         input=onSetStepValue(step.id)
         placeholder=stepPrompt(kind)
@@ -653,6 +661,7 @@ component SettingsWindow:
     onDictTextInput: action
     onDictTextCommit: action
     onCmdSearchInput: action
+    onPractice: action
     onNewCommand: action
     onEditCommand: action
     onAimCommand: action
@@ -680,6 +689,14 @@ component SettingsWindow:
     onRevokeRemoteMcpTokens: action
     copiedTarget: string
     onCopy: action
+  state showPractice = false
+  state practiceText = ""
+  action togglePractice:
+    showPractice = !showPractice
+    practiceText = ""
+    onPractice("reset", "")
+  action changePractice(v: string):
+    practiceText = v
   state advanced = false
   action toggleAdvanced:
     advanced = !advanced
@@ -945,6 +962,29 @@ component SettingsWindow:
                 button press=onNewCommand buttonStyle="bordered" testId="commands-new-btn":
                   text "New Command…"
 
+              row align-items="center" gap=8:
+                text "Ask Earshot" font-size=14 font-weight=600 flex=1
+                button press=togglePractice buttonStyle="bordered" testId="practice-toggle":
+                  text (showPractice ? "Done" : "Practice…")
+              if showPractice:
+                column gap=8 padding=12 border-radius=10 background-color="surface.stat":
+                  text "Practice here without controlling other apps. Outside Earshot, press ⌥⇧ Space to open the bar." font-size=12
+                  row align-items="center" gap=6:
+                    text (snap.micGranted ? "Microphone ready" : "Microphone off") font-size=11 flex=1
+                    button press=onPractice("mic", practiceText) testId="practice-mic":
+                      text "Test mic"
+                    button press=onPractice("access", "") testId="practice-access":
+                      text "Test access"
+                  row gap=6:
+                    input value=practiceText input=changePractice placeholder="Try a command" aria-label="Practice command" flex=1 testId="practice-input"
+                    button press=onPractice("typed", practiceText) testId="practice-try":
+                      text "Try"
+                    button press=onPractice("stop", "stop") testId="practice-stop":
+                      text "Stop"
+                  row align-items="center" gap=8:
+                    text snap.practiceStatus flex=1 font-size=12 testId="practice-result"
+                    box padding=6 border-radius=6 background-color=(snap.practiceStatus == "Search highlighted" ? "AccentColor" : "surface.keycap") testId="practice-search":
+                      text "Search" font-size=12
               if snap.proposals.length > 0:
                 column gap=6 testId="commands-proposals":
                   text `${snap.proposals.length} to review` font-size=12
@@ -986,7 +1026,7 @@ component SettingsWindow:
                     InvalidActionRow(inv=inv, showDivider=(idx > 0))
 
               if snap.commandGroups.length == 0 && snap.invalidActionFiles.length == 0:
-                text "No commands yet. Say “make an action …”, or tap Remember after Claude figures one out."
+                text "No commands yet. Say “make an action …” or choose New."
                   font-size=13
                   color="-exact-secondary-label"
                   testId="commands-empty"
@@ -999,7 +1039,7 @@ component SettingsWindow:
                 button press=onOpenActionsFolder buttonStyle="bordered" testId="open-actions-folder":
                   text "Open Actions Folder"
 
-              text `Hold ${keyShort} + ⌃ and say a command. Menu items in the frontmost app (“save”, “add bookmark”), “open Safari” and “go to example.com” work without setup. When Claude works out what you meant, tap Remember to keep the phrase; saying it a second time keeps it too.`
+              text `Hold ${keyShort} + ⌃ and say a command. Menu items in the frontmost app (“save”, “add bookmark”), “open Safari” and “go to example.com” work without setup. Matching is local. Use Ask Earshot to type a command or browse the guide.`
                 font-size=11
                 line-height=1.4
                 color="-exact-secondary-label"
@@ -1335,6 +1375,7 @@ component SettingsModals:
   props:
     snap: AppSnapshot
     aimedCommand: VoiceCommandView
+    confirmCommandDelete: bool
     editorFile: string
     editorName: string
     editorBuiltIn: string
@@ -1504,7 +1545,7 @@ component SettingsModals:
                 destructive=true
                 buttonStyle="bordered"
                 testId="editor-delete"
-                text "Delete"
+                text (confirmCommandDelete ? "Confirm delete" : "Delete")
             button press=onEditorCancel buttonStyle="bordered" testId="editor-cancel":
               text "Cancel"
             button press=onEditorSave buttonStyle="filled" testId="editor-save":

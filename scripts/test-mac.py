@@ -81,7 +81,7 @@ def smoke_test(directory):
             # Exercise the custom tray. A projected NSMenu loses these card controls.
             request(path, "press", testId="status-item")
             wait_for(app, "tray status and hotkey", lambda: {
-                "Earshot", "Ready", "Your thoughts, summarized", "to dictate", "RECENT DICTATIONS",
+                "Earshot", "Ask Earshot", "Ready", "Your thoughts, summarized", "to dictate", "RECENT DICTATIONS",
             }.issubset(request(path, "show")["texts"]))
             request(path, "press", testId="tray-open-meetings")
             wait_for(app, "meeting list", lambda: request(path, "show")["url"] == "/meetings")
@@ -99,5 +99,12 @@ def smoke_test(directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        fixture = Path(directory) / "test-panel"
+        subprocess.run([
+            "xcrun", "clang", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
+            "-framework", "ServiceManagement",
+            Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
+        ], check=True)
+        subprocess.run([fixture], check=True, timeout=10)
         smoke_test(directory)
     print("Earshot macOS smoke test passed")
