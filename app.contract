@@ -110,6 +110,10 @@ component App:
   state aimedFolder = ""
   state aimedMeetingId = ""
   state detailCombineCandidates: CombineCandidateView[] = []
+  state aimedOwnerMeetingId = ""
+  state aimedOwnerLine = ""
+  state aimedOwnerCurrent = ""
+  state aimedOwnerAssignees: string[] = []
   state aimedParticipantMeetingId = ""
   state aimedParticipantName = ""
   state aimedSpeakerMeetingId = ""
@@ -435,8 +439,14 @@ component App:
   action toggleTask(meetingId: string, lineStr: string, _checked: bool):
     send act = dispatchAction("toggle_task", meetingId, lineStr, "", time.epochAtZero + round(performanceNow()))
 
-  action assignOwner(meetingId: string, lineStr: string, owner: string):
-    send act = dispatchAction("assign_task", meetingId, lineStr, owner, time.epochAtZero + round(performanceNow()))
+  action aimOwner(meetingId: string, lineStr: string, current: string, assignees: string[]):
+    aimedOwnerMeetingId = meetingId
+    aimedOwnerLine = lineStr
+    aimedOwnerCurrent = current == "" ? "Unassigned" : current
+    aimedOwnerAssignees = assignees
+
+  action assignOwner(owner: string):
+    send act = dispatchAction("assign_task", aimedOwnerMeetingId, aimedOwnerLine, owner, time.epochAtZero + round(performanceNow()))
 
   action aimParticipant(meetingId: string, name: string):
     aimedParticipantMeetingId = meetingId
@@ -1044,7 +1054,7 @@ component App:
                   onAimParticipant=aimParticipant,
                   onBeginAddParticipant=beginAddParticipant,
                   onToggleTask=toggleTask,
-                  onAssignOwner=assignOwner,
+                  onAimOwner=aimOwner,
                   onAimSpeaker=aimSpeaker
                 )
             elif e.name == "actions":
@@ -1056,7 +1066,7 @@ component App:
                 onSetGrouping=setActionsGrouping,
                 onToggleTask=toggleTask,
                 onOpenMeeting=openMeeting,
-                onAssignOwner=assignOwner
+                onAimOwner=aimOwner
               )
             elif e.name == "dictations":
               DictationsScreen(
@@ -1127,6 +1137,23 @@ component App:
               onPromptInput=onPromptInput,
               onCommitPrompt=commitPrompt
             )
+
+            column id="owner-assign-menu" popover="auto" width=200 padding=6 aria-label="Assign To":
+              scroll height=(min(aimedOwnerAssignees.length, 9) * 28):
+                column:
+                  for name in aimedOwnerAssignees key=name:
+                    button press=assignOwner(name)
+                      commandfor="owner-assign-menu" command="hide-popover"
+                      appearance="none"
+                      aria-pressed=(name == aimedOwnerCurrent)
+                      height=28
+                      padding="0px 8px"
+                      border-radius=6
+                      testId=`owner-pick-${name}`
+                      row gap=8 align-items="center":
+                        text name flex=1 font-size=13 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        if name == aimedOwnerCurrent:
+                          image "symbol:checkmark" width=12 height=12 color="AccentColor" aria-hidden=true
 
             DetailPopovers(
               aimedParticipantMeetingId=aimedParticipantMeetingId,

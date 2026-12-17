@@ -1,5 +1,5 @@
 use LivePendingLineView, MeetingDetailView, MeetingRowView, NotesEntryView, NotesSectionView, ParticipantChipView, TranscriptLineView, speakerAvatar, speakerBg, speakerFg, speakerRing, speakerSpeakingBg from "./shapes.contract"
-use Chip from "./home.contract"
+use Chip, NoteText, OwnerChip from "./home.contract"
 use LevelMeter from "./pills.contract"
 
 component MeetingRow:
@@ -76,13 +76,16 @@ component NotesEntryRow:
     isFirst: bool
     assignees: string[]
     onToggleTask: action
-    onAssignOwner: action
+    onAimOwner: action
   derive indentPx = entry.level * 18
   view:
     if entry.entryKind == "text":
-      text entry.text font-size=(sectionKind == "summary" ? 15 : 14)
-        line-height=(sectionKind == "summary" ? 1.45 : 1.4)
-        color="-exact-label"
+      NoteText(
+        runs=entry.runs,
+        size=(sectionKind == "summary" ? 15 : 14),
+        lineHeight=(sectionKind == "summary" ? 1.45 : 1.4),
+        done=false
+      )
     elif entry.entryKind == "topic":
       text entry.text font-size=14
         font-weight=700
@@ -107,7 +110,8 @@ component NotesEntryRow:
           text "•" font-size=14 font-weight=800 color=sectionFg(sectionKind)
         else:
           text "◦" font-size=14 font-weight=700 color="-exact-secondary-label"
-        text entry.text font-size=14 line-height=1.35 color="-exact-label" flex=1
+        column flex=1 min-width=0:
+          NoteText(runs=entry.runs, size=14, lineHeight=1.35, done=false)
     else:
       row gap=10 align-items="flex-start":
         input type="checkbox"
@@ -115,18 +119,14 @@ component NotesEntryRow:
           change=onToggleTask(meetingId, `${entry.line}`)
           aria-label=entry.text
           testId=`notes-task-check-${entry.line}`
-        text entry.text font-size=14
-          line-height=1.35
-          flex=1
-          color=(entry.done ? "-exact-secondary-label" : "-exact-label")
-          text-decoration-line=(entry.done ? "line-through" : "none")
-          testId=`notes-task-text-${entry.line}`
-        select value=(entry.owner == "" ? "Unassigned" : entry.owner)
-          change=onAssignOwner(meetingId, `${entry.line}`)
-          aria-label="Assign task"
-          testId=`notes-task-owner-${entry.line}`
-          for person in assignees key=person:
-            option person value=person
+        column flex=1 min-width=0 testId=`notes-task-text-${entry.line}`:
+          NoteText(runs=entry.runs, size=14, lineHeight=1.35, done=entry.done)
+        OwnerChip(
+          label=entry.ownerLabel,
+          slot=entry.ownerColorSlot,
+          press=onAimOwner(meetingId, `${entry.line}`, entry.owner, assignees),
+          buttonTestId=`notes-task-owner-${entry.line}`
+        )
 
 component NotesSectionCard:
   props:
@@ -134,7 +134,7 @@ component NotesSectionCard:
     sec: NotesSectionView
     assignees: string[]
     onToggleTask: action
-    onAssignOwner: action
+    onAimOwner: action
   derive isSummary = sec.kind == "summary"
   view:
     column padding=16
@@ -157,7 +157,7 @@ component NotesSectionCard:
               height=12
               color=sectionFg(sec.kind)
               aria-hidden=true
-          text sec.title font-size=13 font-weight=600 color="-exact-label" flex=1
+          text sec.title markup="markdown" font-size=13 font-weight=600 color="-exact-label" flex=1
           if sec.totalTasks > 0:
             text `${sec.doneCount} of ${sec.totalTasks} done` font-size=11
               color="-exact-secondary-label"
@@ -172,7 +172,7 @@ component NotesSectionCard:
             isFirst=(pos == 0),
             assignees=assignees,
             onToggleTask=onToggleTask,
-            onAssignOwner=onAssignOwner
+            onAimOwner=onAimOwner
           )
 
 component ParticipantMetaChip:
@@ -238,7 +238,7 @@ component MeetingNotesView:
     onAimParticipant: action
     onBeginAddParticipant: action
     onToggleTask: action
-    onAssignOwner: action
+    onAimOwner: action
     onAimSpeaker: action
   view:
     row flex=1
@@ -246,7 +246,7 @@ component MeetingNotesView:
       height="100%"
       background-color="-exact-background"
       testId="meeting-notes-view"
-      scroll flex=1 min-height=0:
+      scroll flex=1 min-height=0 testId="notes-scroll":
         column padding="26px 32px" gap=18:
           column gap=8:
             row gap=6 align-items="center":
@@ -369,7 +369,7 @@ component MeetingNotesView:
                   sec=sec,
                   assignees=detail.assignees,
                   onToggleTask=onToggleTask,
-                  onAssignOwner=onAssignOwner
+                  onAimOwner=onAimOwner
                 )
 
           text "Transcribed on this Mac"

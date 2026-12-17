@@ -1,6 +1,6 @@
 use EmptyState from "exact:content"
 use ActionItemGroupView, ActionItemView, AppSnapshot, HistoryItemView, SuggestionView, speakerBg, speakerFg from "./shapes.contract"
-use Chip from "./home.contract"
+use Chip, NoteText, OwnerChip from "./home.contract"
 
 fn pickActionGroups(snap: AppSnapshot, filter: string, grouping: string) -> ActionItemGroupView[] = (
   filter == "mine"
@@ -17,7 +17,7 @@ component ActionItemRowView:
     showOwner: bool
     onToggleTask: action
     onOpenMeeting: action
-    onAssignOwner: action
+    onAimOwner: action
   view:
     row gap=10 align-items="flex-start" testId=`action-item-row-${item.id}`:
       input type="checkbox"
@@ -26,9 +26,7 @@ component ActionItemRowView:
         aria-label=item.text
         testId=`action-item-check-${item.id}`
       column gap=2 flex=1 min-width=0 align-items="flex-start":
-        text item.text font-size=14
-          color=(item.done ? "-exact-secondary-label" : "-exact-label")
-          text-decoration-line=(item.done ? "line-through" : "none")
+        NoteText(runs=item.runs, size=14, lineHeight=1.35, done=item.done)
         if showMeeting:
           button press=onOpenMeeting(item.meetingId)
             appearance="none"
@@ -36,12 +34,12 @@ component ActionItemRowView:
             text `${item.meetingTitle} · ${item.meetingDateShort}` font-size=11
               color="-exact-secondary-label"
       if showOwner:
-        select value=(item.owner == "" ? "Unassigned" : item.owner)
-          change=onAssignOwner(item.meetingId, `${item.line}`)
-          aria-label="Assign task"
-          testId=`action-item-owner-${item.id}`
-          for person in item.assignees key=person:
-            option person value=person
+        OwnerChip(
+          label=item.ownerLabel,
+          slot=item.ownerColorSlot,
+          press=onAimOwner(item.meetingId, `${item.line}`, item.owner, item.assignees),
+          buttonTestId=`action-item-owner-${item.id}`
+        )
 
 component ActionGroupCard:
   props:
@@ -49,7 +47,7 @@ component ActionGroupCard:
     grouping: string
     onToggleTask: action
     onOpenMeeting: action
-    onAssignOwner: action
+    onAimOwner: action
   view:
     column padding="14px 18px"
       gap=10
@@ -87,7 +85,7 @@ component ActionGroupCard:
           showOwner=(grouping == "meeting"),
           onToggleTask=onToggleTask,
           onOpenMeeting=onOpenMeeting,
-          onAssignOwner=onAssignOwner
+          onAimOwner=onAimOwner
         )
 
 component ActionItemsScreen:
@@ -99,7 +97,7 @@ component ActionItemsScreen:
     onSetGrouping: action
     onToggleTask: action
     onOpenMeeting: action
-    onAssignOwner: action
+    onAimOwner: action
   derive groups = pickActionGroups(snap, filter, grouping)
   derive emptyTitle = (
     filter == "mine"
@@ -165,7 +163,7 @@ component ActionItemsScreen:
                 grouping=grouping,
                 onToggleTask=onToggleTask,
                 onOpenMeeting=onOpenMeeting,
-                onAssignOwner=onAssignOwner
+                onAimOwner=onAimOwner
               )
 
 fn historyMatchesQuery(h: HistoryItemView, q: string) -> bool = (

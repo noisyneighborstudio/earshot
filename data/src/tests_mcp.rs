@@ -644,6 +644,28 @@ fn earshot_store_scenarios_and_snapshots() {
     assert!(detail.found && detail.has_notes);
     assert_eq!(detail.participants.len(), 3);
 
+    // Standalone bold topics and mixed emphasis keep their styling without
+    // rewriting the Markdown used for exports and line-based task edits.
+    let points = &detail
+        .sections
+        .iter()
+        .find(|s| s.kind == "keyPoints")
+        .unwrap()
+        .entries;
+    assert_eq!(points[0].text, "Rollout plan");
+    assert!(points[0].runs[0].bold);
+    let canary = &points[1];
+    assert_eq!(canary.level, 1.0);
+    assert_eq!(canary.runs[0].text, "Canary:");
+    assert!(canary.runs[0].bold);
+    assert!(!canary.runs[1].bold);
+    assert!(points[3]
+        .runs
+        .iter()
+        .any(|r| r.bold && r.text == "1.4 seconds"));
+    assert!(detail.markdown.contains("**Rollout plan**"));
+    assert!(detail.markdown.contains("**Canary:** Starts"));
+
     // Toggle task & delete/undo meeting
     let first_task = &snap.home_action_items[0];
     store.dispatch_action(
