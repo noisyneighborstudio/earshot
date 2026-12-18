@@ -274,6 +274,7 @@ dependencies = [
  "chrono",
  "contract",
  "exact-data-seam",
+ "exact-markdown",
  "libc",
  "percent-encoding",
  "rustls",
@@ -490,6 +491,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "exact-markdown"
+version = "0.1.0"
 
 [[package]]
 name = "exact-module-schema"

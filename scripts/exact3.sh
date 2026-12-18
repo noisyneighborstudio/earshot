@@ -23,17 +23,30 @@ if [[ -L $sdk ]] || ! cmp -s exact.rev "$sdk/.earshot-revision"; then
   echo "Run bun run setup. Move aside any stale .exact/upstream first." >&2
   exit 1
 fi
+# Permit repeated inline text runs. Exact still checks that individual
+# children of plain text nodes are themselves plain text.
+patch_file=scripts/exact-inline-text.patch
+if ! git apply --directory=.exact/upstream --reverse --check "$patch_file" 2>/dev/null; then
+  git apply --directory=.exact/upstream "$patch_file"
+fi
 export RUSTUP_TOOLCHAIN=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(".exact/upstream/rust-toolchain.toml").text()).toolchain.channel)')
 export CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR
 exact="$sdk/target/debug/exact"
+build_cli() {
+  (cd "$sdk" && cargo build --locked -p exact-cli --bin exact -p contract --bin contract)
+}
+# Refresh existing installations that predate the inline-text patch.
+if [[ ${1:-} != setup && "$sdk/engine/core/src/layout_seam/eligibility.rs" -nt "$exact" ]]; then
+  build_cli
+fi
 case ${1:-} in
   setup)
     rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
     # Upstream starts Cargo with RUSTUP_TOOLCHAIN cleared for the test carrier.
     cp "$sdk/rust-toolchain.toml" rust-toolchain.toml
     bun install --frozen-lockfile --cwd "$sdk"
-    (cd "$sdk" && cargo build --locked -p exact-cli --bin exact -p contract --bin contract)
+    build_cli
     # The native linker and test carrier invoke Cargo offline.
     (cd "$sdk" && cargo fetch --locked)
     cargo fetch --locked

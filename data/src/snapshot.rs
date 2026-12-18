@@ -12,9 +12,9 @@ use crate::shapes::{
     ActionItemGroupView, ActionItemView, ActionReply, AgentRowView, AppSnapshot,
     CombineCandidateView, DeletedBannerView, FolderRowView, HistoryItemView, InstalledAppView,
     InvalidActionFileView, LivePendingLineView, LocaleOptionView, MeetingDetailView,
-    MeetingRowView, NotesEntryView, NotesSectionView, OverlayStateView, ParticipantChipView,
-    PhraseItemView, PillStateView, StepItemView, SuggestionView, TranscriptLineView,
-    VoiceCommandGroupView, VoiceCommandView,
+    MeetingRowView, NoteRun, NotesEntryView, NotesSectionView, OverlayStateView,
+    ParticipantChipView, PhraseItemView, PillStateView, StepItemView, SuggestionView,
+    TranscriptLineView, VoiceCommandGroupView, VoiceCommandView,
 };
 use crate::store::{ActionReplyData, EarshotStore, OverlayPhase, RecorderState};
 use crate::voice_actions::{ActionEntry, ActionLibrary, ActionStep};
@@ -574,6 +574,21 @@ pub fn build_snapshot(store: &EarshotStore, now_ms: f64) -> AppSnapshot {
     }
 }
 
+// Exact 3 flattens Markdown to plain text on macOS. Keep the parser's style
+// boundaries so the native inline text renderer can measure and paint them.
+fn note_runs(source: &str) -> Vec<NoteRun> {
+    exact_markdown::pieces(source)
+        .into_iter()
+        .map(|piece| NoteRun {
+            text: piece.text,
+            bold: piece.weight >= 600,
+            italic: piece.italic,
+            mono: piece.mono,
+            strike: piece.strike,
+        })
+        .collect()
+}
+
 pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> MeetingDetailView {
     let now = if now_ms > 0.0 {
         CfDate::from_unix_ms(now_ms)
@@ -676,61 +691,30 @@ pub fn build_meeting_detail(store: &EarshotStore, id_raw: &str, now_ms: f64) -> 
                     .into_iter()
                     .map(|entry| {
                         let summary_line = entry.line + line_offset;
-                        match entry.item {
-                            NotesItem::Text(text) => NotesEntryView {
-                                id: format!("line-{summary_line}"),
-                                line: summary_line as f64,
-                                entry_kind: "text".to_string(),
-                                level: 0.0,
-                                text,
-                                done: false,
-                                owner: String::new(),
-                                owner_label: String::new(),
-                                owner_color_slot: "unknown".to_string(),
+                        let (kind, level, text, owner, done) = match entry.item {
+                            NotesItem::Text(text) => ("text", 0, text, None, false),
+                            NotesItem::Topic(text, level) => ("topic", level, text, None, false),
+                            NotesItem::Bullet(text, level) => ("bullet", level, text, None, false),
+                            NotesItem::Task { owner, text, done } => ("task", 0, text, owner, done),
+                        };
+                        let runs = note_runs(&text);
+                        let owner = owner.unwrap_or_default();
+                        NotesEntryView {
+                            id: format!("line-{summary_line}"),
+                            line: summary_line as f64,
+                            entry_kind: kind.to_string(),
+                            level: level as f64,
+                            text: runs.iter().map(|r| r.text.as_str()).collect(),
+                            runs,
+                            done,
+                            owner_label: if kind == "task" && owner.is_empty() {
+                                "Assign".to_string()
+                            } else {
+                                owner.clone()
                             },
-                            NotesItem::Topic(text, level) => NotesEntryView {
-                                id: format!("line-{summary_line}"),
-                                line: summary_line as f64,
-                                entry_kind: "topic".to_string(),
-                                level: level as f64,
-                                text,
-                                done: false,
-                                owner: String::new(),
-                                owner_label: String::new(),
-                                owner_color_slot: "unknown".to_string(),
-                            },
-                            NotesItem::Bullet(text, level) => NotesEntryView {
-                                id: format!("line-{summary_line}"),
-                                line: summary_line as f64,
-                                entry_kind: "bullet".to_string(),
-                                level: level as f64,
-                                text,
-                                done: false,
-                                owner: String::new(),
-                                owner_label: String::new(),
-                                owner_color_slot: "unknown".to_string(),
-                            },
-                            NotesItem::Task { owner, text, done } => {
-                                let owner_str = owner.clone().unwrap_or_default();
-                                let owner_label =
-                                    owner.clone().unwrap_or_else(|| "Assign".to_string());
-                                let slot = if owner_str.is_empty() {
-                                    "unknown"
-                                } else {
-                                    speaker_color_slot(&owner_str, &participants_names)
-                                };
-                                NotesEntryView {
-                                    id: format!("line-{summary_line}"),
-                                    line: summary_line as f64,
-                                    entry_kind: "task".to_string(),
-                                    level: 0.0,
-                                    text,
-                                    done,
-                                    owner: owner_str,
-                                    owner_label,
-                                    owner_color_slot: slot.to_string(),
-                                }
-                            }
+                            owner_color_slot: speaker_color_slot(&owner, &participants_names)
+                                .to_string(),
+                            owner,
                         }
                     })
                     .collect();
@@ -954,6 +938,7 @@ fn to_action_item_view(
     } else {
         speaker_color_slot(&owner, participants)
     };
+    let runs = note_runs(&item.text);
     ActionItemView {
         id: item.id(),
         meeting_id: item.meeting_id.as_upper_string(),
@@ -964,7 +949,8 @@ fn to_action_item_view(
         owner,
         owner_label,
         owner_color_slot: slot.to_string(),
-        text: item.text.clone(),
+        text: runs.iter().map(|r| r.text.as_str()).collect(),
+        runs,
         done: item.done,
         is_mine: item.is_mine(),
         assignees,
