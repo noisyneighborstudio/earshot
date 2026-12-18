@@ -5,6 +5,7 @@ mod agent_connections;
 mod agent_plugins;
 pub mod agents_cli;
 pub mod cfa_date;
+mod command;
 mod conversation;
 pub mod hud_anim;
 #[cfg(target_os = "macos")]
@@ -205,13 +206,17 @@ impl EarshotData {
             let st = g.as_mut()?;
             let cmd = st.pending_speech_cmd.take()?;
             let uid = st.settings.microphone.as_ref().map(|mic| mic.uid.clone());
-            Some((cmd, uid))
+            Some((cmd, uid, st.speech_generation))
         });
-        let Some((cmd, input_uid)) = cmd else {
+        let Some((cmd, input_uid, generation)) = cmd else {
             return;
         };
         match cmd {
-            store::SpeechCommand::StartDictation { locale, vocab } => {
+            store::SpeechCommand::StartDictation {
+                locale,
+                vocab,
+                local_command,
+            } => {
                 let s_lvl = Arc::clone(store_arc);
                 let s_part = Arc::clone(store_arc);
                 let s_fin = Arc::clone(store_arc);
@@ -221,7 +226,9 @@ impl EarshotData {
                     on_words: Arc::new(|_| {}),
                     on_level: Arc::new(move |lvl| {
                         if let Ok(mut g) = s_lvl.lock() {
-                            if let Some(st) = g.as_mut() {
+                            if let Some(st) =
+                                g.as_mut().filter(|st| st.speech_generation == generation)
+                            {
                                 st.overlay.level = lvl;
                                 st.sync_native_panels();
                             }
@@ -229,11 +236,27 @@ impl EarshotData {
                     }),
                     on_partial: Arc::new(move |text| {
                         if let Ok(mut g) = s_part.lock() {
-                            if let Some(st) = g.as_mut() {
+                            if let Some(st) =
+                                g.as_mut().filter(|st| st.speech_generation == generation)
+                            {
                                 if st.overlay.phase == store::OverlayPhase::Listening
                                     || st.overlay.phase == store::OverlayPhase::HandsFree
                                 {
-                                    let cleaned = st.vocabulary().apply(&text);
+                                    #[cfg(target_os = "macos")]
+                                    crate::command::mac::partial(st, &text);
+                                    if st.overlay.phase == store::OverlayPhase::Idle {
+                                        let store = Arc::clone(&s_part);
+                                        let changed = Arc::clone(&c_part);
+                                        std::thread::spawn(move || {
+                                            Self::drain_recorder_work(&store, &changed)
+                                        });
+                                        return;
+                                    }
+                                    let cleaned = if st.overlay.is_command {
+                                        text
+                                    } else {
+                                        st.vocabulary().apply(&text)
+                                    };
                                     st.overlay.partial = cleaned;
                                     st.sync_native_panels();
                                 }
@@ -244,7 +267,9 @@ impl EarshotData {
                     on_final: Arc::new(move |text, err| {
                         let now = cfa_date::CfDate::now();
                         if let Ok(mut g) = s_fin.lock() {
-                            if let Some(st) = g.as_mut() {
+                            if let Some(st) =
+                                g.as_mut().filter(|st| st.speech_generation == generation)
+                            {
                                 st.complete_live_dictation(&text, err.as_deref(), now);
                                 Self::schedule_notice_dismissal(st, &s_fin, &c_fin);
                             }
@@ -255,13 +280,25 @@ impl EarshotData {
                 if let Err(err) = macos_speech::start_session(
                     &locale,
                     &vocab,
-                    macos_speech::Source::Dictation(input_uid),
+                    if local_command {
+                        macos_speech::Source::LocalCommand(input_uid)
+                    } else {
+                        macos_speech::Source::Dictation(input_uid)
+                    },
                     cbs,
-                    || true,
+                    || {
+                        store_arc.lock().is_ok_and(|g| {
+                            g.as_ref().is_some_and(|st| {
+                                st.speech_generation == generation
+                                    && st.overlay.phase != store::OverlayPhase::Idle
+                            })
+                        })
+                    },
                 ) {
                     let now = cfa_date::CfDate::now();
                     if let Ok(mut g) = store_arc.lock() {
-                        if let Some(st) = g.as_mut() {
+                        if let Some(st) = g.as_mut().filter(|st| st.speech_generation == generation)
+                        {
                             st.complete_live_dictation("", Some(&err), now);
                         }
                     }
@@ -592,6 +629,7 @@ impl EarshotData {
         }
         #[cfg(target_os = "macos")]
         {
+            command::mac::install();
             let changed_fn = Arc::clone(&changed_arc);
             macos_ffi::set_fn_emoji_notifier(move || Self::notify_changed(&changed_fn));
             Self::refresh_audio_inputs(&store_arc);
@@ -754,6 +792,18 @@ impl EarshotData {
                         macos_ffi::window_titles_for_platform,
                     );
                     if let Some(call) = found {
+                        #[cfg(target_os = "macos")]
+                        if command::mac::mic_reserved() {
+                            // Revoke the mic immediately on first evidence of a call.
+                            // Normal detection resumes after the stream has closed.
+                            if let Ok(mut guard) = store_det.lock() {
+                                if let Some(st) = guard.as_mut() {
+                                    command::mac::stop(st, true);
+                                }
+                            }
+                            Self::notify_changed(&changed_det);
+                            continue;
+                        }
                         missing_streak = 0;
                         seen_streak += 1;
                         if active.is_none()

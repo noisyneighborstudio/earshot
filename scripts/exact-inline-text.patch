@@ -1,11 +1,11 @@
 --- a/engine/core/src/layout_seam/eligibility.rs
 +++ b/engine/core/src/layout_seam/eligibility.rs
-@@ -320,7 +320,7 @@
+@@ -458,7 +458,7 @@
      use super::MAX_LAYOUT_DEPTH;
      use alloc::{vec, vec::Vec};
      for id in repeated_parents {
--        if boxes[id].leaf {
-+        if boxes[id].leaf && !boxes[id].plain_text {
+-        if boxes[id].has(LEAF) {
++        if boxes[id].has(LEAF) && !boxes[id].has(PLAIN_TEXT) {
              gap("regions.container");
          }
      }

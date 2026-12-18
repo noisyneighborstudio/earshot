@@ -213,6 +213,7 @@ impl OverlayNotice {
 #[derive(Debug, Clone)]
 pub enum SpeechCommand {
     StartDictation {
+        local_command: bool,
         locale: String,
         vocab: Vec<String>,
     },
@@ -310,6 +311,10 @@ impl ActionReplyData {
 }
 
 pub struct EarshotStore {
+    #[cfg(target_os = "macos")]
+    pub(crate) control: crate::command::mac::Control,
+    pub(crate) speech_generation: u64,
+    pub(crate) practice: crate::command::Practice,
     pub root_dir: Option<PathBuf>,
     pub settings: AppSettingsState,
     pub audio_inputs: Vec<crate::model::AudioInputDevice>,
@@ -401,6 +406,10 @@ impl EarshotStore {
             cloud_setup: String::new(),
             remote_mcp_error: String::new(),
             remote_mcp_claiming: false,
+            #[cfg(target_os = "macos")]
+            control: Default::default(),
+            speech_generation: 0,
+            practice: Default::default(),
             pending_speech_cmd: None,
             pending_summarize: None,
             summary_providers: crate::summary_models::initial_providers(),
@@ -702,6 +711,54 @@ impl EarshotStore {
         };
 
         match op {
+            "practice_command" => {
+                if a == "allow" {
+                    self.practice.approve(b);
+                    return ActionReplyData::ok();
+                }
+                self.practice.cancel();
+                if a == "reset" {
+                    self.practice.sample.clear();
+                }
+                #[cfg(target_os = "macos")]
+                if !cfg!(test) && std::env::var_os("EXACT_AGENT").is_none() {
+                    if a == "mic" {
+                        crate::command::mac::practice_mic(self, now_ms, now);
+                        return ActionReplyData::ok();
+                    }
+                    crate::command::mac::stop_practice(self);
+                }
+                if a == "shortcut" {
+                    #[cfg(target_os = "macos")]
+                    self.practice.rehearse(crate::command::mac::shortcut_label());
+                    #[cfg(not(target_os = "macos"))]
+                    self.practice.rehearse("");
+                    return ActionReplyData::ok();
+                }
+                self.practice.status = if a == "access" {
+                    let p = self.permissions();
+                    if p.accessibility && p.input_monitoring {
+                        "Desktop access is ready."
+                    } else {
+                        "Enable Accessibility and Input Monitoring in System Settings."
+                    }
+                    .into()
+                } else {
+                    self.practice.simulate(b)
+                };
+                ActionReplyData::ok()
+            }
+            "ask_earshot" | "stop_command" => {
+                #[cfg(target_os = "macos")]
+                if !cfg!(test) && std::env::var_os("EXACT_AGENT").is_none() {
+                    if op == "ask_earshot" {
+                        crate::command::mac::begin(self, false)
+                    } else {
+                        crate::command::mac::stop(self, false)
+                    }
+                }
+                ActionReplyData::ok()
+            }
             "noop" => ActionReplyData::ok(),
             "quit_app" => {
                 if self.recorder.state == RecorderState::Recording {
@@ -1232,6 +1289,13 @@ impl EarshotStore {
         if self.recorder.state != RecorderState::Idle {
             return ActionReplyData::err("Already recording.");
         }
+        #[cfg(target_os = "macos")]
+        if crate::command::mac::mic_reserved() {
+            return ActionReplyData::err("Stop the command microphone before recording.");
+        }
+        if self.overlay.is_command {
+            return ActionReplyData::err("Stop the command microphone first.");
+        }
         self.dismiss_update_notice();
         let call = self
             .recorder
@@ -1532,7 +1596,16 @@ impl EarshotStore {
             && !cfg!(test)
             && spoken_override.trim().is_empty();
         match (event, self.overlay.phase) {
-            ("press", OverlayPhase::Idle) => {
+            ("press" | "ask_mic", OverlayPhase::Idle) => {
+                #[cfg(target_os = "macos")]
+                if self.control.running || crate::command::mac::mic_reserved() {
+                    return ActionReplyData::err("A command is running.");
+                }
+                #[cfg(target_os = "macos")]
+                if event == "press" && live_speech {
+                    crate::command::mac::dismiss_for_dictation(self);
+                }
+                self.speech_generation = self.speech_generation.wrapping_add(1);
                 self.overlay.is_greeting = false;
                 self.overlay.notice = None;
                 self.overlay.partial.clear();
@@ -1541,9 +1614,19 @@ impl EarshotStore {
                 self.overlay.pressed_at_ms = Some(now_ms);
                 self.overlay.phase = OverlayPhase::Listening;
                 if live_speech {
-                    self.overlay.captured_focus = Some(macos_ffi::capture_focus_context());
+                    if event == "press" {
+                        self.overlay.captured_focus = Some(macos_ffi::capture_focus_context());
+                    }
+                    let locale = self.settings.locale_identifier.clone();
+                    #[cfg(target_os = "macos")]
+                    let locale = if event == "ask_mic" {
+                        crate::command::mac::speech_locale(&locale)
+                    } else {
+                        locale
+                    };
                     self.pending_speech_cmd = Some(SpeechCommand::StartDictation {
-                        locale: self.settings.locale_identifier.clone(),
+                        local_command: event == "ask_mic",
+                        locale,
                         vocab: self.vocabulary().terms,
                     });
                 }
@@ -1571,7 +1654,8 @@ impl EarshotStore {
                     .pressed_at_ms
                     .map(|p| (now_ms - p).max(0.0))
                     .unwrap_or(400.0);
-                if held_ms >= 300.0 || !spoken_override.trim().is_empty() {
+                if self.overlay.is_command || held_ms >= 300.0 || !spoken_override.trim().is_empty()
+                {
                     if live_speech {
                         self.overlay.phase = OverlayPhase::Processing;
                         self.overlay.level = 0.0;
@@ -1601,6 +1685,13 @@ impl EarshotStore {
                 }
             }
             ("command", OverlayPhase::Listening | OverlayPhase::HandsFree) => {
+                if self.recorder.state == RecorderState::Recording {
+                    return self.op_hotkey_event("escape", "", now_ms, now);
+                }
+                #[cfg(target_os = "macos")]
+                if live_speech {
+                    crate::command::mac::begin(self, true);
+                }
                 self.overlay.is_command = true;
             }
             ("chord", OverlayPhase::Listening)
@@ -1608,6 +1699,11 @@ impl EarshotStore {
                 "escape",
                 OverlayPhase::Listening | OverlayPhase::HandsFree | OverlayPhase::Processing,
             ) => {
+                #[cfg(target_os = "macos")]
+                if self.overlay.is_command && event == "chord" && live_speech {
+                    crate::command::mac::finish(self, "Stopped.");
+                }
+                self.speech_generation = self.speech_generation.wrapping_add(1);
                 self.overlay.phase = OverlayPhase::Idle;
                 self.overlay.partial.clear();
                 self.overlay.is_command = false;
@@ -1628,6 +1724,10 @@ impl EarshotStore {
             return;
         }
         if let Some(err_msg) = err {
+            #[cfg(target_os = "macos")]
+            if self.overlay.is_command {
+                crate::command::mac::finish(self, err_msg);
+            }
             self.overlay.phase = OverlayPhase::Idle;
             self.overlay.partial.clear();
             self.overlay.is_command = false;

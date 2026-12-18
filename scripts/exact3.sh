@@ -23,14 +23,12 @@ if [[ -L $sdk ]] || ! cmp -s exact.rev "$sdk/.earshot-revision"; then
   echo "Run bun run setup. Move aside any stale .exact/upstream first." >&2
   exit 1
 fi
-# The pinned Mac host needs the status-item anchor fix. The compiler also
-# rejects keyed text runs inside a paragraph even though it allows static
-# runs. Keep the text-only child validation and patch just our SDK snapshot.
-for patch_file in scripts/exact-status-popover.patch scripts/exact-inline-text.patch; do
-  if ! git apply --directory=.exact/upstream --reverse --check "$patch_file" 2>/dev/null; then
-    git apply --directory=.exact/upstream "$patch_file"
-  fi
-done
+# Permit repeated inline text runs. Exact still checks that individual
+# children of plain text nodes are themselves plain text.
+patch_file=scripts/exact-inline-text.patch
+if ! git apply --directory=.exact/upstream --reverse --check "$patch_file" 2>/dev/null; then
+  git apply --directory=.exact/upstream "$patch_file"
+fi
 export RUSTUP_TOOLCHAIN=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file(".exact/upstream/rust-toolchain.toml").text()).toolchain.channel)')
 export CARGO_PROFILE_DEV_DEBUG=0
 unset CARGO_TARGET_DIR

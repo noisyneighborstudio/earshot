@@ -28,6 +28,73 @@ Choose a microphone in **Settings → General → Microphone** for dictation, vo
 
 When fn is your hotkey and also opens the emoji picker, Home offers **Turn off**. This sets the Globe key to **Do Nothing** for all Mac apps. You can still use fn + E for emoji. To restore the shortcut, turn on **Settings → General → Show emoji picker on fn press**. If fn is assigned to Dictation or input switching, choose **Do Nothing** under **System Settings → Keyboard → Press 🌐 key to**.
 
+## Ask Earshot (development preview)
+
+Open **Ask Earshot** in the tray or press **Option-Shift-Space** while the intended window is frontmost. Type a command and press Return, or choose **Mic** and then **Finish**. The bar's mic requires on-device Apple speech recognition. The existing dictation shortcut still uses the speech settings described above. Type while a meeting is recording.
+
+- Start in **Settings → Voice Commands → Practice** to try a command without desktop input. Choose **Test shortcut** and press the displayed shortcut within 15 seconds. Try “point to Search”, then “type Hello”. **Allow once** updates only the practice field. **Stop** cancels the pending edit and **Done** clears the sample.
+- In Safari try “find on page”, then open the bar again and enter “type Hello, 世界!”. Try “scroll down” and “a little more” within 15 seconds. Use **Guide** with an empty field to browse, or type a word and select **Guide** to filter.
+- Use **Option-Down** to page through a long review. On the last page, press **Option-Return** to allow that step once. A review expires after 20 seconds. Choose **Ask for every input** to review even navigation. Escape stops a session and a second Escape hides the bar. The tray's **Stop command** is separate from stopping a meeting. Stop cannot undo a dispatched input or retract a request already sent. If macOS interrupts input monitoring, reopen the bar to start a fresh command.
+- Use **Settings** on the bar to enable optional groups independently. The shortcut menu also offers **Option-Shift-K**. Use the left Option key if right Option is your dictation shortcut.
+- “List commands” shows saved names. “Preview command NAME”, “edit command NAME”, “duplicate command NAME” and “delete command NAME” open a preview or editor. Run a workflow by its saved phrase. A duplicate needs a new phrase. Deletion requires confirmation. Unknown step kinds stay outside the editable list.
+- For a saved search, put **Wait for control** before **Type**. Earshot retains the matching field through short waits and outlines it for review. If the field changes, reopen the bar and start again.
+- A saved Shortcut step shows its name and identifier for approval. Earshot checks both again before starting it. Duplicate names block the step. The Shortcut’s contents can change under the same identifier, so review its actions in Shortcuts before approving it. Stop ends Earshot’s wait and cannot undo actions that already started.
+
+**Optional groups start off.** Control targeting uses Accessibility labels and bounds. Try “show numbers” and then “click two” within 20 seconds. “Point to Search” only highlights. A click at the pointer also requires a verifiable, named control. Use the app directly if Earshot cannot identify it.
+
+Local capture requires Screen Recording permission. “Copy window” and “copy display” replace the clipboard after review. The display must contain the whole focused window. “Copy region 0 0 320 200” uses x, y, width and height in window pixels. “Record window 5 seconds” saves a silent MP4 in Movies. Clips require macOS 15 or later and accept 1–15 seconds. Earshot keeps the capture source fixed through review. Reopen the bar if you move or resize the window. Stop discards the pending clip. Earshot checks that the finished file has video and no audio before moving it to Movies.
+
+### Offline commands and languages
+
+Select **Offline commands** in the bar’s Settings menu to block all Ask Earshot model requests, including loopback, discovery and tests. This also blocks the URL and Shortcut steps. The bar mic always requires on-device recognition. Type if it is unavailable. Use the bar for offline speech because the original command chord starts in ordinary dictation. This setting leaves dictation, meetings, summaries, MCP and networking in other apps unchanged. It does not isolate applications that respond to desktop input.
+
+With **Local capture** enabled, use `/read window` to recognize text from the focused window on this Mac. Review the capture request before proceeding. The preview stays in memory and the result is display-only. Fast recognition has been tested on synthetic English text. Expect errors on small type and other scripts.
+
+**Settings → Languages** has independent choices for bar controls, the bar mic, command phrases and assistant replies. Available pilots include English, Korean, Simplified Chinese and Traditional Chinese. English commands and all Stop phrases remain available. Numbered choices accept 1–48. The pilots cover bar controls, command group switches, language and assistant setup, listening prompts, the silent recording countdown and Live mic and window indicators. Command phrases are partial. Action reviews and some status messages remain in English. Translations await native review.
+
+### Downloadable model pilot on Apple silicon
+
+This optional development path requires trusted local builds of [whisper.cpp](https://github.com/ggml-org/whisper.cpp) or [llama.cpp](https://github.com/ggml-org/llama.cpp) in `/opt/homebrew/bin`. Nothing downloads on launch. With power connected, run the relevant installer from this checkout. The installer checks architecture, memory, disk space, file size and pinned SHA-256 digests. Use Ctrl-C to interrupt and repeat to resume. Replace `install` with `status` or `remove` to verify or delete the corresponding files.
+
+| Install command | Model files | Required executable |
+| --- | --- | --- |
+| `python3 scripts/command-models.py install speech` | [Multilingual Whisper base](https://huggingface.co/ggerganov/whisper.cpp) · 148 MB · MIT | `whisper-cli` |
+| `python3 scripts/command-models.py install vision` | [SmolVLM 256M and projector](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF) · 279 MB · Apache-2.0 | `llama-mtmd-cli` |
+
+Enable **Local model pilot** in the bar. Use `/whisper` for five seconds of speech from the default mic. Check the editable transcript before pressing Run. With **Local capture** enabled, use `/describe window` to get a local description. It cannot act. Escape cancels either command. Both helpers run with networking and file writes denied. Earshot passes input through a private file descriptor unlinked before writing. Model accuracy and startup speed vary. Use `scripts/qualify-command-models.sh` after installing both to check synthetic examples.
+
+### Local meeting drafts
+
+Enable **Meeting drafts** on the bar and enter `/meetings` or `/meetings SEARCH` to list matching meetings with notes. Focus the intended editor, reopen the bar and enter `/draft ID` using the displayed eight-character ID. Review the app and exact text before insertion. Earshot uses only unchecked items assigned to “Me” in that meeting. The command inserts a single line as literal text, without pressing Return, invoking a provider or sending a message. The destination app can still sync or publish edits, so choose a private editor.
+
+### Optional text assistant
+
+Enable **Text assistant** in the bar’s Settings menu. Use **Assistant setup** to save provider-specific instructions in preferences and a remote API key in the macOS Keychain. Leave the key blank to keep it, or use **Remove settings** to delete the key and instructions for that destination. Use the provider’s API key only in the secure field. Keep secrets out of instructions and questions.
+
+- Local presets use loopback. Choose `ollama` (11434), `lmstudio` (1234), `vllm` (8000) or `monstarx` (8080). A local server may forward data. Check its configuration before asking a question.
+- HTTPS presets are `openai`, `google`, `openrouter`, `vercel`, `deepseek`, `trustedrouter` and `azure-RESOURCE`. Replace RESOURCE with your lowercase Azure resource name. Use a deployment name for Azure. Requests may incur charges. Earshot shows the destination for each request and never switches providers automatically.
+- Try `/models ollama`, then `/test ollama MODEL text` with a model ID from the list. Replace `text` with `tool`, `image` or `stream` to test one capability with a synthetic request. The tool test checks for a simulated call. The image test uses a blue square. Model discovery and individual tests may be unavailable for some deployments.
+- Use `/ask ollama MODEL QUESTION` or substitute another preset. Use **Reply** to continue without inspecting the desktop, or enter `/follow QUESTION` from the bar. Respond to numbered clarifications with `/choose N`. Up to four prior text exchanges stay in memory. Stop, Close, setup, a fresh request or switching providers clears them. Questions include the configured instructions. No meeting, summary, screen or clipboard contents are attached.
+- Only `/suggest PROVIDER MODEL REQUEST` allows a proposal. Each key needs a separate physical approval for the target app. Earshot accepts “find on page” in recognized browsers or “page up”, “page down”, “top” and “bottom”. A sequence can contain two to four scrolling commands. It requires an accessible vertical scrollbar. Earshot checks the direction and waits for the position to settle after every key. For “top” and “bottom” it also checks the endpoint. A missing or uncertain result ends the sequence without retrying. Replies and clarification choices never run through command matching.
+
+### Read-only screen assistance
+
+Enable **Screen assistance** separately from **Text assistant**. Choose one of two requests. Each starts a new conversation. Follow-ups use the previous questions and model replies. They omit the original image and control list, though a reply can quote their contents.
+
+- To explain a window, also enable **Local capture**. Verify the exact provider and model with `/test PROVIDER MODEL image`, then use **Retry** and `/explain PROVIDER MODEL window QUESTION`. For a crop, replace `window` with `0,0,640,480` in window pixels. Approve local capture, inspect the preview, then approve sharing that PNG and question. Stop clears the model check. No clipboard or file is used.
+- To locate a control, also enable **Control targeting**. Use `/locate PROVIDER MODEL QUESTION` and review the list before sharing labels and your question. The model can suggest an outline on one of the listed controls. Earshot rechecks the control locally. This path shares no pixels and cannot click, type or create a numbered selection.
+
+### Live conversation pilot
+
+This experimental option starts off. It requires an OpenAI API key saved under `openai` in **Assistant setup**, microphone access, and **Offline commands** turned off. Requests can incur charges. No provider account was used to qualify this build.
+
+1. Enable **Live conversation** and enter `/live openai`. Review the destination before authorizing the microphone. The pilot uses the default input device, so verify the input in macOS first. Avoid virtual or mixed inputs that contain other people’s audio. Never use Live during calls. Earshot blocks Live during recording and stops it if its call detector detects a call.
+2. To also send a single window every five seconds, enable **Screen assistance** and **Local capture**. Start with `/live openai window` from that window. Review the preview and approve the ongoing window updates before authorizing the mic. Later updates can include any new content visible in that window.
+3. The bar shows the recipient, mic and window states, time left, and frame count. **Mute** silences outgoing audio while the mic stays open. **Stop sharing** ends window updates for the rest of that session. Each session lasts at most 45 seconds within the original command deadline. Responses are text only and cannot run commands.
+4. Press **Stop** or Escape to end Live. Opening Settings, locking or sleeping the Mac, and disconnecting also end the session. Start again explicitly to reconnect.
+
+See the [implementation and release checks](plans/computer-control-status.md) before testing on a real desktop.
+
 ## Summaries
 
 Open **Settings › Summaries**, choose a provider and a model from the menus, then click **Save**. Use **Refresh Models** after installing models or signing in. The list is a guide, and account access may vary. **Other model…** accepts a model ID that is missing from the menu. Earshot uses those settings for new summaries, including when you regenerate notes. It sends the transcript, meeting details and vocabulary to the selected CLI. Choose a tool and provider you trust with that data. A CLI running on your Mac may still send data to an online service.
@@ -187,7 +254,9 @@ Setup extracts the pinned source into `.exact/upstream` and builds its CLI with 
 
 `scripts/exact3.sh` runs the pinned CLI. For example, `scripts/exact3.sh check macos` checks the UI and `scripts/exact3.sh test` runs the Contract scenarios with an isolated, in-memory Rust carrier. Verification also builds the MCP helper and runs the Rust tests. The native smoke test verifies the packaged app’s signature, then launches a temporary copy with a separate library and bundle ID. This keeps macOS from saving the test’s hidden menu-bar setting for Earshot Dev. The old generated Exact 2 launcher and its commands do not apply to this build.
 
-The pinned Exact host needs a patch to anchor the tray to its menu-bar button and resize it when the recording controls change. The wrapper applies `scripts/exact-status-popover.patch` to the private SDK snapshot. When updating Exact, check the tray with the main window closed and verify that starting and stopping a recording keeps the footer visible.
+The revision from [Exact PR #5560](https://github.com/expo/exact/pull/5560) includes native build caching. Run `scripts/exact3.sh dev macos --once` to build the development host without launching it. Then run `scripts/exact3.sh why macos/publication --json` and inspect `result.why.build.native_cache`. Earshot needs a dedicated host for its Rust store. A shared scope and matching `core_slot` values across runs indicate reuse of the same Core build directory. Each checkout uses its own SDK by default.
+
+Exact now anchors and resizes the tray popover directly. When updating Exact, check the tray with the main window closed and verify that starting and stopping a recording keeps the footer visible.
 
 The development app has its own bundle ID and privacy grants. It **shares settings, notes and history** with the release in `~/Library/Application Support/Earshot`. For an isolated launch, use `open -n --env EARSHOT_DATA_DIR="$PWD/.exact/dev-data" "dist/NN Earshot Dev.app"`. The build adds microphone, audio capture and speech usage descriptions, the MCP helper, the Claude extension and plugin catalogs to the upstream host. Launch the packaged app in `dist` so these resources are present. Only release builds embed Sparkle.
 

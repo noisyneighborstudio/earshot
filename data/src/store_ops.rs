@@ -38,11 +38,12 @@ impl EarshotStore {
         self.overlay.is_command = false;
         self.overlay.level = 0.0;
 
-        if cleaned.is_empty() {
+        if !was_command && cleaned.is_empty() {
             return;
         }
         if was_command {
-            self.execute_voice_command(&cleaned, now);
+            #[cfg(target_os = "macos")]
+            crate::command::mac::submit(self, &raw_text);
         } else {
             let focus = self
                 .overlay
@@ -80,106 +81,6 @@ impl EarshotStore {
             }
         }
         self.overlay.captured_focus = None;
-    }
-
-    pub(crate) fn execute_voice_command(&mut self, utterance: &str, now: CfDate) {
-        let ctx = macos_ffi::capture_command_context();
-        let app_name = if ctx.app_name.is_empty() {
-            "Finder".to_string()
-        } else {
-            ctx.app_name.clone()
-        };
-        let matcher = CommandMatcher {
-            actions: self.actions.iter().map(|e| e.action.clone()).collect(),
-            menu: ctx.menu.clone(),
-            apps: macos_ffi::installed_apps_map(),
-            bundle_id: ctx.bundle_id.clone(),
-            url: ctx.url.clone(),
-        };
-        if let Some(request) = VoiceCommandsLogic::action_request(utterance) {
-            self.overlay.notice = Some(self.add_spoken_command(&request, &matcher, now));
-        } else if let Some(matched) = matcher.match_utterance(utterance) {
-            let msg = self.perform_command_match(&matched, &ctx);
-            self.overlay.notice = Some(OverlayNotice {
-                kind: "done".to_string(),
-                text: msg,
-                offer: None,
-                learned: None,
-                edit_file: None,
-                options: Vec::new(),
-            });
-        } else {
-            self.overlay.notice = Some(OverlayNotice {
-                kind: "error".to_string(),
-                text: format!(
-                    "No command for “{utterance}” in {app_name}. Say “make an action …” to add one."
-                ),
-                offer: None,
-                learned: None,
-                edit_file: None,
-                options: Vec::new(),
-            });
-        }
-    }
-
-    pub(crate) fn perform_command_match(
-        &self,
-        matched: &CommandMatch,
-        ctx: &macos_ffi::NativeCommandContext,
-    ) -> String {
-        match matched {
-            CommandMatch::Menu(item) => {
-                let _ = macos_ffi::press_menu_item(ctx.pid, &ctx.app_name, &item.path);
-                item.display()
-            }
-            CommandMatch::OpenApp { path, .. } => {
-                let _ = macos_ffi::open_file_or_app(path);
-                let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("App");
-                format!("Opened {name}")
-            }
-            CommandMatch::OpenUrl { url, .. } => {
-                let _ = macos_ffi::open_url_str(url);
-                let host = url
-                    .split("://")
-                    .nth(1)
-                    .and_then(|r| r.split('/').next())
-                    .unwrap_or(url.as_str());
-                format!("Opened {host}")
-            }
-            CommandMatch::Action(action, params) => {
-                let mut values = params.clone();
-                values.insert("app".into(), ctx.bundle_id.clone());
-                values.insert("url".into(), ctx.url.clone().unwrap_or_default());
-                for step in &action.steps {
-                    match step {
-                        ActionStep::OpenApp(name) => {
-                            let apps = macos_ffi::installed_apps_map();
-                            if let Some(p) = apps
-                                .get(&Phrase::normalize(name))
-                                .cloned()
-                                .or_else(|| macos_ffi::url_for_app_bundle_id(name))
-                            {
-                                let _ = macos_ffi::open_file_or_app(&p);
-                            }
-                        }
-                        ActionStep::OpenUrl(tpl) => {
-                            let filled = Phrase::fill(tpl, &values);
-                            let _ = macos_ffi::open_url_str(&filled);
-                        }
-                        ActionStep::Keystroke(keys) => {
-                            if let Some(ks) = Keystroke::parse(keys) {
-                                let _ = macos_ffi::press_keystroke(&ks);
-                            }
-                        }
-                        ActionStep::Menu(path) => {
-                            let _ = macos_ffi::press_menu_item(ctx.pid, &ctx.app_name, path);
-                        }
-                        ActionStep::Shortcut(_name) => {}
-                    }
-                }
-                action.name.clone()
-            }
-        }
     }
 
     pub(crate) fn add_spoken_command(
@@ -767,7 +668,9 @@ impl EarshotStore {
                 .chain(self.proposals.iter())
                 .find(|e| matches(e))
             {
-                let _ = std::fs::remove_file(&entry.file);
+                if std::fs::remove_file(&entry.file).is_err() {
+                    return ActionReplyData::err("Could not remove the command file.");
+                }
                 let _ = root;
                 self.reload_actions();
                 return ActionReplyData::ok();
@@ -797,6 +700,9 @@ impl EarshotStore {
         if let Some(problem) = action.problems().into_iter().next() {
             return ActionReplyData::err(problem);
         }
+        if action.steps.len() > 8 {
+            return ActionReplyData::err("Use at most eight steps.");
+        }
         let target = file_arg.trim();
         if let Some(root) = &self.root_dir {
             let lib = ActionLibrary::new(root.join("Actions"));
@@ -805,8 +711,7 @@ impl EarshotStore {
             } else if let Some(existing) = self.find_action_entry(target) {
                 lib.save(&action, &existing.file).map(|()| existing.file)
             } else {
-                let p = PathBuf::from(target);
-                lib.save(&action, &p).map(|()| p)
+                return ActionReplyData::err("Unknown or unsupported command file.");
             };
             match result {
                 Ok(saved_path) => {

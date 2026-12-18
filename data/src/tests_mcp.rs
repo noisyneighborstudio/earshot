@@ -1227,7 +1227,7 @@ fn remote_mcp_oauth21_streamable_http_and_tunnel_dispatch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-fn command_fixture(store: &EarshotStore) -> CommandMatcher {
+pub(crate) fn command_fixture(store: &EarshotStore) -> CommandMatcher {
     CommandMatcher {
         actions: store
             .actions

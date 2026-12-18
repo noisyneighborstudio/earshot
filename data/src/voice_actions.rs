@@ -3,11 +3,8 @@
 
 use crate::cfa_date::CfDate;
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
-use serde::de::{self, MapAccess, Visitor};
-use serde::ser::SerializeMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 // MARK: - Unicode Folding (Case + Diacritic + Width)
@@ -111,13 +108,48 @@ pub struct ActionScope {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ActionStep {
     OpenApp(String),
     OpenUrl(String),
     Keystroke(String),
     Menu(Vec<String>),
     Shortcut(String),
+    Type(String),
+    ClickControl(String),
+    ExpectControl(String),
+    WaitForControl(String),
+    #[serde(skip)]
+    Choose(u32),
+    #[serde(skip)]
+    Mark(String),
+    #[serde(skip)]
+    Pointer(String),
+    #[serde(skip)]
+    Capture {
+        display: bool,
+        seconds: u8,
+        region: Option<[u16; 4]>,
+    },
+    Wait(#[serde(deserialize_with = "wait_millis")] u64),
+    #[serde(skip)]
+    Scroll(String),
+    #[serde(skip)]
+    Folder(String),
+}
+
+fn wait_millis<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Millis {
+        Number(u64),
+        Text(String),
+    }
+    match Millis::deserialize(d)? {
+        Millis::Number(n) => Ok(n),
+        Millis::Text(t) => t.parse().map_err(serde::de::Error::custom),
+    }
 }
 
 impl ActionStep {
@@ -128,6 +160,17 @@ impl ActionStep {
             Self::Keystroke(_) => "keystroke",
             Self::Menu(_) => "menu",
             Self::Shortcut(_) => "shortcut",
+            Self::Type(_) => "type",
+            Self::ClickControl(_) => "click_control",
+            Self::WaitForControl(_) => "wait_for_control",
+            Self::ExpectControl(_) => "expect_control",
+            Self::Choose(_) => "choose",
+            Self::Mark(_) => "mark",
+            Self::Pointer(_) => "pointer",
+            Self::Capture { .. } => "capture",
+            Self::Wait(_) => "wait",
+            Self::Scroll(_) => "scroll",
+            Self::Folder(_) => "folder",
         }
     }
 
@@ -136,6 +179,15 @@ impl ActionStep {
             Self::OpenApp(v) | Self::OpenUrl(v) | Self::Keystroke(v) | Self::Shortcut(v) => {
                 v.clone()
             }
+            Self::Wait(ms) => ms.to_string(),
+            Self::Choose(n) => n.to_string(),
+            Self::Capture { .. } => self.describe(),
+            Self::Pointer(name)
+            | Self::Mark(name)
+            | Self::ClickControl(name)
+            | Self::WaitForControl(name)
+            | Self::ExpectControl(name) => name.clone(),
+            Self::Type(v) | Self::Scroll(v) | Self::Folder(v) => v.clone(),
             Self::Menu(path) => path.join(" › "),
         }
     }
@@ -151,64 +203,38 @@ impl ActionStep {
                 format!("Press {sym}")
             }
             Self::Menu(path) => path.join(" › "),
+            Self::Wait(ms) => format!("Wait {ms} ms"),
+            Self::ClickControl(name) => format!("Click {name}"),
+            Self::Choose(n) => format!("Click {n}"),
+            Self::Capture {
+                display,
+                seconds,
+                region,
+            } => {
+                let source = if *display {
+                    "entire display containing the window"
+                } else {
+                    "focused window"
+                };
+                if let Some([x, y, w, h]) = region {
+                    format!(
+                        "Copy {w}×{h} pixels at ({x}, {y}) in the {source}. Replaces clipboard."
+                    )
+                } else if *seconds == 0 {
+                    format!("Copy {source}. Replaces clipboard.")
+                } else {
+                    format!("Record {source} silently for {seconds} s. Save MP4 to Movies.")
+                }
+            }
+            Self::Pointer(kind) => format!("{kind} at the pointer"),
+            Self::Mark(name) => format!("Point to {name}"),
+            Self::WaitForControl(name) => format!("Wait for {name}"),
+            Self::ExpectControl(name) => format!("Expect {name}"),
+            Self::Type(text) => format!("Type {text:?}"),
+            Self::Scroll(direction) => format!("Scroll {direction}"),
+            Self::Folder(name) => format!("Open {name}"),
             Self::Shortcut(name) => format!("Run shortcut “{name}”"),
         }
-    }
-}
-
-impl Serialize for ActionStep {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(1))?;
-        match self {
-            Self::OpenApp(v) => map.serialize_entry("open_app", v)?,
-            Self::OpenUrl(v) => map.serialize_entry("open_url", v)?,
-            Self::Keystroke(v) => map.serialize_entry("keystroke", v)?,
-            Self::Menu(v) => map.serialize_entry("menu", v)?,
-            Self::Shortcut(v) => map.serialize_entry("shortcut", v)?,
-        }
-        map.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for ActionStep {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct StepVisitor;
-        impl<'de> Visitor<'de> for StepVisitor {
-            type Value = ActionStep;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(
-                    "an object with exactly one of: open_app, open_url, keystroke, menu, shortcut",
-                )
-            }
-            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let mut parsed: Option<ActionStep> = None;
-                let mut count = 0usize;
-                while let Some(key) = map.next_key::<String>()? {
-                    count += 1;
-                    let step = match key.as_str() {
-                        "open_app" => ActionStep::OpenApp(map.next_value::<String>()?),
-                        "open_url" => ActionStep::OpenUrl(map.next_value::<String>()?),
-                        "keystroke" => ActionStep::Keystroke(map.next_value::<String>()?),
-                        "menu" => ActionStep::Menu(map.next_value::<Vec<String>>()?),
-                        "shortcut" => ActionStep::Shortcut(map.next_value::<String>()?),
-                        _ => {
-                            let _ = map.next_value::<serde_json::Value>()?;
-                            return Err(de::Error::custom(
-                                "A step has exactly one of: open_app, open_url, keystroke, menu, shortcut.",
-                            ));
-                        }
-                    };
-                    parsed = Some(step);
-                }
-                if count != 1 {
-                    return Err(de::Error::custom(
-                        "A step has exactly one of: open_app, open_url, keystroke, menu, shortcut.",
-                    ));
-                }
-                Ok(parsed.unwrap())
-            }
-        }
-        deserializer.deserialize_map(StepVisitor)
     }
 }
 
@@ -276,8 +302,14 @@ impl VoiceAction {
             }
         }
         for step in &self.steps {
+            if step.raw_value_string().trim().is_empty() {
+                problems.push("A step needs a value.".into());
+            }
             match step {
-                ActionStep::OpenUrl(template) => {
+                ActionStep::Wait(ms) if !(1..=5000).contains(ms) => {
+                    problems.push("Wait must be 1–5000 ms.".into())
+                }
+                ActionStep::OpenUrl(template) | ActionStep::Type(template) => {
                     for placeholder in Phrase::placeholders(template) {
                         if !params.contains(&placeholder) {
                             problems.push(format!(
@@ -349,7 +381,11 @@ impl VoiceAction {
     pub fn match_utterance(&self, utterance: &str) -> Option<HashMap<String, String>> {
         let normalized = Phrase::normalize(utterance);
         for phrase in self.phrases() {
-            if let Some(params) = Phrase::parse(&phrase).match_normalized(&normalized) {
+            let pattern = Phrase::parse(&phrase);
+            if let Some(mut params) = pattern.match_normalized(&normalized) {
+                if self.steps.iter().any(|s| matches!(s, ActionStep::Type(_))) {
+                    pattern.restore_literals(utterance, &mut params);
+                }
                 return Some(params);
             }
         }
@@ -437,6 +473,53 @@ impl Phrase {
             })
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    // Only use normalization to find word boundaries. Never reconstruct
+    // literal values from the folded words or substitute a second time.
+    fn restore_literals(&self, raw: &str, params: &mut HashMap<String, String>) {
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut inside = false;
+        for (start, c) in raw.char_indices() {
+            let folded = fold_unicode(&c.to_string());
+            if folded.is_empty() {
+                continue;
+            }
+            if folded.chars().any(char::is_alphanumeric) {
+                if !inside {
+                    spans.push((start, start))
+                }
+                spans.last_mut().unwrap().1 = start + c.len_utf8();
+                inside = true;
+            } else {
+                inside = false
+            }
+        }
+        let mut offset = 0;
+        for token in &self.tokens {
+            match token {
+                PhraseToken::Word(_) => offset += 1,
+                PhraseToken::Param(key) => {
+                    let Some(value) = params.get(key) else {
+                        continue;
+                    };
+                    let end = offset + value.split_whitespace().count();
+                    let start = if offset == 0 {
+                        0
+                    } else {
+                        spans.get(offset - 1).map_or(raw.len(), |p| p.1)
+                    };
+                    let stop = spans.get(end).map_or(raw.len(), |p| p.0);
+                    if let Some(slice) = raw.get(start..stop) {
+                        let literal = slice.trim();
+                        if Self::normalize(literal) == *value {
+                            params.insert(key.clone(), literal.into());
+                        }
+                    }
+                    offset = end;
+                }
+            }
+        }
     }
 
     pub fn match_normalized(&self, normalized: &str) -> Option<HashMap<String, String>> {
@@ -547,6 +630,10 @@ impl Keystroke {
                 | "space"
                 | "escape"
                 | "delete"
+                | "pageup"
+                | "pagedown"
+                | "home"
+                | "end"
                 | "left"
                 | "right"
                 | "up"
@@ -975,7 +1062,7 @@ impl CommandMatcher {
         applicable.sort_by_key(|a| std::cmp::Reverse(a.specificity()));
 
         for action in applicable.iter().copied().filter(|a| a.specificity() > 0) {
-            if let Some(params) = action.match_utterance(&text) {
+            if let Some(params) = action.match_utterance(utterance) {
                 return Some(CommandMatch::Action(action.clone(), params));
             }
         }
@@ -983,7 +1070,7 @@ impl CommandMatcher {
             return Some(CommandMatch::Menu(item));
         }
         for action in applicable.into_iter().filter(|a| a.specificity() == 0) {
-            if let Some(params) = action.match_utterance(&text) {
+            if let Some(params) = action.match_utterance(utterance) {
                 return Some(CommandMatch::Action(action.clone(), params));
             }
         }

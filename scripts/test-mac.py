@@ -33,6 +33,33 @@ def wait_for(process, description, ready):
     raise TimeoutError(f"Waiting for {description}")
 
 
+def offline_commands():
+    # Compile normally with the pinned toolchain and cached crates. Run the
+    # resulting tests under the network policy, including the fake AX adapter.
+    root = Path(__file__).resolve().parents[1]
+    build = subprocess.run([
+        "scripts/exact3.sh", "cargo", "test", "--locked", "--offline", "--no-run",
+        "--lib", "--message-format=json",
+    ], cwd=root, check=True, text=True, stdout=subprocess.PIPE)
+    artifacts = (json.loads(line) for line in build.stdout.splitlines())
+    binary, = (
+        item["executable"] for item in artifacts
+        if item.get("executable") and item["target"]["name"] == "earshot_data"
+    )
+    # The three transport tests use loopback servers in bun run verify.
+    result = subprocess.run([
+        "sandbox-exec", "-p", "(version 1)(allow default)(deny network-outbound)",
+        binary, "command::", "--nocapture",
+        "--skip", "local_server_follow_up_contains_only_text_and_never_runs_it",
+        "--skip", "discovery_filters_ids_and_never_follows_redirects",
+        "--skip", "stop_closes_a_stalled_request",
+    ], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+    print(result.stdout)
+    result.check_returncode()
+    if "synthetic_command_baseline" not in result.stdout:
+        raise RuntimeError("Offline command baseline was not exercised")
+
+
 def background_app(directory):
     # Exact hides its NSStatusItem in background mode. AppKit persists that
     # choice across launches, so the smoke test needs its own defaults domain.
@@ -81,7 +108,7 @@ def smoke_test(directory):
             # Exercise the custom tray. A projected NSMenu loses these card controls.
             request(path, "press", testId="status-item")
             wait_for(app, "tray status and hotkey", lambda: {
-                "Earshot", "Ready", "Your thoughts, summarized", "to dictate", "RECENT DICTATIONS",
+                "Earshot", "Ask Earshot", "Ready", "Your thoughts, summarized", "to dictate", "RECENT DICTATIONS",
             }.issubset(request(path, "show")["texts"]))
             request(path, "press", testId="tray-open-meetings")
             wait_for(app, "meeting list", lambda: request(path, "show")["url"] == "/meetings")
@@ -101,6 +128,25 @@ def smoke_test(directory):
             request(path, "press", testId="owner-pick-Jonas")
             saved = Path(directory) / "data" / "Meetings" / f"{meeting}.json"
             wait_for(app, "saved owner", lambda: "[x] Jonas: Finalize changelog" in saved.read_text())
+            request(path, "open", url="/settings?scenario=firstrun")
+            wait_for(app, "settings", lambda: "Voice Commands" in request(path, "show")["texts"])
+            request(path, "press", testId="settings-tab-commands")
+            wait_for(app, "commands", lambda: "Practice…" in request(path, "show")["texts"])
+            request(path, "press", testId="practice-toggle")
+            wait_for(app, "practice", lambda: "Test shortcut" in request(path, "show")["texts"])
+            request(path, "type", testId="practice-input", text="type delete everything")
+            request(path, "press", testId="practice-try")
+            wait_for(app, "practice review", lambda: "Allow once" in request(path, "show")["texts"])
+            request(path, "press", testId="practice-allow")
+            sample = "Practice field · delete everything"
+            wait_for(app, "practice edit", lambda: sample in request(path, "show")["texts"])
+            request(path, "type", testId="practice-input", text="type new draft")
+            request(path, "press", testId="practice-try")
+            wait_for(app, "second review", lambda: "Allow once" in request(path, "show")["texts"])
+            request(path, "press", testId="practice-stop")
+            wait_for(app, "cancelled edit", lambda: {
+                sample, "Stopped. The practice field is unchanged.",
+            }.issubset(request(path, "show")["texts"]))
             request(path, "close")
             app.wait(timeout=5)
         finally:
@@ -109,6 +155,27 @@ def smoke_test(directory):
 
 
 if __name__ == "__main__":
+    offline_commands()
     with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        subprocess.run(["python3", Path(__file__).with_name("test-command-models.py")], check=True)
+        fixture = Path(directory) / "test-panel"
+        subprocess.run([
+            "xcrun", "clang", "-mmacosx-version-min=14.0", "-fobjc-arc", "-framework", "Cocoa", "-framework", "Carbon", "-framework", "ScreenCaptureKit",
+            "-framework", "ServiceManagement", "-framework", "Security", "-framework", "Vision", "-framework", "AVFoundation",
+            "-framework", "CoreMedia", Path(__file__).with_name("test-command-panel.m"), "-o", fixture,
+        ], check=True)
+        offline_fixture = [
+            "sandbox-exec", "-p", '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))',
+            fixture, "-AskOffline", "YES",
+        ]
+        subprocess.run(offline_fixture, check=True, timeout=20)
+        with tempfile.TemporaryDirectory(dir=directory) as capture_dir:
+            subprocess.run(
+                offline_fixture, env=dict(os.environ, EARSHOT_CAPTURE_FIXTURE=capture_dir),
+                check=True, timeout=30,
+            )
+        subprocess.run([
+            "bun", Path(__file__).with_name("test-command-live.ts"), fixture,
+        ], check=True, timeout=30)
         smoke_test(directory)
     print("Earshot macOS smoke test passed")

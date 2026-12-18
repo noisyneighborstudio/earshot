@@ -120,6 +120,7 @@ dependencies = [
  "contract-types",
  "cssparser",
  "exact-core-eval",
+ "exact-core-plan",
  "exact-core-route",
  "exact-data-seam",
  "exact-filesystem",
@@ -280,6 +281,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
  "webpki-roots",
 ]
@@ -315,6 +317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-core-data"
+version = "0.1.0"
+dependencies = [
+ "exact-core",
+ "exact-core-eval",
+ "exact-num",
+ "exact-plan",
+]
+
+[[package]]
 name = "exact-core-eval"
 version = "0.1.0"
 dependencies = [
@@ -326,6 +338,34 @@ dependencies = [
  "exact-route",
  "exact-stdlib",
  "libm",
+]
+
+[[package]]
+name = "exact-core-plan"
+version = "0.1.0"
+dependencies = [
+ "exact-core",
+ "exact-core-data",
+ "exact-core-eval",
+ "exact-core-regions",
+ "exact-motion",
+ "exact-num",
+ "exact-plan",
+ "exact-scene",
+ "exact-schema",
+ "exact-scroll-placement",
+ "libm",
+ "serde_json",
+]
+
+[[package]]
+name = "exact-core-regions"
+version = "0.1.0"
+dependencies = [
+ "exact-core",
+ "exact-core-eval",
+ "exact-num",
+ "exact-plan",
 ]
 
 [[package]]
@@ -531,6 +571,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-scene"
+version = "0.1.0"
+dependencies = [
+ "exact-schema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "exact-schema"
 version = "0.1.0"
 dependencies = [
@@ -539,6 +588,10 @@ dependencies = [
  "serde_json",
  "sha2",
 ]
+
+[[package]]
+name = "exact-scroll-placement"
+version = "0.1.0"
 
 [[package]]
 name = "exact-stdlib"

@@ -1,0 +1,21 @@
+{
+  "ko": {
+    "중지": "stop", "멈춰": "stop", "아래로 스크롤": "scroll down",
+    "위로 스크롤": "scroll up", "조금 더": "a little more",
+    "페이지에서 찾기": "find on page", "새 탭": "new tab", "복사": "copy",
+    "번호 표시": "show numbers", "일 번 클릭": "click 1", "이 번 클릭": "click 2",
+    "삼 번 클릭": "click 3"
+  },
+  "zh-Hans": {
+    "停止": "stop", "向下滚动": "scroll down", "向上滚动": "scroll up",
+    "再多一点": "a little more", "在页面中查找": "find on page", "新建标签页": "new tab",
+    "复制": "copy", "显示编号": "show numbers", "点击一": "click 1",
+    "点击二": "click 2", "点击三": "click 3"
+  },
+  "zh-Hant": {
+    "停止": "stop", "向下捲動": "scroll down", "向上捲動": "scroll up",
+    "再多一點": "a little more", "在頁面中尋找": "find on page", "新增分頁": "new tab",
+    "複製": "copy", "顯示編號": "show numbers", "點擊一": "click 1",
+    "點擊二": "click 2", "點擊三": "click 3"
+  }
+}
